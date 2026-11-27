@@ -115,9 +115,16 @@ export const RegisterCard = () => {
     { id: number; file: File }[]
   >([]);
   const [isDragging, setIsDragging] = useState(false);
-  const [step, setStep] = useState<RegistrationStep>("form");
-  const [pendingEmail, setPendingEmail] = useState("");
-  const [otpCode, setOtpCode] = useState("");
+  const otpFromLink = (searchParams.get("otp") ?? "")
+    .replace(/\D/g, "")
+    .slice(0, 6);
+  const [step, setStep] = useState<RegistrationStep>(
+    otpFromLink.length === 6 ? "otp" : "form",
+  );
+  const [pendingEmail, setPendingEmail] = useState(
+    () => searchParams.get("email")?.trim() ?? "",
+  );
+  const [otpCode, setOtpCode] = useState(otpFromLink);
   const { showError, showSuccess, clearFeedback } = useApiFeedbackStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
@@ -502,9 +509,23 @@ export const RegisterCard = () => {
 
   // ─── Render ──────────────────────────────────────────────────────────────────
 
+  const isVerifyStep = step === "otp" || step === "complete";
+
   return (
-    <div className="mt-20">
-      <div className="bg-[#f9f6c8] rounded-3xl p-8 pt-10 mx-auto max-w-7xl">
+    <div
+      className={
+        isVerifyStep
+          ? "min-h-[calc(100vh-96px)] bg-white px-4 py-12 md:py-16"
+          : "mt-20"
+      }
+    >
+      <div
+        className={
+          isVerifyStep
+            ? "mx-auto w-full max-w-xl rounded-2xl bg-(--signin-bg) px-8 py-10 md:px-12 md:py-12"
+            : "bg-[#f9f6c8] rounded-3xl p-8 pt-10 mx-auto max-w-7xl"
+        }
+      >
         {/* ── FORM STEP ── */}
         {step === "form" && (
           <form onSubmit={handleSubmit} autoComplete="off">
@@ -946,81 +967,99 @@ export const RegisterCard = () => {
 
         {/* ── OTP STEP ── */}
         {step === "otp" && (
-          <form
-            onSubmit={handleVerifyOtp}
-            className="mx-auto max-w-xl rounded-2xl bg-white p-8"
-          >
-            <h2 className="text-3xl font-bold text-gray-900 text-center">
-              Verify Email OTP
-            </h2>
-            <p className="mt-4 text-center text-gray-700">
-              Enter the 6-digit code sent to{" "}
-              <span className="font-semibold">{maskEmail(pendingEmail)}</span>.
-            </p>
-            <div className="mt-6">
-              <FieldLabel
-                label="OTP Code"
-                required
-                hint="Enter exactly 6 digits"
-                htmlFor="otp-code"
+          <>
+            <div className="mb-8 flex items-center gap-3">
+              <img
+                src="/Logo.png"
+                alt="Bayog Elementary National School Logo"
+                className="h-16 w-16 object-contain"
               />
+              <h1 className="text-4xl font-bold text-gray-900">Verify Email</h1>
             </div>
-            <Input
-              id="otp-code"
-              name="otpCode"
-              type="text"
-              inputMode="numeric"
-              placeholder="6-digit OTP"
-              value={otpCode}
-              onChange={(e) =>
-                setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-              }
-              className="mt-6 h-14 rounded-full border-2 border-gray-900 bg-white px-6 text-center text-2xl tracking-[0.4em] placeholder:tracking-normal"
-            />
-            <div className="mt-8 flex justify-center gap-4">
-              <Button
-                type="submit"
-                disabled={isVerifyingOtp}
-                className="h-12 rounded-full bg-[#4a9d5f] px-10 text-white hover:bg-[#3d8550] disabled:opacity-60"
-              >
-                {isVerifyingOtp ? "Verifying…" : "Verify OTP"}
-              </Button>
 
-              <div className="text-center mt-6">
-                <p className="text-gray-600 mb-2">Didn't receive the code?</p>
+            <form onSubmit={handleVerifyOtp} className="space-y-5">
+              <p className="text-sm text-gray-600">
+                A 6-digit code was sent to{" "}
+                <span className="font-semibold">{maskEmail(pendingEmail)}</span>.
+                Enter it below to verify your email.
+              </p>
+              <p className="text-sm text-gray-600">
+                You can click the automatic verification link from your email, or
+                enter the OTP code manually here.
+              </p>
+
+              <div>
+                <Input
+                  id="otp-code"
+                  name="otpCode"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="6-digit code"
+                  value={otpCode}
+                  onChange={(e) =>
+                    setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  disabled={isVerifyingOtp}
+                  aria-invalid={!!errors.otp}
+                  maxLength={6}
+                  className="h-13 rounded-2xl border border-gray-500 bg-gray-100 px-6 text-3xl tracking-widest text-gray-800 placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-(--button-green)"
+                />
+                <FormInputError message={errors.otp} className="px-2" />
+              </div>
+
+              <div className="pt-3 text-center">
+                <Button
+                  type="submit"
+                  disabled={isVerifyingOtp || otpCode.length !== 6}
+                  className="h-12 min-w-36 rounded-full bg-(--button-green) px-10 text-2xl font-semibold text-white transition-colors hover:bg-(--button-hover-green) disabled:opacity-60"
+                >
+                  {isVerifyingOtp ? "Verifying…" : "Verify"}
+                </Button>
+              </div>
+
+              <div className="flex items-center justify-end pt-1 text-sm text-gray-500">
                 <button
                   type="button"
                   onClick={handleResendOtp}
-                  disabled={resendCountdown > 0 || isVerifyingOtp}
-                  className="text-blue-600 font-semibold hover:underline disabled:text-gray-400 disabled:no-underline transition-all"
+                  disabled={isVerifyingOtp || resendCountdown > 0}
+                  className="text-blue-600 hover:underline disabled:opacity-50 disabled:no-underline"
                 >
                   {resendCountdown > 0
                     ? `Resend code (${resendCountdown}s)`
                     : "Resend code"}
                 </button>
               </div>
-            </div>
-          </form>
+            </form>
+          </>
         )}
 
         {/* ── COMPLETE STEP ── */}
         {step === "complete" && (
-          <div className="mx-auto max-w-xl rounded-2xl bg-white p-8 text-center">
-            <h2 className="text-3xl font-bold text-gray-900">
-              Registration Complete
-            </h2>
-            <p className="mt-4 text-gray-700">
+          <div>
+            <div className="mb-8 flex items-center gap-3">
+              <img
+                src="/Logo.png"
+                alt="Bayog Elementary National School Logo"
+                className="h-16 w-16 shrink-0 object-contain"
+              />
+              <h1 className="text-4xl font-bold leading-tight text-gray-900">
+                Registration Complete
+              </h1>
+            </div>
+            <p className="text-sm text-gray-600">
               Your email has been verified. Your parent account is now pending.
               Please wait for an administrator or teacher to check your
               registration.
             </p>
-            <Button
-              type="button"
-              className="mt-8 h-12 rounded-full bg-[#4a9d5f] px-10 text-white hover:bg-[#3d8550]"
-              onClick={() => navigate("/login")}
-            >
-              Go to Login
-            </Button>
+            <div className="pt-8 text-center">
+              <Button
+                type="button"
+                className="h-12 min-w-36 rounded-full bg-(--button-green) px-10 text-2xl font-semibold text-white transition-colors hover:bg-(--button-hover-green)"
+                onClick={() => navigate("/login")}
+              >
+                Go to Login
+              </Button>
+            </div>
           </div>
         )}
       </div>
