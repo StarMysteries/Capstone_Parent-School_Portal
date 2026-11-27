@@ -2,7 +2,7 @@
  * src/lib/api/auth.ts
  */
 
-import { apiFetch, bearerHeaders } from "./base";
+import { apiFetch } from "./base";
 import type { ApiMessage, ApiData, AuthUser } from "./types";
 
 export const authApi = {
@@ -18,7 +18,7 @@ export const authApi = {
   registerEmployee(formData: FormData) {
     return apiFetch<ApiMessage>("/auth/register/employee", {
       method: "POST",
-      headers: bearerHeaders(),
+
       body: formData,
     });
   },
@@ -83,7 +83,7 @@ export const authApi = {
       skipErrorFeedback: true,
       headers: {
         "Content-Type": "application/json",
-        ...bearerHeaders(),
+
       },
     });
   },

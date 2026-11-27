@@ -1,4 +1,4 @@
-/**
+﻿/**
  * src/lib/api/base.ts
  * Core fetch wrapper shared by every API module.
  */
@@ -40,17 +40,12 @@ export function resolveMediaUrl(path: string): string {
 }
 
 /**
- * Reads the JWT from the Zustand-persisted localStorage entry.
- * Used by authenticated endpoints as a Bearer token fallback alongside the
- * httpOnly cookie (cookie is preferred for browser; header covers Postman / mobile).
+ * @deprecated The app now relies exclusively on the httpOnly cookie set by the
+ * backend. This function is kept as a no-op so existing imports compile without
+ * changes. The Bearer token is no longer read or sent by the browser.
  */
 export function bearerHeaders(): Record<string, string> {
-  try {
-    const token = useAuthStore.getState().token;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  } catch {
-    return {};
-  }
+  return {};
 }
 
 interface ApiFetchOptions extends RequestInit {

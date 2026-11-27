@@ -1,4 +1,4 @@
-import { create } from "zustand";
+﻿import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { StateStorage } from "zustand/middleware";
 import type { AuthUser } from "../api";
@@ -27,17 +27,12 @@ export interface SessionUser {
 
 interface AuthState {
   user: SessionUser | null;
-  token: string | null;
   deviceToken: string | null;
   isAuthenticated: boolean;
 
   // ── Actions ──────────────────────────────────────────────────────────────
 
-  loginSuccess: (
-    token: string,
-    apiUser: AuthUser,
-    newDeviceToken?: string,
-  ) => void;
+  loginSuccess: (apiUser: AuthUser, newDeviceToken?: string) => void;
 
   /** Clears session but preserves deviceToken so OTP is skipped next login. */
   logout: () => void;
@@ -154,12 +149,11 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
       user: null,
-      token: null,
       deviceToken: null,
       isAuthenticated: false,
       hasAcceptedPrivacy: false,
 
-      loginSuccess(token, apiUser, newDeviceToken) {
+      loginSuccess(apiUser, newDeviceToken) {
         const allRoles = resolveAllRoles(apiUser.roles ?? []);
         const role = resolveDefaultRole(apiUser.roles ?? []);
 
@@ -177,7 +171,6 @@ export const useAuthStore = create<AuthState>()(
 
         set((prev) => ({
           user: sessionUser,
-          token,
           deviceToken: newDeviceToken ?? prev.deviceToken,
           isAuthenticated: true,
           hasAcceptedPrivacy: false,
@@ -187,7 +180,6 @@ export const useAuthStore = create<AuthState>()(
       logout() {
         set((prev) => ({
           user: null,
-          token: null,
           isAuthenticated: false,
           deviceToken: prev.deviceToken,
           hasAcceptedPrivacy: false,
@@ -223,7 +215,6 @@ export const useAuthStore = create<AuthState>()(
       storage: createJSONStorage(() => customStorage),
       partialize: (state) => ({
         user: state.user,
-        token: state.token,
         deviceToken: state.deviceToken,
         isAuthenticated: state.isAuthenticated,
         hasAcceptedPrivacy: state.hasAcceptedPrivacy,

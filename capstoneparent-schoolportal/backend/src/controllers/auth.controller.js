@@ -4,7 +4,10 @@ const parentsService = require("../services/parents.service");
 const COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
+  // "none" (requires secure=true) for cross-site on Railway; "lax" for local dev same-origin
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
   maxAge: 7 * 24 * 60 * 60 * 1000,
+  path: "/",
 };
 
 const authController = {
@@ -188,7 +191,7 @@ const authController = {
   //http://localhost:5000/api/auth/logout
   async logout(req, res, next) {
     try {
-      res.clearCookie("token");
+      res.clearCookie("token", COOKIE_OPTIONS);
       res.status(200).json({ message: "Logout successful" });
     } catch (error) {
       next(error);

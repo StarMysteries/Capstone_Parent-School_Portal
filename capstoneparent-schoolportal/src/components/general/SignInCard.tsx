@@ -34,8 +34,8 @@ export const SignInCard = () => {
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   // ── Finish: store session and navigate ──────────────────────────────────────
-  const finalise = (token: string, user: AuthUser) => {
-    useAuthStore.getState().loginSuccess(token, user);
+  const finalise = (user: AuthUser, deviceToken?: string) => {
+    useAuthStore.getState().loginSuccess(user, deviceToken);
     const role = useAuthStore.getState().user?.role ?? "staff";
     navigate(getDefaultRouteForRole(role));
   };
@@ -83,7 +83,7 @@ export const SignInCard = () => {
         password,
         storedDeviceToken || undefined,
       );
-      finalise(res.data.token, res.data.user);
+      finalise(res.data.user, storedDeviceToken || undefined);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
 
@@ -127,7 +127,7 @@ export const SignInCard = () => {
       if (res.data.deviceToken) {
         setDeviceToken(res.data.deviceToken, normalizedEmail);
       }
-      finalise(res.data.token, res.data.user);
+      finalise(res.data.user, res.data.deviceToken);
     } catch (err) {
       showError(err instanceof Error ? err.message : "Invalid OTP");
     } finally {
@@ -208,7 +208,7 @@ export const SignInCard = () => {
         if (res.data.deviceToken) {
           setDeviceToken(res.data.deviceToken, emailFromLink);
         }
-        finalise(res.data.token, res.data.user);
+        finalise(res.data.user, res.data.deviceToken);
       })
       .catch((err) => {
         setLoading(false);

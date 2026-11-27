@@ -1,4 +1,4 @@
-/**
+﻿/**
  * src/lib/auth.ts
  *
  * Compatibility helpers that delegate to the Zustand auth store.
@@ -10,14 +10,18 @@ import { useAuthStore } from "./store/authStore";
 
 export type { UserRole, SessionUser } from "./store/authStore";
 
-// ─── JWT ──────────────────────────────────────────────────────────────────────
+// ─── JWT (deprecated) ────────────────────────────────────────────────────────
+// The JWT now lives exclusively in an httpOnly cookie set by the backend.
+// These helpers are stubbed as no-ops so existing call-sites continue to compile.
 
-export function setJwt(token: string): void {
-  useAuthStore.setState({ token, isAuthenticated: true });
+/** @deprecated Token is now in httpOnly cookie — not accessible from JS. */
+export function setJwt(_token: string): void {
+  // no-op: cookie is set server-side
 }
 
-export function getJwt(): string | null {
-  return useAuthStore.getState().token;
+/** @deprecated Token is now in httpOnly cookie — not accessible from JS. */
+export function getJwt(): null {
+  return null;
 }
 
 // ─── Device token (per-email, stored in localStorage) ────────────────────────
