@@ -25,7 +25,7 @@ export const authApi = {
 
   // POST /api/auth/verify-registration-otp
   verifyRegistrationOtp(email: string, otpCode: string) {
-    return apiFetch<ApiData<{ user: AuthUser; deviceToken: string }>>(
+    return apiFetch<ApiData<{ user: AuthUser }>>(
       "/auth/verify-registration-otp",
       {
         method: "POST",
@@ -65,9 +65,7 @@ export const authApi = {
 
   // POST /api/auth/verify-otp
   verifyOtp(email: string, otpCode: string) {
-    return apiFetch<
-      ApiData<{ token: string; user: AuthUser; deviceToken: string }>
-    >("/auth/verify-otp", {
+    return apiFetch<ApiData<{ token: string; user: AuthUser }>>("/auth/verify-otp", {
       method: "POST",
       successMessage: "Logged in successfully.",
       headers: { "Content-Type": "application/json" },

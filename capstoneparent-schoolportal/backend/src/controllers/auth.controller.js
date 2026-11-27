@@ -10,6 +10,15 @@ const COOKIE_OPTIONS = {
   path: "/",
 };
 
+// Trusted devices have no DB expiry, so this outlives the 7-day JWT.
+const DEVICE_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: COOKIE_OPTIONS.secure,
+  sameSite: COOKIE_OPTIONS.sameSite,
+  maxAge: 365 * 24 * 60 * 60 * 1000,
+  path: "/",
+};
+
 const authController = {
   //http://localhost:5000/api/auth/register/parent
   async registerParent(req, res, next) {
@@ -65,11 +74,11 @@ const authController = {
         parentsService,
       );
 
+      res.cookie("deviceToken", result.deviceToken, DEVICE_COOKIE_OPTIONS);
       res.status(201).json({
         message: result.message,
         data: {
           user: result.user,
-          deviceToken: result.deviceToken,
         },
       });
     } catch (error) {
@@ -118,11 +127,17 @@ const authController = {
   //http://localhost:5000/api/auth/login
   async login(req, res, next) {
     try {
-      const { email, password, deviceToken } = req.body;
+      const { email, password, deviceToken: bodyToken } = req.body;
+      const cookieToken = req.cookies?.deviceToken;
+      const deviceToken = cookieToken || bodyToken;
       const result = await authService.login(email, password, deviceToken);
 
       // Set JWT as an httpOnly cookie (for browser clients)
       res.cookie("token", result.token, COOKIE_OPTIONS);
+      // Legacy clients still send the token in the body. Promote it to the cookie.
+      if (!cookieToken && bodyToken) {
+        res.cookie("deviceToken", bodyToken, DEVICE_COOKIE_OPTIONS);
+      }
 
       // Also return it in the body so Postman / mobile clients can use it
       res.status(200).json({
@@ -170,12 +185,12 @@ const authController = {
       const result = await authService.verifyOTP(email, otpCode);
 
       res.cookie("token", result.token, COOKIE_OPTIONS);
+      res.cookie("deviceToken", result.deviceToken, DEVICE_COOKIE_OPTIONS);
       res.status(200).json({
         message: "OTP verified successfully",
         data: {
           token: result.token,
           user: result.user,
-          deviceToken: result.deviceToken,
         },
       });
     } catch (error) {

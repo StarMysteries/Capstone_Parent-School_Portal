@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Trash2, Upload, Plus, Search, X, CheckCircle2 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { authApi, studentsApi, type StudentSearchResult } from "@/lib/api";
-import { setDeviceToken } from "@/lib/auth";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { validateFiles } from "@/lib/fileValidation";
 import { FormInputError } from "@/components/ui/FormInputError";
@@ -287,7 +286,6 @@ export const RegisterCard = () => {
       .verifyRegistrationOtp(emailFromLink, normalizedOtpFromLink)
       .then((res) => {
         showSuccess(res.message || "OTP verified successfully.");
-        if (res.data?.deviceToken) setDeviceToken(res.data.deviceToken);
         setStep("complete");
       })
       .catch((err) => {
@@ -493,8 +491,6 @@ export const RegisterCard = () => {
         pendingEmail,
         otpCode,
       );
-      if (otpResult.data?.deviceToken)
-        setDeviceToken(otpResult.data.deviceToken);
       setStep("complete");
       showSuccess(otpResult.message || "Email verified successfully");
     } catch (error) {

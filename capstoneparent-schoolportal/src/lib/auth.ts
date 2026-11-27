@@ -24,46 +24,18 @@ export function getJwt(): null {
   return null;
 }
 
-// ─── Device token (per-email, stored in localStorage) ────────────────────────
-// Each account's trusted-device token is stored under its own key so that
-// two accounts in the same browser session never overwrite each other.
+// ─── Legacy device token (localStorage) ──────────────────────────────────────
+// New trusts are stored in an httpOnly cookie. These helpers only read and
+// clear tokens written by older clients so login can promote them once.
 
 const deviceTokenKey = (email: string) =>
   `device-token:${email.trim().toLowerCase()}`;
 
-export function setDeviceToken(tokenValue: string, email?: string): void {
-  if (!email) {
-    // Legacy / fallback: keep old Zustand path so nothing breaks at call-sites
-    // that don't yet pass an email (should not happen in normal flows).
-    if (!tokenValue) {
-      useAuthStore.getState().clearDeviceToken();
-    } else {
-      useAuthStore.getState().setDeviceToken(tokenValue);
-    }
-    return;
-  }
-
-  const key = deviceTokenKey(email);
-  if (!tokenValue) {
-    localStorage.removeItem(key);
-  } else {
-    localStorage.setItem(key, tokenValue);
-  }
+export function getDeviceToken(email: string): string | null {
+  return localStorage.getItem(deviceTokenKey(email));
 }
 
-export function getDeviceToken(email?: string): string | null {
-  if (!email) {
-    // Legacy fallback
-    return useAuthStore.getState().deviceToken || null;
-  }
-  return localStorage.getItem(deviceTokenKey(email)) || null;
-}
-
-export function clearDeviceToken(email?: string): void {
-  if (!email) {
-    useAuthStore.getState().clearDeviceToken();
-    return;
-  }
+export function clearDeviceToken(email: string): void {
   localStorage.removeItem(deviceTokenKey(email));
 }
 
