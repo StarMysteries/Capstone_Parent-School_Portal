@@ -1356,7 +1356,9 @@ const classesService = {
     const data = {};
     for (const field of UPDATABLE_CLASS_FIELDS) {
       if (updateData[field] !== undefined) {
-        data[field] = updateData[field];
+        // Route validators accept numeric strings; Prisma needs real integers.
+        data[field] =
+          field === "class_sched" ? updateData[field] : Number(updateData[field]);
       }
     }
 

@@ -160,8 +160,8 @@ router.patch(
       .notEmpty()
       .withMessage("currentPassword is required"),
     body("newPassword")
-      .isLength({ min: 8 })
-      .withMessage("newPassword must be at least 8 characters"),
+      .isLength({ min: 8, max: 72 })
+      .withMessage("newPassword must be between 8 and 72 characters"),
   ],
   validate,
   usersController.changePassword,
