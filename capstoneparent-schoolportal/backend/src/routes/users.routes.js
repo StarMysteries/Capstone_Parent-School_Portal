@@ -2,7 +2,7 @@ const express = require("express");
 const { body, param } = require("express-validator");
 const usersController = require("../controllers/users.controller");
 const validate = require("../middlewares/validation");
-const { authenticate, authorize } = require("../middlewares/auth");
+const { authenticate, authorize, requireSelfOrAdmin } = require("../middlewares/auth");
 
 const multer = require("multer");
 const upload = multer({ dest: "uploads/" });
@@ -16,11 +16,18 @@ router.use(authenticate);
 router.get("/", authorize("Admin", "Principal"), usersController.getAllUsers);
 
 // Get user by ID
-router.get("/:id", param("id").isInt(), validate, usersController.getUserById);
+router.get(
+  "/:id",
+  requireSelfOrAdmin,
+  param("id").isInt(),
+  validate,
+  usersController.getUserById,
+);
 
 // Update user profile fields (fname, lname, contact_num, address, email, date_of_birth)
 router.put(
   "/:id",
+  requireSelfOrAdmin,
   [
     param("id").isInt(),
     body("fname").optional().trim(),
@@ -37,6 +44,7 @@ router.put(
 // Upload user profile picture
 router.post(
   "/:id/photo",
+  requireSelfOrAdmin,
   upload.single("photo"),
   [param("id").isInt()],
   validate,
@@ -106,6 +114,7 @@ router.delete(
 // Change own password (authenticated user)
 router.patch(
   "/:id/password",
+  requireSelfOrAdmin,
   [
     param("id").isInt(),
     body("currentPassword")

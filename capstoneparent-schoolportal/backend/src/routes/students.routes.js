@@ -71,6 +71,7 @@ router.get(
 // Get student by ID
 router.get(
   "/:id",
+  authorize("Admin", "Principal", "Teacher"),
   param("id").isInt(),
   validate,
   studentsController.getStudentById,
@@ -149,6 +150,7 @@ router.delete(
 // Get student grades
 router.get(
   "/:id/grades",
+  authorize("Admin", "Principal", "Teacher"),
   param("id").isInt(),
   validate,
   studentsController.getStudentGrades,
@@ -165,6 +167,7 @@ router.get(
 // Get student attendance
 router.get(
   "/:id/attendance",
+  authorize("Admin", "Principal", "Teacher"),
   param("id").isInt(),
   validate,
   studentsController.getStudentAttendance,

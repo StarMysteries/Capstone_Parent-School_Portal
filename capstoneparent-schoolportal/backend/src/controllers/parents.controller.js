@@ -124,6 +124,15 @@ const parentsController = {
         parseInt(id),
       );
 
+      // Parents may only read their own registration; staff roles may read any.
+      const userRoles = (req.user.roles || []).map((r) => r.role);
+      const isStaff = ["Admin", "Principal", "Teacher"].some((role) =>
+        userRoles.includes(role),
+      );
+      if (!isStaff && registration.parent?.user_id !== req.user.user_id) {
+        return res.status(403).json({ message: "Insufficient permissions" });
+      }
+
       res.status(200).json({
         data: registration,
       });
