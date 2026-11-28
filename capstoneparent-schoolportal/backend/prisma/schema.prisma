@@ -33,6 +33,7 @@ model User {
   parent_registrations   ParentRegistration[]     @relation("ParentUser")
   verified_registrations ParentRegistration[]     @relation("VerifiedBy")
   subject_teachers       SubjectRecord[]
+  grade_audit_logs       GradeAuditLog[]
   otp_codes              UserOTPCode[]
   password_reset_tokens  UserPasswordResetToken[]
   roles                  UserRole_Model[]
@@ -375,6 +376,23 @@ model SubjectRecordStudent {
   @@unique([srecord_id, student_id])
   @@index([student_id])
   @@map("subject_record_students")
+}
+
+model GradeAuditLog {
+  audit_id   Int      @id @default(autoincrement())
+  srecord_id Int
+  student_id Int
+  changed_by Int?
+  source     String
+  old_values Json
+  new_values Json
+  reason     String?
+  created_at DateTime @default(now())
+  user       User?    @relation(fields: [changed_by], references: [user_id], onDelete: SetNull)
+
+  @@index([srecord_id, student_id, created_at])
+  @@index([changed_by])
+  @@map("grade_audit_logs")
 }
 
 model Category {

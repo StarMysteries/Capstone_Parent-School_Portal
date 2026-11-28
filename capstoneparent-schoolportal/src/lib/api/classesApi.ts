@@ -21,6 +21,33 @@ export interface ClassListItem {
   section?: Section;
 }
 
+export interface GradeAuditEntry {
+  audit_id: number;
+  srecord_id: number;
+  student_id: number;
+  changed_by: number | null;
+  source: "manual" | "import";
+  old_values: Record<string, number | null>;
+  new_values: Record<string, number | null>;
+  reason: string | null;
+  created_at: string;
+  changed_by_user: { fname: string; lname: string } | null;
+}
+
+export const fetchGradeHistory = async (
+  subjectId: number,
+  studentId: number,
+): Promise<GradeAuditEntry[]> => {
+  const response = await apiFetch<{ data: GradeAuditEntry[] }>(
+    `/classes/subjects/${subjectId}/students/${studentId}/grades/history`,
+    {
+      method: "GET",
+      headers: bearerHeaders(),
+    },
+  );
+  return response.data ?? [];
+};
+
 export const classesApi = {
   getAllClasses: async (page = 1, limit = 100) => {
     return apiFetch<{ data: ClassListItem[] }>("/classes?page=" + page + "&limit=" + limit, {

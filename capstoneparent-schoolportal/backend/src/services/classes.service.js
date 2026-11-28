@@ -129,16 +129,61 @@ const removeStudentFromClassSubjects = async (db, classId, studentId) => {
   });
 };
 
+const GRADE_QUARTERS = ["q1_grade", "q2_grade", "q3_grade", "q4_grade"];
+
+const computeAverageAndRemarks = (grades) => {
+  const present = grades.filter((g) => g !== undefined && g !== null);
+  const avg_grade =
+    present.length > 0
+      ? Math.round(present.reduce((sum, g) => sum + g, 0) / present.length)
+      : null;
+  const remarks =
+    avg_grade === null ? "IN_PROGRESS" : avg_grade >= 75 ? "PASSED" : "FAILED";
+  return { avg_grade, remarks };
+};
+
+// Returns null for blank, a valid 0-100 integer, or throws a specific error.
+const parseGradeValue = (value, label) => {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(num) || num < 0 || num > 100) {
+    throw new Error(`${label} grade must be between 0 and 100`);
+  }
+  return num;
+};
+
+const pickQuarters = (record) => ({
+  q1_grade: record?.q1_grade ?? null,
+  q2_grade: record?.q2_grade ?? null,
+  q3_grade: record?.q3_grade ?? null,
+  q4_grade: record?.q4_grade ?? null,
+});
+
+const quartersChanged = (oldValues, newValues) =>
+  GRADE_QUARTERS.some((key) => (oldValues[key] ?? null) !== (newValues[key] ?? null));
+
 const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
+  const failures = [];
   const normalizedRows = rows
     .map((row) => ({
       lrn: row?.lrn ? String(row.lrn).trim() : "",
-      q1_grade: Number.parseInt(row?.q1, 10) || null,
-      q2_grade: Number.parseInt(row?.q2, 10) || null,
-      q3_grade: Number.parseInt(row?.q3, 10) || null,
-      q4_grade: Number.parseInt(row?.q4, 10) || null,
+      raw: row,
     }))
-    .filter((row) => row.lrn);
+    .filter((row) => row.lrn)
+    .map((row) => {
+      try {
+        return {
+          lrn: row.lrn,
+          q1_grade: parseGradeValue(row.raw?.q1, "Q1"),
+          q2_grade: parseGradeValue(row.raw?.q2, "Q2"),
+          q3_grade: parseGradeValue(row.raw?.q3, "Q3"),
+          q4_grade: parseGradeValue(row.raw?.q4, "Q4"),
+        };
+      } catch (error) {
+        throw new Error(`LRN ${row.lrn}: ${error.message}`);
+      }
+    });
 
   if (normalizedRows.length === 0) {
     return {
@@ -196,6 +241,7 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
 
   const createPayloads = [];
   const updatePayloads = [];
+  const auditPayloads = [];
   const touchedStudentIds = new Set();
   let added = 0;
   let replaced = 0;
@@ -250,6 +296,18 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
         srs_id: existingRecord.srs_id,
         data: payload,
       });
+      const oldQuarters = pickQuarters(existingRecord);
+      const newQuarters = pickQuarters(payload);
+      if (quartersChanged(oldQuarters, newQuarters)) {
+        auditPayloads.push({
+          srecord_id,
+          student_id,
+          changed_by: options.changedBy ?? null,
+          source: "import",
+          old_values: oldQuarters,
+          new_values: newQuarters,
+        });
+      }
       replaced += 1;
     } else {
       createPayloads.push({
@@ -257,6 +315,17 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
         student_id,
         ...payload,
       });
+      const newQuarters = pickQuarters(payload);
+      if (quartersChanged(pickQuarters(null), newQuarters)) {
+        auditPayloads.push({
+          srecord_id,
+          student_id,
+          changed_by: options.changedBy ?? null,
+          source: "import",
+          old_values: pickQuarters(null),
+          new_values: newQuarters,
+        });
+      }
       added += 1;
     }
   }
@@ -278,6 +347,10 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
           }),
         ),
       );
+    }
+
+    if (auditPayloads.length > 0) {
+      await tx.gradeAuditLog.createMany({ data: auditPayloads });
     }
   });
 
@@ -1109,34 +1182,27 @@ const classesService = {
     q2_grade,
     q3_grade,
     q4_grade,
+    reason,
+    changed_by,
   }) {
+    const provided = { q1_grade, q2_grade, q3_grade, q4_grade };
+    const parsed = {};
+    GRADE_QUARTERS.forEach((key, index) => {
+      if (provided[key] !== undefined) {
+        parsed[key] = parseGradeValue(provided[key], `Q${index + 1}`);
+      }
+    });
+
     await findOrThrow(
       () =>
         prisma.subjectRecord.findUnique({ where: { srecord_id: subject_id } }),
       "Subject record not found",
     );
 
-    // ✅ FIX: was incorrectly using prisma.user.findUnique with user_id.
-    //    Students are a separate model with their own student_id PK.
     await findOrThrow(
       () => prisma.student.findUnique({ where: { student_id } }),
       "Student not found",
     );
-
-    const grades = [q1_grade, q2_grade, q3_grade, q4_grade].filter(
-      (g) => g !== undefined && g !== null,
-    );
-    const avg_grade =
-      grades.length > 0
-        ? Math.round(grades.reduce((sum, g) => sum + g, 0) / grades.length)
-        : null;
-
-    const remarks =
-      avg_grade === null
-        ? "IN_PROGRESS"
-        : avg_grade >= 75
-          ? "PASSED"
-          : "FAILED";
 
     const existingRecord = await prisma.subjectRecordStudent.findUnique({
       where: {
@@ -1147,32 +1213,69 @@ const classesService = {
       },
     });
 
-    if (existingRecord) {
-      return prisma.subjectRecordStudent.update({
-        where: { srs_id: existingRecord.srs_id },
-        data: { q1_grade, q2_grade, q3_grade, q4_grade, avg_grade, remarks },
-        include: {
-          student: true,
-          subject_record: true,
+    if (!existingRecord) {
+      const classMembership = await prisma.classListStudent.findFirst({
+        where: {
+          student_id,
+          class_list: {
+            subject_records: { some: { srecord_id: subject_id } },
+          },
         },
+        select: { cls_id: true },
       });
+
+      if (!classMembership) {
+        throw new Error("Student is not enrolled in this subject");
+      }
     }
 
-    return prisma.subjectRecordStudent.create({
-      data: {
-        srecord_id: subject_id,
-        student_id,
-        q1_grade,
-        q2_grade,
-        q3_grade,
-        q4_grade,
-        avg_grade,
-        remarks,
-      },
-      include: {
-        student: true,
-        subject_record: true,
-      },
+    const oldQuarters = pickQuarters(existingRecord);
+    // Merge stored quarters with the quarters supplied in this request.
+    const newQuarters = { ...oldQuarters, ...parsed };
+    const { avg_grade, remarks } = computeAverageAndRemarks(
+      GRADE_QUARTERS.map((key) => newQuarters[key]),
+    );
+    const cleanReason =
+      typeof reason === "string" && reason.trim() ? reason.trim() : null;
+
+    return prisma.$transaction(async (tx) => {
+      const include = { student: true, subject_record: true };
+      const data = { ...newQuarters, avg_grade, remarks };
+
+      const saved = existingRecord
+        ? await tx.subjectRecordStudent.update({
+            where: { srs_id: existingRecord.srs_id },
+            data,
+            include,
+          })
+        : await tx.subjectRecordStudent.create({
+            data: { srecord_id: subject_id, student_id, ...data },
+            include,
+          });
+
+      if (quartersChanged(oldQuarters, newQuarters)) {
+        await tx.gradeAuditLog.create({
+          data: {
+            srecord_id: subject_id,
+            student_id,
+            changed_by: changed_by ?? null,
+            source: "manual",
+            old_values: oldQuarters,
+            new_values: newQuarters,
+            reason: cleanReason,
+          },
+        });
+      }
+
+      return saved;
+    });
+  },
+
+  async getGradeHistory(subject_id, student_id) {
+    return prisma.gradeAuditLog.findMany({
+      where: { srecord_id: subject_id, student_id },
+      include: { user: { select: { fname: true, lname: true } } },
+      orderBy: [{ created_at: "desc" }, { audit_id: "desc" }],
     });
   },
 
@@ -1209,7 +1312,7 @@ const classesService = {
     });
   },
 
-  async importGrades(srecord_id, rows) {
+  async importGrades(srecord_id, rows, changedBy = null) {
     const subjectRecord = await findOrThrow(
       () =>
         prisma.subjectRecord.findUnique({
@@ -1247,10 +1350,11 @@ const classesService = {
 
     return importGradesForSubjectRecord(srecord_id, rows, {
       allowedStudentIds: subjectStudents.map((student) => student.student_id),
+      changedBy,
     });
   },
 
-  async importClassGrades(classId, rows) {
+  async importClassGrades(classId, rows, changedBy = null) {
     await findOrThrow(
       () => prisma.classList.findUnique({ where: { clist_id: classId } }),
       "Class not found",
@@ -1379,6 +1483,7 @@ const classesService = {
       [...rowsBySubjectId.entries()].map(([srecord_id, subjectRows]) =>
         importGradesForSubjectRecord(srecord_id, subjectRows, {
           allowedStudentIds,
+          changedBy,
         }),
       ),
     );

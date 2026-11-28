@@ -1154,12 +1154,17 @@ const classesController = {
   async updateStudentGrades(req, res, next) {
     try {
       const { subjectId, studentId } = req.params;
-      const gradesData = req.body;
+      const { q1_grade, q2_grade, q3_grade, q4_grade, reason } = req.body ?? {};
 
       const grades = await classesService.updateStudentGrades({
-        subject_id: parseInt(subjectId),
-        student_id: parseInt(studentId),
-        ...gradesData,
+        q1_grade,
+        q2_grade,
+        q3_grade,
+        q4_grade,
+        reason,
+        subject_id: parseInt(subjectId, 10),
+        student_id: parseInt(studentId, 10),
+        changed_by: req.user?.user_id,
       });
 
       res.status(200).json({
@@ -1167,12 +1172,37 @@ const classesController = {
         data: grades,
       });
     } catch (error) {
-      if (error.message === "Subject record not found") {
+      if (
+        error.message === "Subject record not found" ||
+        error.message === "Student not found" ||
+        error.message === "Student is not enrolled in this subject"
+      ) {
         return res.status(404).json({ message: error.message });
       }
-      if (error.message === "Student not found") {
-        return res.status(404).json({ message: error.message });
+      if (/^Q[1-4] grade must be between 0 and 100$/.test(error.message)) {
+        return res.status(400).json({ message: error.message });
       }
+      next(error);
+    }
+  },
+
+  async getGradeHistory(req, res, next) {
+    try {
+      const { subjectId, studentId } = req.params;
+      const history = await classesService.getGradeHistory(
+        parseInt(subjectId, 10),
+        parseInt(studentId, 10),
+      );
+
+      res.status(200).json({
+        data: history.map(({ user, ...entry }) => ({
+          ...entry,
+          changed_by_user: user
+            ? { fname: user.fname, lname: user.lname }
+            : null,
+        })),
+      });
+    } catch (error) {
       next(error);
     }
   },
@@ -1246,7 +1276,7 @@ const classesController = {
         });
       }
 
-       const results = await classesService.importGrades(parseInt(id), rows);
+       const results = await classesService.importGrades(parseInt(id), rows, req.user?.user_id);
        res.status(200).json({
          message: "Grades imported successfully",
          data: results.records,
@@ -1257,7 +1287,8 @@ const classesController = {
          error.message === "Subject title does not match the selected subject" ||
          error.message === "No students are enrolled in this subject" ||
          error.message === "No matching students found for the uploaded LRN numbers" ||
-         error.message === "None of the uploaded students are enrolled in this subject"
+         error.message === "None of the uploaded students are enrolled in this subject" ||
+         /^LRN .+: Q[1-4] grade must be between 0 and 100$/.test(error.message)
        ) {
          return res.status(400).json({ message: error.message });
        }
@@ -1291,7 +1322,7 @@ const classesController = {
         });
       }
 
-      const results = await classesService.importClassGrades(parseInt(id), rows);
+      const results = await classesService.importClassGrades(parseInt(id), rows, req.user?.user_id);
       res.status(200).json({
         message: "Class grades imported successfully",
         data: results.records,
@@ -1302,6 +1333,7 @@ const classesController = {
         error.message === "Class not found" ||
         error.message === "No subjects found for this class" ||
         error.message === "Subject title is required for class grade imports" ||
+        /^LRN .+: Q[1-4] grade must be between 0 and 100$/.test(error.message) ||
         error.message.startsWith("Subject title not found in this class:") ||
         error.message.startsWith("Grade student name is ambiguous:") ||
         error.message.startsWith("Grade student name not found in class:")
@@ -1446,7 +1478,7 @@ const classesController = {
         parseClassAdviserAttendanceWorksheetRows(attendanceRows);
 
       const [gradeResults, attendanceResults] = await Promise.all([
-        classesService.importClassGrades(parseInt(id, 10), gradeRows),
+        classesService.importClassGrades(parseInt(id, 10), gradeRows, req.user?.user_id),
         classesService.importAttendance(attendanceImportRows, parseInt(id, 10)),
       ]);
 

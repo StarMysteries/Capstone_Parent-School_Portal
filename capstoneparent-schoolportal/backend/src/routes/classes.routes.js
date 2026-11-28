@@ -255,13 +255,25 @@ router.put('/subjects/:subjectId/students/:studentId/grades',
   [
     param('subjectId').isInt(),
     param('studentId').isInt(),
-    body('q1_grade').optional().isInt({ min: 0, max: 100 }),
-    body('q2_grade').optional().isInt({ min: 0, max: 100 }),
-    body('q3_grade').optional().isInt({ min: 0, max: 100 }),
-    body('q4_grade').optional().isInt({ min: 0, max: 100 })
+    body('q1_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('q2_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('q3_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('q4_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('reason').optional({ nullable: true }).isString().isLength({ max: 500 })
   ],
   validate,
   classesController.updateStudentGrades
+);
+
+// Grade change history for a student in a subject
+router.get('/subjects/:subjectId/students/:studentId/grades/history',
+  authorize('Admin', 'Principal', 'Teacher'),
+  [
+    param('subjectId').isInt().toInt(),
+    param('studentId').isInt().toInt()
+  ],
+  validate,
+  classesController.getGradeHistory
 );
 
 // Update attendance
