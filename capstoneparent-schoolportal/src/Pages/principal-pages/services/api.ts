@@ -129,7 +129,8 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
     );
     return result.data.map((item: any) => ({
       id: item.section_id,
-      name: item.section_name
+      name: item.section_name,
+      glId: item.gl_id ?? null
     }));
   } catch (error) {
     console.error('Error fetching sections:', error);

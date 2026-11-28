@@ -4,6 +4,13 @@ import type { ImportSummaryResponse } from "@/lib/importSummary";
 export interface Section {
   section_id: number;
   section_name: string;
+  gl_id: number | null;
+  grade_level?: GradeLevelOption | null;
+}
+
+export interface SectionPayload {
+  gl_id: number;
+  section_name: string;
 }
 
 export interface GradeLevelOption {
@@ -56,14 +63,22 @@ export const classesApi = {
     });
   },
 
-  getSections: async () => {
-    return apiFetch<{ data: Section[] }>("/classes/sections/all", {
+  getSections: async (glId?: number) => {
+    const query = glId !== undefined ? `?gl_id=${glId}` : "";
+    return apiFetch<{ data: Section[] }>(`/classes/sections/all${query}`, {
       method: "GET",
       headers: bearerHeaders(),
     });
   },
 
-  createSection: async (name: string) => {
+  getGradeLevels: async () => {
+    return apiFetch<{ data: GradeLevelOption[] }>("/classes/grade-levels/all", {
+      method: "GET",
+      headers: bearerHeaders(),
+    });
+  },
+
+  createSection: async (payload: SectionPayload) => {
     return apiFetch<{ data: Section }>("/classes/sections", {
       method: "POST",
       successMessage: "Section added successfully.",
@@ -71,11 +86,11 @@ export const classesApi = {
         ...bearerHeaders(),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ section_name: name }),
+      body: JSON.stringify(payload),
     });
   },
 
-  updateSection: async (id: number, name: string) => {
+  updateSection: async (id: number, payload: SectionPayload) => {
     return apiFetch<{ data: Section }>(`/classes/sections/${id}`, {
       method: "PUT",
       successMessage: "Section updated successfully.",
@@ -83,7 +98,7 @@ export const classesApi = {
         ...bearerHeaders(),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ section_name: name }),
+      body: JSON.stringify(payload),
     });
   },
 

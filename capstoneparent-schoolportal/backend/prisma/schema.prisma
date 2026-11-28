@@ -246,6 +246,7 @@ model GradeLevel {
   gl_id              Int                @id @default(autoincrement())
   grade_level        String
   class_lists        ClassList[]
+  sections           Section[]
   learning_materials LearningMaterial[]
   predefined_subjects GradeLevelSubject[]
   students           Student[]
@@ -255,9 +256,14 @@ model GradeLevel {
 
 model Section {
   section_id   Int         @id @default(autoincrement())
-  section_name String      @unique
+  section_name String
+  gl_id        Int?
+  grade_level  GradeLevel? @relation(fields: [gl_id], references: [gl_id], onDelete: Restrict)
   class_lists  ClassList[]
 
+  // Known manual index (see migration 20260501120000_add_section_grade_level):
+  // UNIQUE (section_name) WHERE gl_id IS NULL, for legacy sections without a grade.
+  @@unique([gl_id, section_name])
   @@map("sections")
 }
 

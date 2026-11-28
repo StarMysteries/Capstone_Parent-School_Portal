@@ -952,7 +952,9 @@ const classesController = {
 
   async getAllSections(req, res, next) {
     try {
-      const sections = await classesService.getAllSections();
+      const gl_id =
+        req.query.gl_id !== undefined ? parseInt(req.query.gl_id) : undefined;
+      const sections = await classesService.getAllSections({ gl_id });
       res.status(200).json({ data: sections });
     } catch (error) {
       next(error);
@@ -970,15 +972,20 @@ const classesController = {
 
   async createSection(req, res, next) {
     try {
-      const { section_name } = req.body;
-      const section = await classesService.createSection(section_name);
+      const { gl_id, section_name } = req.body;
+      const section = await classesService.createSection({ gl_id, section_name });
       res.status(201).json({
         message: "Section created successfully",
         data: section,
       });
     } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
       if (error.code === "P2002") {
-        return res.status(409).json({ message: "Section name already exists" });
+        return res
+          .status(409)
+          .json({ message: "Section name already exists in this grade level" });
       }
       next(error);
     }
@@ -987,15 +994,23 @@ const classesController = {
   async updateSection(req, res, next) {
     try {
       const { id } = req.params;
-      const { section_name } = req.body;
-      const section = await classesService.updateSection(parseInt(id), section_name);
+      const { gl_id, section_name } = req.body;
+      const section = await classesService.updateSection(parseInt(id), {
+        gl_id,
+        section_name,
+      });
       res.status(200).json({
         message: "Section updated successfully",
         data: section,
       });
     } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
       if (error.code === "P2002") {
-        return res.status(409).json({ message: "Section name already exists" });
+        return res
+          .status(409)
+          .json({ message: "Section name already exists in this grade level" });
       }
       if (error.message === "Section not found") {
         return res.status(404).json({ message: error.message });
@@ -1048,6 +1063,9 @@ const classesController = {
         data: newClass,
       });
     } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
       if (error.message === "Class adviser is required") {
         return res.status(400).json({ message: error.message });
       }
@@ -1094,8 +1112,24 @@ const classesController = {
         data: updatedClass,
       });
     } catch (error) {
-      if (error.message === "Class not found") {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
+      if (
+        error.message === "Class not found" ||
+        error.message === "Grade level not found" ||
+        error.message === "Section not found" ||
+        error.message === "Adviser not found"
+      ) {
         return res.status(404).json({ message: error.message });
+      }
+      if (
+        error.message ===
+          "Adviser is already assigned to a class in this school year" ||
+        error.message ===
+          "A class with this grade level and section already exists for this school year"
+      ) {
+        return res.status(409).json({ message: error.message });
       }
       next(error);
     }

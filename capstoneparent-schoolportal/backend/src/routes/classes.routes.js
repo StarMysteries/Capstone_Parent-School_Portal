@@ -58,6 +58,8 @@ router.get('/subjects/all',
 // Get all sections
 router.get('/sections/all',
   authorize('Teacher', 'Admin', 'Principal'),
+  [query('gl_id').optional().isInt({ min: 1 })],
+  validate,
   classesController.getAllSections
 );
 
@@ -89,7 +91,9 @@ router.get('/grade-levels/all',
 router.post('/sections',
   authorize('Admin', 'Principal'),
   [
-    body('section_name').notEmpty().withMessage('Section name is required')
+    body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
+    body('section_name').isString().trim().isLength({ min: 1, max: 50 })
+      .withMessage('Section name must be between 1 and 50 characters')
   ],
   validate,
   classesController.createSection
@@ -100,7 +104,9 @@ router.put('/sections/:id',
   authorize('Admin', 'Principal'),
   [
     param('id').isInt(),
-    body('section_name').notEmpty().withMessage('Section name is required')
+    body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
+    body('section_name').isString().trim().isLength({ min: 1, max: 50 })
+      .withMessage('Section name must be between 1 and 50 characters')
   ],
   validate,
   classesController.updateSection

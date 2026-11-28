@@ -14,6 +14,78 @@ const {
   LRN_PATTERN,
 } = require("../utils/importResult");
 
+const UPDATABLE_CLASS_FIELDS = [
+  "gl_id",
+  "section_id",
+  "class_adviser",
+  "syear_start",
+  "syear_end",
+  "class_sched",
+];
+
+const SECTION_NAME_MAX_LENGTH = 50;
+
+const httpError = (status, message) => {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+};
+
+const validateSectionInput = async (data = {}) => {
+  const glId = Number(data.gl_id);
+  if (data.gl_id === undefined || data.gl_id === null || !Number.isInteger(glId)) {
+    throw httpError(400, "Grade level is required");
+  }
+
+  const sectionName =
+    typeof data.section_name === "string" ? data.section_name.trim() : "";
+  if (sectionName.length < 1 || sectionName.length > SECTION_NAME_MAX_LENGTH) {
+    throw httpError(
+      400,
+      `Section name must be between 1 and ${SECTION_NAME_MAX_LENGTH} characters`,
+    );
+  }
+
+  const gradeLevel = await prisma.gradeLevel.findUnique({
+    where: { gl_id: glId },
+  });
+  if (!gradeLevel) {
+    throw httpError(404, "Grade level not found");
+  }
+
+  return { gl_id: glId, section_name: sectionName };
+};
+
+const ensureSectionNameAvailable = async (glId, sectionName, excludeSectionId) => {
+  const duplicate = await prisma.section.findFirst({
+    where: {
+      gl_id: glId,
+      section_name: sectionName,
+      ...(excludeSectionId ? { NOT: { section_id: excludeSectionId } } : {}),
+    },
+    select: { section_id: true },
+  });
+  if (duplicate) {
+    throw httpError(409, "Section name already exists in this grade level");
+  }
+};
+
+// Legacy sections (gl_id null) are allowed with any grade; they are not auto-assigned.
+const assertSectionMatchesGrade = async (section, glId) => {
+  if (section.gl_id === null || section.gl_id === undefined) return;
+  if (section.gl_id === glId) return;
+
+  const sectionGrade = await prisma.gradeLevel.findUnique({
+    where: { gl_id: section.gl_id },
+    select: { grade_level: true },
+  });
+  const gradeLabel = String(sectionGrade?.grade_level ?? section.gl_id);
+  throw httpError(
+    400,
+    `Section ${section.section_name} belongs to ${/^grade\b/i.test(gradeLabel) ? gradeLabel : `Grade ${gradeLabel}`}`,
+  );
+};
+
 const normalizeSex = (sex) => {
   if (sex === "Female" || sex === "F") return "F";
   return "M";
@@ -1056,9 +1128,17 @@ const classesService = {
     });
   },
 
-  async getAllSections() {
+  async getAllSections(filters = {}) {
+    const where = {};
+    if (filters.gl_id !== undefined && filters.gl_id !== null) {
+      where.gl_id = filters.gl_id;
+    }
     return prisma.section.findMany({
-      orderBy: { section_name: "asc" },
+      where,
+      orderBy: [{ gl_id: "asc" }, { section_name: "asc" }],
+      include: {
+        grade_level: { select: { gl_id: true, grade_level: true } },
+      },
     });
   },
 
@@ -1068,21 +1148,48 @@ const classesService = {
     });
   },
 
-  async createSection(name) {
+  async createSection(data) {
+    const { gl_id, section_name } = await validateSectionInput(data);
+
+    await ensureSectionNameAvailable(gl_id, section_name);
+
     return prisma.section.create({
-      data: { section_name: name },
+      data: { gl_id, section_name },
+      include: {
+        grade_level: { select: { gl_id: true, grade_level: true } },
+      },
     });
   },
 
-  async updateSection(sectionId, name) {
-    await findOrThrow(
+  async updateSection(sectionId, data) {
+    const existing = await findOrThrow(
       () => prisma.section.findUnique({ where: { section_id: sectionId } }),
       "Section not found",
     );
 
+    const { gl_id, section_name } = await validateSectionInput(data);
+
+    if (existing.gl_id !== gl_id) {
+      const usage = await prisma.classList.findFirst({
+        where: { section_id: sectionId, NOT: { gl_id } },
+        select: { clist_id: true },
+      });
+      if (usage) {
+        throw httpError(
+          400,
+          "Cannot change grade level: Section is used by classes in another grade level",
+        );
+      }
+    }
+
+    await ensureSectionNameAvailable(gl_id, section_name, sectionId);
+
     return prisma.section.update({
       where: { section_id: sectionId },
-      data: { section_name: name },
+      data: { gl_id, section_name },
+      include: {
+        grade_level: { select: { gl_id: true, grade_level: true } },
+      },
     });
   },
 
@@ -1173,10 +1280,11 @@ const classesService = {
       "Grade level not found",
     );
 
-    await findOrThrow(
+    const section = await findOrThrow(
       () => prisma.section.findUnique({ where: { section_id } }),
       "Section not found",
     );
+    await assertSectionMatchesGrade(section, gl_id);
 
     if (class_adviser === undefined || class_adviser === null) {
       throw new Error("Class adviser is required");
@@ -1235,15 +1343,87 @@ const classesService = {
     );
   },
 
-  async updateClass(classId, updateData) {
-    await findOrThrow(
-      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
+  async updateClass(classId, updateData = {}) {
+    const current = await findOrThrow(
+      () =>
+        prisma.classList.findUnique({
+          where: { clist_id: classId },
+          include: { _count: { select: { students: true } } },
+        }),
       "Class not found",
     );
 
+    const data = {};
+    for (const field of UPDATABLE_CLASS_FIELDS) {
+      if (updateData[field] !== undefined) {
+        data[field] = updateData[field];
+      }
+    }
+
+    const nextGlId = data.gl_id ?? current.gl_id;
+    const nextSectionId = data.section_id ?? current.section_id;
+    const nextAdviser = data.class_adviser ?? current.class_adviser;
+    const nextYearStart = data.syear_start ?? current.syear_start;
+
+    if (data.gl_id !== undefined && data.gl_id !== current.gl_id) {
+      if (current._count.students > 0) {
+        throw httpError(
+          400,
+          "Cannot change grade level of a class that has enrolled students",
+        );
+      }
+      await findOrThrow(
+        () => prisma.gradeLevel.findUnique({ where: { gl_id: data.gl_id } }),
+        "Grade level not found",
+      );
+    }
+
+    if (data.gl_id !== undefined || data.section_id !== undefined) {
+      const section = await findOrThrow(
+        () => prisma.section.findUnique({ where: { section_id: nextSectionId } }),
+        "Section not found",
+      );
+      await assertSectionMatchesGrade(section, nextGlId);
+
+      const duplicate = await prisma.classList.findFirst({
+        where: {
+          gl_id: nextGlId,
+          section_id: nextSectionId,
+          syear_start: nextYearStart,
+          NOT: { clist_id: classId },
+        },
+      });
+      if (duplicate) {
+        throw new Error(
+          "A class with this grade level and section already exists for this school year",
+        );
+      }
+    }
+
+    if (data.class_adviser !== undefined || data.syear_start !== undefined) {
+      if (data.class_adviser !== undefined) {
+        await findOrThrow(
+          () => prisma.user.findUnique({ where: { user_id: nextAdviser } }),
+          "Adviser not found",
+        );
+      }
+      const adviserClass = await prisma.classList.findFirst({
+        where: {
+          class_adviser: nextAdviser,
+          syear_start: nextYearStart,
+          NOT: { clist_id: classId },
+        },
+      });
+      if (adviserClass) {
+        throw new Error(
+          "Adviser is already assigned to a class in this school year",
+        );
+      }
+    }
+
     return prisma.classList.update({
       where: { clist_id: classId },
-      data: updateData,
+      data,
       include: {
         grade_level: true,
         section: true,

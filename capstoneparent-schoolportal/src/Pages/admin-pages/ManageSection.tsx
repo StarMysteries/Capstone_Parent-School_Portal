@@ -14,7 +14,7 @@ import { Button } from "../../components/ui/button";
 import { SectionFormModal } from "../../components/admin/SectionFormModal";
 import { SectionDeleteModal } from "../../components/admin/SectionDeleteModal";
 import { ActionConfirmationModal } from "../../components/general/ActionConfirmationModal";
-import { classesApi, type Section } from "../../lib/api/classesApi";
+import { classesApi, type Section, type GradeLevelOption } from "../../lib/api/classesApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 
 export const ManageSection = () => {
@@ -35,8 +35,12 @@ export const ManageSection = () => {
   const [isAddConfirmOpen, setIsAddConfirmOpen] = useState(false);
   const [isEditConfirmOpen, setIsEditConfirmOpen] = useState(false);
 
+  const [gradeLevels, setGradeLevels] = useState<GradeLevelOption[]>([]);
+  const [gradeFilter, setGradeFilter] = useState("all");
+
   const [formData, setFormData] = useState({
     name: "",
+    gl_id: "",
   });
 
   const [editingSection, setEditingSection] = useState<Section | null>(null);
@@ -57,6 +61,15 @@ export const ManageSection = () => {
 
   useEffect(() => {
     fetchSections();
+    classesApi
+      .getGradeLevels()
+      .then((response) => setGradeLevels(response.data))
+      .catch((err) =>
+        showError(
+          err instanceof Error ? err.message : "Failed to load grade levels",
+        ),
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSort = (field: keyof Section) => {
@@ -70,8 +83,15 @@ export const ManageSection = () => {
   };
 
   const filteredSections = useMemo(() => {
-    let filtered = sections.filter((section) =>
-      section.section_name.toLowerCase().includes(searchQuery.toLowerCase()),
+    let filtered = sections.filter(
+      (section) =>
+        section.section_name
+          .toLowerCase()
+          .includes(searchQuery.toLowerCase()) &&
+        (gradeFilter === "all" ||
+          (gradeFilter === "none"
+            ? section.gl_id === null
+            : String(section.gl_id) === gradeFilter)),
     );
 
     if (sortField) {
@@ -94,14 +114,21 @@ export const ManageSection = () => {
     }
 
     return filtered;
-  }, [sections, searchQuery, sortField, sortDirection]);
+  }, [sections, searchQuery, gradeFilter, sortField, sortDirection]);
   const hasActiveFilters =
-    searchQuery.trim() !== "" || sortField !== null;
+    searchQuery.trim() !== "" || gradeFilter !== "all" || sortField !== null;
 
 
   const handleAddSection = () => {
+    const validationErrors: Record<string, string> = {};
+    if (!formData.gl_id) validationErrors.gl_id = "Grade level is required";
     if (!formData.name.trim()) {
-      setFormErrors({ name: "Section name is required" });
+      validationErrors.name = "Section name is required";
+    } else if (formData.name.trim().length > 50) {
+      validationErrors.name = "Section name must be 50 characters or fewer";
+    }
+    if (Object.keys(validationErrors).length > 0) {
+      setFormErrors(validationErrors);
       return;
     }
     setFormErrors({});
@@ -112,8 +139,11 @@ export const ManageSection = () => {
     setIsAddConfirmOpen(false);
     setIsSubmitting(true);
     try {
-      await classesApi.createSection(formData.name);
-      setFormData({ name: "" });
+      await classesApi.createSection({
+        gl_id: Number(formData.gl_id),
+        section_name: formData.name.trim(),
+      });
+      setFormData({ name: "", gl_id: "" });
       setIsAddModalOpen(false);
       fetchSections();
     } catch (err) {
@@ -127,6 +157,7 @@ export const ManageSection = () => {
     setEditingSection(section);
     setFormData({
       name: section.section_name,
+      gl_id: section.gl_id !== null ? String(section.gl_id) : "",
     });
     setIsEditModalOpen(true);
   };
@@ -134,8 +165,15 @@ export const ManageSection = () => {
   const handleUpdateSection = () => {
     if (!editingSection) return;
 
+    const validationErrors: Record<string, string> = {};
+    if (!formData.gl_id) validationErrors.gl_id = "Grade level is required";
     if (!formData.name.trim()) {
-      setFormErrors({ name: "Section name is required" });
+      validationErrors.name = "Section name is required";
+    } else if (formData.name.trim().length > 50) {
+      validationErrors.name = "Section name must be 50 characters or fewer";
+    }
+    if (Object.keys(validationErrors).length > 0) {
+      setFormErrors(validationErrors);
       return;
     }
     setFormErrors({});
@@ -148,8 +186,11 @@ export const ManageSection = () => {
     setIsEditConfirmOpen(false);
     setIsSubmitting(true);
     try {
-      await classesApi.updateSection(editingSection.section_id, formData.name);
-      setFormData({ name: "" });
+      await classesApi.updateSection(editingSection.section_id, {
+        gl_id: Number(formData.gl_id),
+        section_name: formData.name.trim(),
+      });
+      setFormData({ name: "", gl_id: "" });
       setEditingSection(null);
       setIsEditModalOpen(false);
       fetchSections();
@@ -179,7 +220,7 @@ export const ManageSection = () => {
   };
 
   const openAddSectionModal = () => {
-    setFormData({ name: "" });
+    setFormData({ name: "", gl_id: "" });
     setIsAddModalOpen(true);
   };
 
@@ -241,12 +282,27 @@ export const ManageSection = () => {
               Section Name
               {getSortIcon("section_name")}
             </button>
+            <select
+              value={gradeFilter}
+              onChange={(e) => setGradeFilter(e.target.value)}
+              aria-label="Filter by grade level"
+              className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 focus:border-(--button-green) focus:outline-none"
+            >
+              <option value="all">All Grade Levels</option>
+              {gradeLevels.map((grade) => (
+                <option key={grade.gl_id} value={String(grade.gl_id)}>
+                  {grade.grade_level}
+                </option>
+              ))}
+              <option value="none">No grade level</option>
+            </select>
             {hasActiveFilters ? (
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => {
                   setSearchQuery("");
+                  setGradeFilter("all");
                   setSortField(null);
                   setSortDirection("asc");
                 }}
@@ -289,6 +345,11 @@ export const ManageSection = () => {
                         <p className="text-lg font-semibold text-gray-900">
                           {section.section_name}
                         </p>
+                        <p className="text-sm text-gray-500">
+                          {section.grade_level
+                            ? section.grade_level.grade_level
+                            : "No grade level"}
+                        </p>
                       </div>
 
                       <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -320,7 +381,7 @@ export const ManageSection = () => {
         isOpen={isAddModalOpen}
         onClose={() => {
           setIsAddModalOpen(false);
-          setFormData({ name: "" });
+          setFormData({ name: "", gl_id: "" });
           setFormErrors({});
         }}
         onSubmit={handleAddSection}
@@ -330,6 +391,8 @@ export const ManageSection = () => {
         setFormData={setFormData}
         isLoading={isSubmitting}
         errors={formErrors}
+        gradeLevels={gradeLevels}
+        loadingLabel="Adding..."
       />
 
       <SectionFormModal
@@ -337,7 +400,7 @@ export const ManageSection = () => {
         onClose={() => {
           setIsEditModalOpen(false);
           setEditingSection(null);
-          setFormData({ name: "" });
+          setFormData({ name: "", gl_id: "" });
           setFormErrors({});
         }}
         onSubmit={handleUpdateSection}
@@ -347,6 +410,8 @@ export const ManageSection = () => {
         setFormData={setFormData}
         isLoading={isSubmitting}
         errors={formErrors}
+        gradeLevels={gradeLevels}
+        loadingLabel="Updating..."
       />
 
       <SectionDeleteModal

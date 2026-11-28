@@ -101,6 +101,24 @@ export const ManageClassLists = () => {
     reloadSubjects,
   } = useClassData();
 
+  // Sections offered for a grade level: that grade's sections plus legacy
+  // sections without a grade (unless a graded section already uses the name).
+  const getSectionsForGrade = (gradeName: string) => {
+    const grade = gradeLevels.find((item) => item.name === gradeName);
+    if (!grade) return [];
+    const graded = sections.filter((sec) => sec.glId === grade.id);
+    const gradedNames = new Set(graded.map((sec) => sec.name));
+    const legacy = sections.filter(
+      (sec) => (sec.glId === null || sec.glId === undefined) && !gradedNames.has(sec.name),
+    );
+    return [...graded, ...legacy];
+  };
+
+  const findSectionForGrade = (gradeName: string, sectionName: string) =>
+    getSectionsForGrade(gradeName).find((sec) => sec.name === sectionName);
+
+  const uniqueSectionNames = Array.from(new Set(sections.map((sec) => sec.name)));
+
   // Apply filters
   const filteredClasses = useMemo(
     () => filterClasses(classes, gradeLevel, section, year),
@@ -255,7 +273,7 @@ export const ManageClassLists = () => {
   const handleAddClass = () => {
     const errors: Record<string, string> = {};
     const selectedGradeLevel = gradeLevels.find((item) => item.name === addFormData.gradeLevel);
-    const selectedSection = sections.find((item) => item.name === addFormData.section);
+    const selectedSection = findSectionForGrade(addFormData.gradeLevel, addFormData.section);
     const selectedTeacherId = addFormData.teacherId ? parseInt(addFormData.teacherId, 10) : undefined;
 
     if (!selectedGradeLevel) errors.gradeLevel = 'Please select a valid grade level.';
@@ -283,7 +301,7 @@ export const ManageClassLists = () => {
   const handleAddClassConfirm = async () => {
     setIsAddConfirmOpen(false);
     const selectedGradeLevel = gradeLevels.find((item) => item.name === addFormData.gradeLevel);
-    const selectedSection = sections.find((item) => item.name === addFormData.section);
+    const selectedSection = findSectionForGrade(addFormData.gradeLevel, addFormData.section);
     const selectedTeacherId = addFormData.teacherId ? parseInt(addFormData.teacherId, 10) : undefined;
 
     setIsSubmitting(true);
@@ -316,7 +334,7 @@ export const ManageClassLists = () => {
     if (!editingClass) return;
 
     const selectedGradeLevel = gradeLevels.find((item) => item.name === editFormData.gradeLevel);
-    const selectedSection = sections.find((item) => item.name === editFormData.section);
+    const selectedSection = findSectionForGrade(editFormData.gradeLevel, editFormData.section);
     const selectedTeacherId = editFormData.teacherId ? parseInt(editFormData.teacherId, 10) : undefined;
 
     setIsSubmitting(true);
@@ -486,9 +504,9 @@ export const ManageClassLists = () => {
                   </SelectTrigger>
                   <SelectContent className="bg-(--navbar-bg) border-none font-semibold">
                     <SelectItem value="all">All Sections</SelectItem>
-                    {sections.map((sec) => (
-                      <SelectItem key={sec.id} value={sec.name}>
-                        {sec.name}
+                    {uniqueSectionNames.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -707,7 +725,12 @@ export const ManageClassLists = () => {
             <Select 
               value={addFormData.gradeLevel} 
               onValueChange={(value) => {
-                setAddFormData({ ...addFormData, gradeLevel: value });
+                const stillValid = !!findSectionForGrade(value, addFormData.section);
+                setAddFormData({
+                  ...addFormData,
+                  gradeLevel: value,
+                  section: stillValid ? addFormData.section : '',
+                });
                 setAddFormErrors((current) => ({ ...current, gradeLevel: '' }));
               }}
               disabled={isSubmitting || isLoadingGradeLevels}
@@ -732,15 +755,15 @@ export const ManageClassLists = () => {
                 setAddFormData({ ...addFormData, section: value });
                 setAddFormErrors((current) => ({ ...current, section: '' }));
               }}
-              disabled={isSubmitting || isLoadingSections}
+              disabled={isSubmitting || isLoadingSections || !addFormData.gradeLevel}
             >
               <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.section ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.section)}`}>
-                <SelectValue placeholder={isLoadingSections ? "Loading sections..." : "Section"} />
+                <SelectValue placeholder={isLoadingSections ? "Loading sections..." : addFormData.gradeLevel ? "Section" : "Select a grade level first"} />
               </SelectTrigger>
               <SelectContent className="bg-white font-semibold">
-                {sections.map((sec) => (
+                {getSectionsForGrade(addFormData.gradeLevel).map((sec) => (
                   <SelectItem key={sec.id} value={sec.name} className="hover:underline">
-                    {sec.name}
+                    {sec.name}{sec.glId == null ? ' (no grade)' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -908,7 +931,13 @@ export const ManageClassLists = () => {
             {/* Grade Level */}
             <Select 
               value={editFormData.gradeLevel} 
-              onValueChange={(value) => setEditFormData({...editFormData, gradeLevel: value})}
+              onValueChange={(value) =>
+                setEditFormData({
+                  ...editFormData,
+                  gradeLevel: value,
+                  section: findSectionForGrade(value, editFormData.section) ? editFormData.section : '',
+                })
+              }
               disabled={isSubmitting || isLoadingGradeLevels}
             >
               <SelectTrigger className="w-full h-12 bg-white border-gray-300">
@@ -933,9 +962,9 @@ export const ManageClassLists = () => {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-white font-semibold">
-                {sections.map((sec) => (
+                {getSectionsForGrade(editFormData.gradeLevel).map((sec) => (
                   <SelectItem key={sec.id} value={sec.name} className="hover:underline">
-                    {sec.name}
+                    {sec.name}{sec.glId == null ? ' (no grade)' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
