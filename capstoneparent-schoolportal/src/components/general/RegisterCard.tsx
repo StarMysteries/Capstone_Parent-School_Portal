@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Trash2, Upload, Plus, Search, X, CheckCircle2 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { authApi, studentsApi, type StudentSearchResult } from "@/lib/api";
+import { ApiError } from "@/lib/api/base";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { validateFiles } from "@/lib/fileValidation";
 import { FormInputError } from "@/components/ui/FormInputError";
@@ -26,6 +27,7 @@ interface StudentRow {
   results: StudentSearchResult[];
   isSearching: boolean;
   showDropdown: boolean;
+  searchError?: string | null;
 }
 
 const FieldLabel = ({
@@ -134,48 +136,61 @@ export const RegisterCard = () => {
 
   // ─── LRN search ─────────────────────────────────────────────────────────────
 
-  const doSearch = useCallback(async (rowId: number, lrn: string) => {
-    if (lrn.length !== 12) {
+  // Last LRN searched per row, used to skip duplicate lookups (debounce + Enter).
+  const lastSearchedLrn = useRef<Record<number, string | null>>({});
+
+  const patchRow = useCallback(
+    (rowId: number, patch: Partial<StudentRow>) => {
       setStudentRows((prev) =>
-        prev.map((r) =>
-          r.rowId === rowId
-            ? { ...r, results: [], isSearching: false, showDropdown: false }
-            : r,
-        ),
+        prev.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)),
       );
-      return;
-    }
-    setStudentRows((prev) =>
-      prev.map((r) =>
-        r.rowId === rowId
-          ? { ...r, isSearching: true, showDropdown: false }
-          : r,
-      ),
-    );
-    try {
-      const json = await studentsApi.searchByLrn(lrn);
-      setStudentRows((prev) =>
-        prev.map((r) =>
-          r.rowId === rowId
-            ? {
-                ...r,
-                results: json.data,
-                isSearching: false,
-                showDropdown: true,
-              }
-            : r,
-        ),
-      );
-    } catch {
-      setStudentRows((prev) =>
-        prev.map((r) =>
-          r.rowId === rowId
-            ? { ...r, results: [], isSearching: false, showDropdown: true }
-            : r,
-        ),
-      );
-    }
-  }, []);
+    },
+    [],
+  );
+
+  const doSearch = useCallback(
+    async (rowId: number, lrn: string) => {
+      if (lrn.length !== 12) {
+        patchRow(rowId, {
+          results: [],
+          isSearching: false,
+          showDropdown: false,
+          searchError: null,
+        });
+        return;
+      }
+      if (lastSearchedLrn.current[rowId] === lrn) return;
+      lastSearchedLrn.current[rowId] = lrn;
+      patchRow(rowId, {
+        isSearching: true,
+        showDropdown: false,
+        searchError: null,
+      });
+      try {
+        const json = await studentsApi.searchByLrn(lrn);
+        if (lastSearchedLrn.current[rowId] !== lrn) return;
+        patchRow(rowId, {
+          results: json.data,
+          isSearching: false,
+          showDropdown: true,
+        });
+      } catch (err) {
+        if (lastSearchedLrn.current[rowId] !== lrn) return;
+        // Allow retrying the same LRN after a failure.
+        lastSearchedLrn.current[rowId] = null;
+        patchRow(rowId, {
+          results: [],
+          isSearching: false,
+          showDropdown: true,
+          searchError:
+            err instanceof ApiError && /too many/i.test(err.message)
+              ? err.message
+              : "Could not search right now. Please try again.",
+        });
+      }
+    },
+    [patchRow],
+  );
 
   const debouncedSearch = useDebouncedCallback(doSearch, 300);
 
@@ -183,9 +198,14 @@ export const RegisterCard = () => {
     const value = raw.replace(/\D/g, "");
     setStudentRows((prev) =>
       prev.map((r) =>
-        r.rowId === rowId ? { ...r, query: value, showDropdown: false } : r,
+        r.rowId === rowId
+          ? { ...r, query: value, showDropdown: false, searchError: null }
+          : r,
       ),
     );
+    if (value !== lastSearchedLrn.current[rowId]) {
+      lastSearchedLrn.current[rowId] = null;
+    }
     if (value.length === 12) debouncedSearch(rowId, value);
     else {
       setStudentRows((prev) =>
@@ -867,7 +887,8 @@ export const RegisterCard = () => {
                             })
                           ) : (
                             <p className="px-5 py-4 text-sm text-gray-500">
-                              No enrolled student found with LRN "{row.query}"
+                              {row.searchError ??
+                                `No enrolled student found with LRN "${row.query}"`}
                             </p>
                           )}
                         </div>

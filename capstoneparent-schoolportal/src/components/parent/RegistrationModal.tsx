@@ -2,6 +2,7 @@ import { X, Search, Loader2, Trash2 } from "lucide-react";
 import type { PendingUploads } from "./parentModalTypes";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { studentsApi } from "@/lib/api/studentsApi";
+import { ApiError } from "@/lib/api/base";
 import { FormInputError } from "../ui/FormInputError";
 import type { StudentSearchResult } from "@/lib/api";
 import { ActionConfirmationModal } from "../general/ActionConfirmationModal";
@@ -47,6 +48,8 @@ export const ApplyRegistrationModal = ({
   const [results, setResults] = useState<StudentSearchResult[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const lastSearchedLrn = useRef<string | null>(null);
   const [foundStudent, setFoundStudent] = useState<StudentSearchResult | null>(null);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -56,19 +59,35 @@ export const ApplyRegistrationModal = ({
       setResults([]);
       setIsSearching(false);
       setShowDropdown(false);
+      setSearchError(null);
       return;
     }
+    // Skip duplicate lookups (debounce + Enter) for the same LRN.
+    if (lastSearchedLrn.current === lrn) return;
+    lastSearchedLrn.current = lrn;
     setIsSearching(true);
     setShowDropdown(false);
+    setSearchError(null);
     try {
       const json = await studentsApi.searchByLrn(lrn);
+      if (lastSearchedLrn.current !== lrn) return;
       setResults(json.data);
       setShowDropdown(true);
-    } catch {
+    } catch (err) {
+      if (lastSearchedLrn.current !== lrn) return;
+      // Allow retrying the same LRN after a failure.
+      lastSearchedLrn.current = null;
       setResults([]);
+      setSearchError(
+        err instanceof ApiError && /too many/i.test(err.message)
+          ? err.message
+          : "Could not search right now. Please try again.",
+      );
       setShowDropdown(true);
     } finally {
-      setIsSearching(false);
+      if (lastSearchedLrn.current === lrn || lastSearchedLrn.current === null) {
+        setIsSearching(false);
+      }
     }
   }, []);
 
@@ -78,6 +97,8 @@ export const ApplyRegistrationModal = ({
     const value = raw.replace(/\D/g, "");
     setQuery(value);
     setShowDropdown(false);
+    setSearchError(null);
+    if (value !== lastSearchedLrn.current) lastSearchedLrn.current = null;
     if (value.length === 12) debouncedSearch(value);
     else {
       setResults([]);
@@ -103,6 +124,8 @@ export const ApplyRegistrationModal = ({
     setQuery("");
     setResults([]);
     setShowDropdown(false);
+    setSearchError(null);
+    lastSearchedLrn.current = null;
   };
 
   useEffect(() => {
@@ -242,7 +265,7 @@ export const ApplyRegistrationModal = ({
                     })
                   ) : (
                     <p className="px-5 py-4 text-sm text-gray-500 text-center">
-                      No enrolled student found with LRN "{query}"
+                      {searchError ?? `No enrolled student found with LRN "${query}"`}
                     </p>
                   )}
                 </div>

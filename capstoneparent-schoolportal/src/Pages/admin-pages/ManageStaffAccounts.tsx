@@ -7,6 +7,8 @@ import { StaffFormModal } from "../../components/admin/StaffFormModal";
 import { ActionConfirmationModal } from "../../components/general/ActionConfirmationModal";
 import { authApi, usersApi, type AuthUser } from "@/lib/api";
 import { useAuthStore } from "@/lib/store/authStore";
+import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { wasFeedbackShown } from "@/lib/api/base";
 
 interface Staff {
   id: number;
@@ -351,11 +353,7 @@ export const ManageStaffAccounts = () => {
     if (!formData.firstName.trim()) errors.firstName = "First name is required";
     if (!formData.lastName.trim()) errors.lastName = "Last name is required";
     if (!formData.contactNo.trim()) errors.contactNo = "Contact number is required";
-    
-    const email = formData.email.trim().toLowerCase();
-    if (!email.endsWith("@deped.gov.ph")) {
-      errors.email = "Employee email must be a @deped.gov.ph address";
-    }
+
 
     if (Object.keys(errors).length > 0 || selectedRoles.length === 0) {
       setFormErrors(errors);
@@ -376,7 +374,6 @@ export const ManageStaffAccounts = () => {
         date_of_birth: formData.dateOfBirth.trim(),
         contact_num: formData.contactNo.trim(),
         address: formData.address.trim(),
-        email: formData.email.trim(),
       });
       await usersApi.updateAccountSettings(editingStaff!.id, {
         account_status: formData.status === "ACTIVE" ? "Active" : "Inactive",
@@ -389,6 +386,15 @@ export const ManageStaffAccounts = () => {
       setIsEditModalOpen(false);
     } catch (error) {
       console.error("Failed to update staff:", error);
+      if (!wasFeedbackShown(error)) {
+        useApiFeedbackStore
+          .getState()
+          .showError(
+            error instanceof Error && error.message
+              ? error.message
+              : "Failed to update account. Please try again.",
+          );
+      }
     } finally {
       setIsAddingStaff(false);
     }

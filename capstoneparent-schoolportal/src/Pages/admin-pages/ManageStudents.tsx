@@ -80,7 +80,9 @@ export const ManageStudents = () => {
   const canManageStudents =
     role === "admin" || role === "teacher" || role === "principal";
   const canCreateStudents = canManageStudents;
-  const canBatchAddStudents = canManageStudents;
+  // Backend restricts student updates and imports to Admin and Principal.
+  const canEditStudents = role === "admin" || role === "principal";
+  const canBatchAddStudents = canEditStudents;
 
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [gradeLevels, setGradeLevels] = useState<GradeLevel[]>([]);
@@ -544,13 +546,15 @@ export const ManageStudents = () => {
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex gap-3">
-                          <button
-                            onClick={() => handleEditClick(student)}
-                            className="text-(--button-green) transition-colors hover:text-(--button-hover-green)"
-                            aria-label="Edit student"
-                          >
-                            <Pencil className="h-5 w-5" />
-                          </button>
+                          {canEditStudents && (
+                            <button
+                              onClick={() => handleEditClick(student)}
+                              className="text-(--button-green) transition-colors hover:text-(--button-hover-green)"
+                              aria-label="Edit student"
+                            >
+                              <Pencil className="h-5 w-5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

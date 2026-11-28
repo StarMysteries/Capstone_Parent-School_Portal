@@ -178,6 +178,11 @@ export const StaffFormModal = ({
               readOnly={isProfileReadOnly}
               className={getFieldClassName("email", inputClassName)}
             />
+            {isProfileReadOnly && (
+              <p className="text-[13px] text-gray-500 italic">
+                Email cannot be changed
+              </p>
+            )}
             {renderError("email")}
           </div>
         </div>

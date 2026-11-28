@@ -1019,8 +1019,8 @@ export const ClassList = () => {
         onClose={() => setIsUploadScheduleModalOpen(false)}
         onUpload={handleUploadSchedulePicture}
         title="Upload Class Schedule"
-        maxSizeMB={15}
-        acceptedFileTypes={['.png', '.jpg', '.jpeg', '.webp']}
+        maxSizeMB={5}
+        acceptedFileTypes={['.png', '.jpg', '.jpeg']}
       />
       <ImportResultModal
         isOpen={Boolean(importSummary)}
