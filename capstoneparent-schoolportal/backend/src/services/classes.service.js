@@ -539,7 +539,7 @@ const fetchImportedGradeRecords = (preparedList) => {
 const ATTENDANCE_SHEET_NAME = "Attendance";
 const GRADES_SHEET_NAME = "Grades";
 
-const ATTENDANCE_MONTHS = ['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr'];
+const ATTENDANCE_MONTHS = ['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 const CALENDAR_MONTH_TO_ENUM = {
   0: 'Jan',
   1: 'Feb',
@@ -871,7 +871,7 @@ const prepareAttendanceImport = async (rows, classId) => {
   const touchedStudentIds = new Set();
   const counts = { added: 0, replaced: 0, unchanged: 0 };
   const firstRowByStudentId = new Map();
-  let aprilSaved = false;
+  let aprilIgnored = false;
 
   for (const row of rows) {
     const lrn = String(row?.lrn ?? "").trim();
@@ -926,7 +926,7 @@ const prepareAttendanceImport = async (rows, classId) => {
 
     const absences = row.absences ?? {};
     if (absences.Apr !== undefined && String(absences.Apr).trim() !== "") {
-      aprilSaved = true;
+      aprilIgnored = true;
     }
 
     const monthEntries = [];
@@ -1006,9 +1006,9 @@ const prepareAttendanceImport = async (rows, classId) => {
     else counts.unchanged += 1;
   }
 
-  if (aprilSaved) {
+  if (aprilIgnored) {
     warnings.push(
-      "April (Apr) attendance was saved and will appear in exports, but the printed report card has no April column.",
+      "April is a summer break month. April attendance values were ignored.",
     );
   }
 
