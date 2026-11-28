@@ -183,8 +183,8 @@ const createSignedUrlForPath = async (bucket, key, ttlInSeconds = expiresIn) => 
     .createSignedUrl(key, Math.floor(ttlInSeconds));
 
   if (error || !data?.signedUrl) {
-    throw new Error(
-      `Supabase signed URL generation failed: ${error?.message ?? "no URL returned"}`,
+    throw storageUnavailableError(
+      `Signed URL generation failed (bucket=${bucket}, key=${key}): ${error?.message ?? "no URL returned"}`,
     );
   }
 
@@ -228,74 +228,111 @@ const isValidFileType = (file, target) => {
   );
 };
 
-const uploadFile = async (file, targetKey = "parent_docs") => {
-  const supabase = getClient();
-  const target = resolveStorageTarget(targetKey);
+const removeTempFile = async (file) => {
+  if (!file || !file.path) return;
+  try {
+    await fs.promises.unlink(file.path);
+  } catch (_) {}
+};
 
-  // Validate file type before touching Supabase
-  const ext = path.extname(file.originalname).toLowerCase();
-  if (!isValidFileType(file, target)) {
-    if (file.path) {
-      try {
-        fs.unlinkSync(file.path);
-      } catch (_) {}
+// Storage failures are infrastructure problems, not client errors: log the
+// real cause (bucket/key only) and surface a generic 502 to the caller.
+const storageUnavailableError = (logMessage) => {
+  console.error(`[supabaseStorage] ${logMessage}`);
+  const err = new Error("File storage is unavailable. Please try again.");
+  err.status = 502;
+  return err;
+};
+
+// Uploads one file and returns the signed URL plus its location.
+const uploadOne = async (file, targetKey) => {
+  // The temp file is removed no matter how this function exits.
+  try {
+    const supabase = getClient();
+    const target = resolveStorageTarget(targetKey);
+
+    // Validate file type before touching Supabase
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!isValidFileType(file, target)) {
+      const allowed = target.allowedExtensions.join(", ");
+      throw new Error(
+        `Invalid file type for ${target.displayName}: ${file.originalname}. Allowed extensions: ${allowed}.`,
+      );
     }
-    const allowed = target.allowedExtensions.join(", ");
-    throw new Error(
-      `Invalid file type for ${target.displayName}: ${file.originalname}. Allowed extensions: ${allowed}.`,
-    );
+
+    // Collision-proof storage key that preserves the original extension
+    const storageKey = `${Date.now()}_${crypto.randomBytes(8).toString("hex")}${ext}`;
+
+    const fileBuffer = file.buffer ?? (await fs.promises.readFile(file.path));
+
+    const { error: uploadError } = await supabase.storage
+      .from(target.bucket)
+      .upload(storageKey, fileBuffer, {
+        contentType: file.mimetype,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw storageUnavailableError(
+        `Upload failed (bucket=${target.bucket}, key=${storageKey}): ${uploadError.message}`,
+      );
+    }
+
+    // Math.floor guarantees a whole integer is passed — Supabase rejects floats
+    const { data: signedData, error: signedError } = await supabase.storage
+      .from(target.bucket)
+      .createSignedUrl(storageKey, Math.floor(expiresIn));
+
+    if (signedError || !signedData?.signedUrl) {
+      // The object exists but cannot be referenced: remove it.
+      try {
+        await supabase.storage.from(target.bucket).remove([storageKey]);
+      } catch (_) {}
+      throw storageUnavailableError(
+        `Signed URL generation failed (bucket=${target.bucket}, key=${storageKey}): ${signedError?.message ?? "no URL returned"}`,
+      );
+    }
+
+    return { url: signedData.signedUrl, bucket: target.bucket, key: storageKey };
+  } finally {
+    await removeTempFile(file);
   }
+};
 
-  // Collision-proof storage key that preserves the original extension
-  const storageKey = `${Date.now()}_${crypto.randomBytes(8).toString("hex")}${ext}`;
-
-  const fileBuffer = file.buffer ?? fs.readFileSync(file.path);
-
-  const { error: uploadError } = await supabase.storage
-    .from(target.bucket)
-    .upload(storageKey, fileBuffer, {
-      contentType: file.mimetype,
-      upsert: false,
-    });
-
-  // Always clean up the multer temp file regardless of upload result
-  if (file.path) {
-    try {
-      fs.unlinkSync(file.path);
-    } catch (_) {}
-  }
-
-  if (uploadError) {
-    throw new Error(`Supabase upload failed: ${uploadError.message}`);
-  }
-
-  // Math.floor guarantees a whole integer is passed — Supabase rejects floats
-  const { data: signedData, error: signedError } = await supabase.storage
-    .from(target.bucket)
-    .createSignedUrl(storageKey, Math.floor(expiresIn));
-
-  if (signedError || !signedData?.signedUrl) {
-    throw new Error(
-      `Supabase signed URL generation failed: ${signedError?.message ?? "no URL returned"}`,
-    );
-  }
-
-  return signedData.signedUrl;
+const uploadFile = async (file, targetKey = "parent_docs") => {
+  const { url } = await uploadOne(file, targetKey);
+  return url;
 };
 
 /**
  * Upload multiple multer file objects to Supabase Storage in parallel.
  *
- * All files are uploaded concurrently via Promise.all. If any single file
- * fails (invalid type, upload error, signed URL error), the entire batch
- * rejects and all successfully written temp files are cleaned up.
+ * All files are uploaded concurrently. If any single file fails (invalid
+ * type, upload error, signed URL error), the objects that were already
+ * uploaded are deleted so none are left orphaned, every temp file is
+ * removed, and the first failure is thrown.
  *
  * @param {{ path: string, originalname: string, mimetype: string, size: number }[]} files
  * @returns {Promise<string[]>} array of signed URLs in the same order as input files
  */
 const uploadFiles = async (files, targetKey = "parent_docs") => {
   if (!files || files.length === 0) return [];
-  return Promise.all(files.map((file) => uploadFile(file, targetKey)));
+
+  const results = await Promise.allSettled(
+    files.map((file) => uploadOne(file, targetKey)),
+  );
+
+  const failure = results.find((r) => r.status === "rejected");
+  if (failure) {
+    await Promise.all(
+      results
+        .filter((r) => r.status === "fulfilled")
+        .map((r) => deleteFileQuietly(r.value.url, "supabaseStorage.uploadFiles")),
+    );
+    throw failure.reason;
+  }
+
+  return results.map((r) => r.value.url);
 };
 
 const describeStorageRef = (fileUrl) => {
@@ -351,7 +388,9 @@ const deleteFileByUrl = async (fileUrl) => {
     .from(parsedStorageRef.bucket)
     .remove([parsedStorageRef.key]);
   if (error) {
-    throw new Error(`Supabase file delete failed: ${error.message}`);
+    throw storageUnavailableError(
+      `File delete failed (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}): ${error.message}`,
+    );
   }
 
   return true;

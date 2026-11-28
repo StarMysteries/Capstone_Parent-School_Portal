@@ -108,9 +108,9 @@ router.post(
       .isArray({ min: 1 })
       .withMessage("Employee must have at least one role"),
     body("roles.*")
-      .isIn(["Librarian", "Teacher", "Admin", "Principal", "Vice_Principal"])
+      .isIn(["Librarian", "Teacher", "Admin", "Principal"])
       .withMessage(
-        "Each role must be one of: Librarian, Teacher, Admin, Principal, Vice_Principal",
+        "Each role must be one of: Librarian, Teacher, Admin, Principal",
       ),
   ],
   validate,

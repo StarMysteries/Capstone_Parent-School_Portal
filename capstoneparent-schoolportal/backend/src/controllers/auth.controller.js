@@ -23,6 +23,24 @@ const DEVICE_COOKIE_OPTIONS = {
   path: "/",
 };
 
+// Expected validation failures thrown as plain Errors by the service layer.
+function isBadRequestMessage(message = "") {
+  return (
+    message.startsWith("Password must be at least") ||
+    message === "Parents must upload at least two supporting documents" ||
+    message === "Employee must have at least one valid role"
+  );
+}
+
+// Best-effort removal of multer temp files (idempotent if already removed).
+function removeTempFiles(files = []) {
+  for (const f of files) {
+    try {
+      if (f?.path) fs.unlinkSync(f.path);
+    } catch (_) {}
+  }
+}
+
 const authController = {
   //http://localhost:5000/api/auth/register/parent
   async registerParent(req, res, next) {
@@ -33,6 +51,9 @@ const authController = {
       const result = await authService.initiateParentRegistration(userData, files);
       res.status(200).json({ message: result.message });
     } catch (error) {
+      if (isBadRequestMessage(error.message)) {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "User with this email already exists") {
         return res.status(409).json({ message: error.message });
       }
@@ -71,6 +92,10 @@ const authController = {
       const result = await authService.initiateEmployeeRegistration(userData, files);
       res.status(200).json({ message: result.message });
     } catch (error) {
+      removeTempFiles(req.files);
+      if (isBadRequestMessage(error.message)) {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "User with this email already exists") {
         return res.status(409).json({ message: error.message });
       }
@@ -262,6 +287,9 @@ const authController = {
         message: "Password has been reset successfully. Please log in.",
       });
     } catch (error) {
+      if (isBadRequestMessage(error.message)) {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "Invalid or expired reset token") {
         return res.status(401).json({ message: error.message });
       }

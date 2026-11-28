@@ -57,38 +57,45 @@ const parentsService = {
     }
 
     for (const registration of expiredRegistrations) {
-      // Remove file rows first (File.uploaded_by blocks user deletion) but keep
-      // the storage objects until the registration/user delete has committed.
-      const pathsToRemove = await parentsService.deleteRegistrationFiles(
-        registration.files || [],
-        { deferStorage: true },
-      );
+      try {
+        // Remove file rows first (File.uploaded_by blocks user deletion) but keep
+        // the storage objects until the registration/user delete has committed.
+        const pathsToRemove = await parentsService.deleteRegistrationFiles(
+          registration.files || [],
+          { deferStorage: true },
+        );
 
-      const shouldDeleteParentUser =
-        registration.parent &&
-        registration.parent.account_status === "Inactive" &&
-        registration.parent.roles.length === 1 &&
-        registration.parent.roles[0].role === "Parent" &&
-        registration.parent._count.parent_registrations === 1;
+        const shouldDeleteParentUser =
+          registration.parent &&
+          registration.parent.account_status === "Inactive" &&
+          registration.parent.roles.length === 1 &&
+          registration.parent.roles[0].role === "Parent" &&
+          registration.parent._count.parent_registrations === 1;
 
-      if (shouldDeleteParentUser) {
-        await prisma.user.delete({
-          where: { user_id: registration.parent.user_id },
-        });
-        if (registration.parent.photo_path) {
-          pathsToRemove.push(registration.parent.photo_path);
+        if (shouldDeleteParentUser) {
+          await prisma.user.delete({
+            where: { user_id: registration.parent.user_id },
+          });
+          if (registration.parent.photo_path) {
+            pathsToRemove.push(registration.parent.photo_path);
+          }
+        } else {
+          await prisma.parentRegistration.delete({
+            where: { pr_id: registration.pr_id },
+          });
         }
-      } else {
-        await prisma.parentRegistration.delete({
-          where: { pr_id: registration.pr_id },
-        });
-      }
 
-      await Promise.all(
-        pathsToRemove.map((filePath) =>
-          deleteFileQuietly(filePath, "parents.service"),
-        ),
-      );
+        await Promise.all(
+          pathsToRemove.map((filePath) =>
+            deleteFileQuietly(filePath, "parents.service"),
+          ),
+        );
+      } catch (error) {
+        // One bad registration must not block the rest of the purge.
+        console.error(
+          `[purgeExpiredPendingRegistrations] Failed purging PR_ID ${registration.pr_id}: ${error.message}`,
+        );
+      }
     }
 
     return expiredRegistrations.length;
@@ -351,9 +358,18 @@ const parentsService = {
       "Verifier not found",
     );
 
-    const registration = await prisma.parentRegistration.update({
-      where: { pr_id },
+    // Claim the PENDING -> final transition atomically so concurrent reviews
+    // cannot both succeed.
+    const claimed = await prisma.parentRegistration.updateMany({
+      where: { pr_id, status: "PENDING" },
       data: { status, remarks, verified_by, verified_at: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw new Error("Registration has already been processed");
+    }
+
+    const registration = await prisma.parentRegistration.findUnique({
+      where: { pr_id },
       include: {
         parent: {
           select: {

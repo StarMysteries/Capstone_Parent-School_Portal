@@ -421,6 +421,14 @@ const authService = {
       throw new Error("Invalid email or password");
     }
 
+    const isPasswordValid = await comparePassword(password, user.password);
+    if (!isPasswordValid) {
+      throw new Error("Invalid email or password");
+    }
+
+    // Checked only after the password matches so a wrong guess cannot reveal
+    // whether an inactive account exists. Inactive parents may still log in
+    // (their registration is pending review).
     if (user.account_status === "Inactive") {
       const isParent = user.roles.some((r) => r.role === "Parent");
       if (!isParent) {
@@ -428,11 +436,6 @@ const authService = {
           "Account is inactive. Please wait for an administrator to activate your account.",
         );
       }
-    }
-
-    const isPasswordValid = await comparePassword(password, user.password);
-    if (!isPasswordValid) {
-      throw new Error("Invalid email or password");
     }
 
     if (!deviceToken) {
@@ -520,19 +523,33 @@ const authService = {
       },
       orderBy: { created_at: "desc" },
     });
-    if (!otp || !safeEqualStrings(otp.otp_code, otpCode)) {
-      if (otp) {
-        const updated = await prisma.userOTPCode.update({
-          where: { otp_id: otp.otp_id },
-          data: { attempts: { increment: 1 } },
-          select: { attempts: true },
+    if (!otp) {
+      throw new Error("Invalid or expired OTP");
+    }
+
+    // Atomically claim one attempt; the lt guard makes the cap hold under
+    // concurrent guesses.
+    const claimed = await prisma.userOTPCode.updateMany({
+      where: {
+        otp_id: otp.otp_id,
+        used: false,
+        attempts: { lt: MAX_OTP_ATTEMPTS },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed.count !== 1) {
+      // Cap already reached: invalidate unused codes so a new one is required.
+      await prisma.userOTPCode.deleteMany({
+        where: { user_id: user.user_id, used: false },
+      });
+      throw new Error("Invalid or expired OTP");
+    }
+
+    if (!safeEqualStrings(otp.otp_code, otpCode)) {
+      if (otp.attempts + 1 >= MAX_OTP_ATTEMPTS) {
+        await prisma.userOTPCode.deleteMany({
+          where: { user_id: user.user_id, used: false },
         });
-        if (updated.attempts >= MAX_OTP_ATTEMPTS) {
-          // Cap reached: invalidate the code so a new one must be requested.
-          await prisma.userOTPCode.deleteMany({
-            where: { user_id: user.user_id, used: false },
-          });
-        }
       }
       throw new Error("Invalid or expired OTP");
     }
