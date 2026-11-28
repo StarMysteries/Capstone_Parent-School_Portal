@@ -10,7 +10,8 @@ import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { useParentStore } from "@/lib/store/parentStore";
 import type { ParentRegistrationEntry } from "@/lib/api/parentsApi";
 import { validateFiles } from "@/lib/fileValidation";
-import { resolveMediaUrl } from "@/lib/api/base";
+import { resolveMediaUrl, wasFeedbackShown } from "@/lib/api/base";
+import type { StudentSearchResult } from "@/lib/api";
 
 // A unified card shape used internally for rendering
 interface ChildCard {
@@ -146,7 +147,7 @@ export const ParentView = () => {
     clearFeedback();
     const validation = validateFiles([file], {
       acceptedTypes: [".pdf", ".jpg", ".jpeg", ".png"],
-      maxSizeMB: 10,
+      maxSizeMB: 5,
       label: "parent registration document",
     });
     if (!validation.valid) {
@@ -164,7 +165,7 @@ export const ParentView = () => {
     
     const validation = validateFiles(files, {
       acceptedTypes: [".pdf", ".jpg", ".jpeg", ".png"],
-      maxSizeMB: 10,
+      maxSizeMB: 5,
       label: "parent registration document",
     });
     
@@ -195,7 +196,7 @@ export const ParentView = () => {
     }
   };
 
-  const handleSubmitRegistration = async (studentToRegister: any) => {
+  const handleSubmitRegistration = async (studentToRegister: Pick<StudentSearchResult, "student_id">) => {
     if (!isPendingFormValid) return;
     
     setIsSubmitting(true);
@@ -217,8 +218,11 @@ export const ParentView = () => {
       setIsApplyModalOpen(false);
       resetApplyForm();
       showSuccess("Registration submitted successfully.");
-    } catch (err: any) {
-      showError(err.message || "Failed to submit registration");
+    } catch (err: unknown) {
+      // apiFetch already shows API errors; only cover failures it did not report.
+      if (!wasFeedbackShown(err)) {
+        showError(err instanceof Error && err.message ? err.message : "Failed to submit registration");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -247,8 +251,10 @@ export const ParentView = () => {
       
       // Reset denied uploads
       setDeniedUploads([]);
-    } catch (err: any) {
-      showError(err.message || "Failed to resubmit registration");
+    } catch (err: unknown) {
+      if (!wasFeedbackShown(err)) {
+        showError(err instanceof Error && err.message ? err.message : "Failed to resubmit registration");
+      }
     } finally {
       setIsResubmitting(false);
     }

@@ -5,8 +5,27 @@ const prisma = require("../config/database");
 const validate = require("../middlewares/validation");
 const { authenticate, authorize } = require("../middlewares/auth");
 
+const path = require("path");
 const multer = require("multer");
-const upload = multer({ dest: "uploads/" });
+const ALLOWED_UPLOAD_MIME_TYPES = ["image/jpeg", "image/png", "image/jpg", "application/pdf"];
+const ALLOWED_UPLOAD_EXTENSIONS = [".jpg", ".jpeg", ".png", ".pdf"];
+
+const upload = multer({
+  dest: "uploads/",
+  limits: { fileSize: 5 * 1024 * 1024, files: 10 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if (
+      ALLOWED_UPLOAD_MIME_TYPES.includes(file.mimetype) &&
+      ALLOWED_UPLOAD_EXTENSIONS.includes(ext)
+    ) {
+      return cb(null, true);
+    }
+    const err = new Error("Only JPG, PNG, and PDF files are allowed");
+    err.status = 400;
+    cb(err);
+  },
+});
 
 const router = express.Router();
 

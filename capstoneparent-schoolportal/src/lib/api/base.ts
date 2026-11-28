@@ -55,6 +55,23 @@ interface ApiFetchOptions extends RequestInit {
   skipErrorFeedback?: boolean;
 }
 
+/**
+ * Error thrown by apiFetch. `feedbackShown` is true when apiFetch already
+ * displayed the error to the user, so callers must not show it again.
+ */
+export class ApiError extends Error {
+  feedbackShown: boolean;
+
+  constructor(message: string, feedbackShown = false) {
+    super(message);
+    this.name = "ApiError";
+    this.feedbackShown = feedbackShown;
+  }
+}
+
+export const wasFeedbackShown = (err: unknown): boolean =>
+  err instanceof ApiError && err.feedbackShown;
+
 const isMutationMethod = (method?: string) => {
   const normalizedMethod = method?.toUpperCase() ?? "GET";
   return normalizedMethod !== "GET";
@@ -86,13 +103,29 @@ export async function apiFetch<T>(
     },
   });
 
-  const data = await res.json();
+  // Error responses from proxies or the server (413, 502, ...) may be HTML or
+  // plain text, so only parse the body as JSON when it is declared as JSON.
+  const contentType = res.headers.get("content-type") ?? "";
+  let data: any = null;
+  if (contentType.includes("json")) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  }
 
   if (!res.ok) {
+    const fallbackMsg =
+      res.status === 413
+        ? "Server error (413). Please try a smaller file or try again."
+        : !contentType.includes("json")
+          ? `Server error (${res.status}). Please try again.`
+          : `Request failed: ${res.status}`;
     const msg =
       (typeof data?.message === "string" && data.message) ||
       (typeof data?.error === "string" && data.error) ||
-      `Request failed: ${res.status}`;
+      fallbackMsg;
 
     // Handle session expiration for non-auth routes
     // Exception: Password change routes (where 401/400 might be business logic errors)
@@ -100,14 +133,15 @@ export async function apiFetch<T>(
     if (res.status === 401 && !endpoint.startsWith("/auth/") && !isPasswordRoute) {
       useAuthStore.getState().logout();
       useApiFeedbackStore.getState().showError("Session expired. Please log in again.");
-      throw new Error("Session expired");
+      throw new ApiError("Session expired", true);
     }
 
-    if (isMutation && !skipErrorFeedback) {
+    const showFeedback = isMutation && !skipErrorFeedback;
+    if (showFeedback) {
       useApiFeedbackStore.getState().showError(errorMessage || msg);
     }
 
-    throw new Error(msg);
+    throw new ApiError(msg, showFeedback);
   }
 
   if (isMutation && !skipSuccessFeedback) {

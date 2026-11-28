@@ -1,3 +1,4 @@
+const fs = require("fs");
 const parentsService = require("../services/parents.service");
 const usersService = require("../services/users.service");
 
@@ -10,9 +11,12 @@ const parentsController = {
       const userRoles = (req.user.roles || []).map((r) => r.role);
       const files = req.files || [];
 
-      if (userRoles.includes("Parent") && files.length === 0) {
+      if (userRoles.includes("Parent") && files.length < 2) {
+        files.forEach((f) => {
+          fs.unlink(f.path, () => {});
+        });
         return res.status(400).json({
-          error: "At least one file must be uploaded with the registration",
+          message: "Parents must upload at least two supporting documents",
         });
       }
 
@@ -58,6 +62,10 @@ const parentsController = {
       const { id } = req.params;
       const parent_id = req.user.user_id;
       const files = req.files || [];
+
+      if (!Number.isInteger(parseInt(id))) {
+        return res.status(400).json({ message: "Invalid registration id" });
+      }
 
       let file_ids = undefined;
       if (files.length > 0) {

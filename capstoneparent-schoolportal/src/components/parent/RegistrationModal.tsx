@@ -28,7 +28,7 @@ interface ApplyRegistrationModalProps {
   onPendingFileChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onRemovePendingFile: (key: keyof PendingUploads) => void;
   onClose: () => void;
-  onSubmit: (student: any) => void;
+  onSubmit: (student: StudentSearchResult) => void;
   isSubmitting?: boolean;
 }
 
@@ -47,7 +47,8 @@ export const ApplyRegistrationModal = ({
   const [results, setResults] = useState<StudentSearchResult[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
-  const [foundStudent, setFoundStudent] = useState<any>(null);
+  const [foundStudent, setFoundStudent] = useState<StudentSearchResult | null>(null);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
   const doSearch = useCallback(async (lrn: string) => {
@@ -104,9 +105,37 @@ export const ApplyRegistrationModal = ({
     setShowDropdown(false);
   };
 
+  useEffect(() => {
+    if (!isOpen) setSubmitAttempted(false);
+  }, [isOpen]);
+
+  const uploadedCount = [
+    pendingUploads.parentBirthCertificate,
+    pendingUploads.governmentId,
+    pendingUploads.childBirthCertificate,
+  ].filter(Boolean).length;
+
+  const getValidationError = (): string => {
+    if (uploadedCount === 0) {
+      return "Error: Please upload at least 2 files, including the child's birth certificate.";
+    }
+    if (!pendingUploads.childBirthCertificate) {
+      return "Error: The child's birth certificate is required.";
+    }
+    if (!pendingUploads.parentBirthCertificate && !pendingUploads.governmentId) {
+      return "Error: Please upload the parent's birth certificate or a government ID.";
+    }
+    return "";
+  };
+
+  // Shown once a file is partially uploaded, or after Submit was pressed while invalid.
+  // Derived from current uploads, so it clears as soon as the form becomes valid.
+  const validationError =
+    !isFormValid && (submitAttempted || uploadedCount === 1) ? getValidationError() : "";
+
   const handleSubmitClick = () => {
     if (!isFormValid) {
-      // The error message is already shown in the UI if < 2 files
+      setSubmitAttempted(true);
       return;
     }
     setShowConfirm(true);
@@ -114,7 +143,7 @@ export const ApplyRegistrationModal = ({
 
   const handleSubmitConfirm = () => {
     setShowConfirm(false);
-    onSubmit(foundStudent);
+    if (foundStudent) onSubmit(foundStudent);
   };
 
   if (!isOpen) return null;
@@ -319,10 +348,9 @@ export const ApplyRegistrationModal = ({
             </div>
 
             <div className="flex flex-col items-center mt-12 mb-4">
-              {[pendingUploads.parentBirthCertificate, pendingUploads.governmentId, pendingUploads.childBirthCertificate].filter(Boolean).length > 0 && 
-               [pendingUploads.parentBirthCertificate, pendingUploads.governmentId, pendingUploads.childBirthCertificate].filter(Boolean).length < 2 && (
+              {validationError && (
                 <div className="mb-4">
-                  <FormInputError message="Error: Please upload at least 2 files." />
+                  <FormInputError message={validationError} />
                 </div>
               )}
               <button
