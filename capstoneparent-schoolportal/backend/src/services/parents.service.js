@@ -222,10 +222,7 @@ const parentsService = {
           files: { include: { file: true } },
           verifier: { select: { user_id: true, fname: true, lname: true } },
         },
-        orderBy: [
-          { parent: { lname: "asc" } },
-          { parent: { fname: "asc" } },
-        ],
+        orderBy: [{ submitted_at: "desc" }, { pr_id: "desc" }],
       }),
       prisma.parentRegistration.count({ where }),
     ]);

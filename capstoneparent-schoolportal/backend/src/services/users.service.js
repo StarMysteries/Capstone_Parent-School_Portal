@@ -87,7 +87,10 @@ const usersService = {
           date_of_birth: true,
           roles: true,
         },
-        orderBy: [{ lname: "asc" }, { fname: "asc" }],
+        orderBy:
+          role === "Parent"
+            ? [{ created_at: "desc" }, { user_id: "desc" }]
+            : [{ lname: "asc" }, { fname: "asc" }],
       }),
       prisma.user.count({ where }),
     ]);
