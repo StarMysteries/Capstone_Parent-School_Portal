@@ -33,7 +33,9 @@ router.post(
   upload.array("attachments", 10),
   [
     body("email").isEmail().normalizeEmail(),
-    body("password").isLength({ min: 8 }),
+    body("password")
+      .isLength({ min: 8, max: 72 })
+      .withMessage("Password must be between 8 and 72 characters"),
     body("fname").notEmpty().trim(),
     body("lname").notEmpty().trim(),
     body("contact_num").notEmpty().isNumeric(),
@@ -66,7 +68,7 @@ router.post(
 router.post(
   "/register/employee",
   authenticate,
-  authorize("Admin", "Principal", "Vice_Principal"),
+  authorize("Admin", "Principal"),
   upload.array("attachments", 10), // Even if they don't upload attachments, multer handles it
   [
     body("email")
@@ -79,7 +81,9 @@ router.post(
         }
         return true;
       }),
-    body("password").isLength({ min: 8 }),
+    body("password")
+      .isLength({ min: 8, max: 72 })
+      .withMessage("Password must be between 8 and 72 characters"),
     body("fname").notEmpty().trim(),
     body("lname").notEmpty().trim(),
     body("contact_num").notEmpty().isNumeric(),
@@ -118,7 +122,7 @@ router.post(
   "/verify-registration-otp",
   [
     body("email").isEmail().normalizeEmail(),
-    body("otpCode").isLength({ min: 6, max: 6 }),
+    body("otpCode").isNumeric().isLength({ min: 6, max: 6 }),
   ],
   validate,
   authController.verifyRegistrationOTP,
@@ -179,6 +183,7 @@ router.post(
       .withMessage("A valid email address is required")
       .normalizeEmail(),
     body("otpCode")
+      .isNumeric()
       .isLength({ min: 6, max: 6 })
       .withMessage("OTP must be exactly 6 digits"),
   ],
@@ -211,8 +216,8 @@ router.post(
       .isLength({ min: 64, max: 64 })
       .withMessage("Invalid reset token length"),
     body("newPassword")
-      .isLength({ min: 8 })
-      .withMessage("New password must be at least 8 characters"),
+      .isLength({ min: 8, max: 72 })
+      .withMessage("New password must be between 8 and 72 characters"),
   ],
   validate,
   authController.resetPassword,

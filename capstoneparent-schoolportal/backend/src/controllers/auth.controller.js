@@ -1,11 +1,15 @@
 const authService = require("../services/auth.service");
 const parentsService = require("../services/parents.service");
+const fs = require("fs");
+
+const PRIVILEGED_ROLES = ["Admin", "Principal"];
 
 const COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  // "none" (requires secure=true) for cross-site on Railway; "lax" for local dev same-origin
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  // The SPA is served by this same Express app (single origin), so "lax" is
+  // sufficient and avoids sending the session cookie on cross-site requests.
+  sameSite: "lax",
   maxAge: 7 * 24 * 60 * 60 * 1000,
   path: "/",
 };
@@ -47,6 +51,22 @@ const authController = {
     try {
       const files = req.files || [];
       const userData = req.body;
+
+      const requestedRoles = [].concat(userData.roles || []);
+      const callerRoles = (req.user?.roles || []).map((r) => r.role);
+      if (
+        requestedRoles.some((r) => PRIVILEGED_ROLES.includes(r)) &&
+        !callerRoles.includes("Admin")
+      ) {
+        for (const f of files) {
+          try {
+            fs.unlinkSync(f.path);
+          } catch (_) {}
+        }
+        return res
+          .status(403)
+          .json({ message: "Only an Admin can register Admin or Principal accounts" });
+      }
 
       const result = await authService.initiateEmployeeRegistration(userData, files);
       res.status(200).json({ message: result.message });
@@ -199,6 +219,9 @@ const authController = {
       }
       if (error.message === "Invalid or expired OTP") {
         return res.status(401).json({ message: error.message });
+      }
+      if (error.message.startsWith("Account is inactive")) {
+        return res.status(403).json({ message: error.message });
       }
       next(error);
     }

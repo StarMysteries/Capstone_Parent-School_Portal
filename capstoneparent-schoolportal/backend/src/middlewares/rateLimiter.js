@@ -1,4 +1,5 @@
 const rateLimit = require("express-rate-limit");
+const { ipKeyGenerator } = rateLimit;
 
 /**
  * Custom handler — returns JSON instead of plain text.
@@ -27,6 +28,19 @@ const otpSendLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
+  handler: rateLimitHandler,
+});
+
+/** OTP resend — 3 per hour per IP + email */
+const otpResendLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    return `${ipKeyGenerator(req.ip)}|${email}`;
+  },
   handler: rateLimitHandler,
 });
 
@@ -107,14 +121,28 @@ const readLimiter = rateLimit({
   handler: rateLimitHandler,
 });
 
+/**
+ * Public LRN lookup during parent registration — tight cap to prevent
+ * enumeration of student records.
+ */
+const lrnSearchLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitHandler,
+});
+
 module.exports = {
   globalLimiter,
   authLimiter,
   otpSendLimiter,
+  otpResendLimiter,
   registrationLimiter,
   passwordResetLimiter,
   writeLimiter,
   uploadLimiter,
   gradeLimiter,
   readLimiter,
+  lrnSearchLimiter,
 };

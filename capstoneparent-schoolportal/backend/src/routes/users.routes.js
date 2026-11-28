@@ -7,7 +7,43 @@ const { authenticate, authorize, requireSelfOrAdmin } = require("../middlewares/
 const multer = require("multer");
 const upload = multer({ dest: "uploads/" });
 
+const prisma = require("../config/database");
+
 const router = express.Router();
+
+const PRIVILEGED_ROLES = ["Admin", "Principal"];
+
+/**
+ * Only an Admin may grant, remove or replace Admin/Principal roles, or change
+ * the roles of a user who already holds one. Principals may manage the rest.
+ */
+const restrictPrivilegedRoleChanges = async (req, res, next) => {
+  try {
+    const callerRoles = (req.user?.roles || []).map((r) => r.role);
+    if (callerRoles.includes("Admin")) return next();
+
+    const deny = () =>
+      res
+        .status(403)
+        .json({ message: "Only an Admin can assign or modify Admin and Principal roles" });
+
+    const requested = [].concat(req.body?.roles || [], req.body?.role || []);
+    if (requested.some((r) => PRIVILEGED_ROLES.includes(r))) return deny();
+
+    const touchesRoles =
+      req.body?.roles !== undefined || req.body?.role !== undefined || req.params.roleId;
+    if (touchesRoles) {
+      const targetId = parseInt(req.params.id);
+      const existing = await prisma.userRole_Model.findMany({
+        where: { user_id: targetId },
+      });
+      if (existing.some((r) => PRIVILEGED_ROLES.includes(r.role))) return deny();
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
 
 // All routes require authentication
 router.use(authenticate);
@@ -81,6 +117,7 @@ router.patch(
       ),
   ],
   validate,
+  restrictPrivilegedRoleChanges,
   usersController.updateAccountSettings,
 );
 
@@ -99,6 +136,7 @@ router.post(
     ]),
   ],
   validate,
+  restrictPrivilegedRoleChanges,
   usersController.assignRole,
 );
 
@@ -108,6 +146,7 @@ router.delete(
   authorize("Admin", "Principal"),
   [param("id").isInt(), param("roleId").isInt()],
   validate,
+  restrictPrivilegedRoleChanges,
   usersController.removeRole,
 );
 

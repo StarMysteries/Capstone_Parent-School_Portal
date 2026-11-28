@@ -230,6 +230,9 @@ const usersService = {
           where: { user_id: userId },
           data: { account_status },
         });
+        if (account_status === "Inactive") {
+          await tx.userTrustedDevice.deleteMany({ where: { user_id: userId } });
+        }
       }
 
       // Replace roles when provided
@@ -321,10 +324,13 @@ const usersService = {
     }
 
     const hashed = await hashPassword(newPassword);
-    await prisma.user.update({
-      where: { user_id: userId },
-      data: { password: hashed },
-    });
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { user_id: userId },
+        data: { password: hashed },
+      }),
+      prisma.userTrustedDevice.deleteMany({ where: { user_id: userId } }),
+    ]);
 
     return true;
   },
