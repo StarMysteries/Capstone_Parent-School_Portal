@@ -163,6 +163,7 @@ export const uploadGradeSheet = async (clist_id: number, file: File) => {
   return apiFetch<ImportSummaryResponse>(`/classes/${clist_id}/import-grades`, {
     method: 'POST',
     successMessage: 'Grade sheet uploaded successfully.',
+    skipErrorFeedback: true,
     body: formData,
   });
 };
@@ -174,6 +175,7 @@ export const uploadGradeAttendanceWorkbook = async (clist_id: number, file: File
   return apiFetch<ImportSummaryResponse>(`/classes/${clist_id}/import-grade-attendance`, {
     method: 'POST',
     successMessage: 'Grade sheet and attendance uploaded successfully.',
+    skipErrorFeedback: true,
     body: formData,
   });
 };
@@ -185,6 +187,7 @@ export const uploadClassSchedulePicture = async (clist_id: number, file: File) =
   return apiFetch<UploadScheduleResponse>(`/classes/${clist_id}/upload-schedule`, {
     method: 'POST',
     successMessage: 'Class schedule uploaded successfully.',
+    skipErrorFeedback: true,
     body: formData,
   });
 };
@@ -196,6 +199,7 @@ export const uploadSubjectGradeSheet = async (srecord_id: number, file: File) =>
   return apiFetch<ImportSummaryResponse>(`/classes/subjects/${srecord_id}/import-grades`, {
     method: 'POST',
     successMessage: 'Grade sheet uploaded successfully.',
+    skipErrorFeedback: true,
     body: formData,
   });
 };
