@@ -25,6 +25,7 @@ const toIsoDate = (value?: string) => {
 export const usePartnershipEvents = () => {
   const [events, setEvents] = useState<PartnershipEventItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const reload = useCallback(async () => {
     setIsLoading(true);
@@ -106,13 +107,19 @@ export const usePartnershipEvents = () => {
   );
 
   const deleteEvent = useCallback(async (id: number) => {
-    await deleteEventRequest(id);
-    setEvents((prev) => prev.filter((event) => event.id !== id));
+    setIsDeleting(true);
+    try {
+      await deleteEventRequest(id);
+      setEvents((prev) => prev.filter((event) => event.id !== id));
+    } finally {
+      setIsDeleting(false);
+    }
   }, []);
 
   return {
     events,
     isLoading,
+    isDeleting,
     reload,
     addEvent,
     updateEvent,

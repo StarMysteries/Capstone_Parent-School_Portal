@@ -71,7 +71,7 @@ const PartnershipEventsSkeleton = ({ showActions }: { showActions: boolean }) =>
 );
 
 export const PartnershipAndEvents = () => {
-  const { events: partnershipEvents, isLoading, deleteEvent } = usePartnershipEvents();
+  const { events: partnershipEvents, isLoading, deleteEvent, isDeleting } = usePartnershipEvents();
   const navigate = useNavigate();
   const userRole = useAuthStore((state) => state.user?.role);
   const isAdmin = userRole === "admin";
@@ -111,7 +111,7 @@ export const PartnershipAndEvents = () => {
     searchQuery.trim() !== "" || selectedYear !== "all";
 
   const handleDeleteEvent = async () => {
-    if (eventToDeleteId === null) {
+    if (eventToDeleteId === null || isDeleting) {
       return;
     }
 
@@ -288,11 +288,21 @@ export const PartnershipAndEvents = () => {
               undone.
             </p>
             <div className="flex justify-end gap-3">
-              <Button type="button" variant="outline" onClick={() => setEventToDeleteId(null)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEventToDeleteId(null)}
+                disabled={isDeleting}
+              >
                 Cancel
               </Button>
-              <Button type="button" variant="destructive" onClick={() => void handleDeleteEvent()}>
-                Delete
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => void handleDeleteEvent()}
+                disabled={isDeleting}
+              >
+                {isDeleting ? "Deleting..." : "Delete"}
               </Button>
             </div>
           </div>

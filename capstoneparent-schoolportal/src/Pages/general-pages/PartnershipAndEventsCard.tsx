@@ -77,7 +77,7 @@ const EventDetailSkeleton = ({ showActions }: { showActions: boolean }) => (
 export const PartnershipAndEventsCard = () => {
 	const { eventSlug } = useParams<{ eventSlug: string }>();
 	const navigate = useNavigate();
-	const { events: partnershipEvents, isLoading, deleteEvent } = usePartnershipEvents();
+	const { events: partnershipEvents, isLoading, deleteEvent, isDeleting } = usePartnershipEvents();
 	const userRole = useAuthStore((state) => state.user?.role);
 	const isAdmin = userRole === "admin";
 	const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -135,6 +135,9 @@ export const PartnershipAndEventsCard = () => {
 	}
 
 	const handleDeleteEvent = async () => {
+		if (isDeleting) {
+			return;
+		}
 		await deleteEvent(event.id);
 		navigate("/partnership&events");
 	};
@@ -228,11 +231,21 @@ export const PartnershipAndEventsCard = () => {
 							undone.
 						</p>
 						<div className="flex justify-end gap-3">
-							<Button type="button" variant="outline" onClick={() => setIsDeleteModalOpen(false)}>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setIsDeleteModalOpen(false)}
+								disabled={isDeleting}
+							>
 								Cancel
 							</Button>
-							<Button type="button" variant="destructive" onClick={() => void handleDeleteEvent()}>
-								Delete
+							<Button
+								type="button"
+								variant="destructive"
+								onClick={() => void handleDeleteEvent()}
+								disabled={isDeleting}
+							>
+								{isDeleting ? "Deleting..." : "Delete"}
 							</Button>
 						</div>
 					</div>
