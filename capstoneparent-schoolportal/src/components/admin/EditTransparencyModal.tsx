@@ -65,7 +65,7 @@ export const EditTransparencyModal = ({
     const validation = validateFiles([file], {
       acceptedTypes: [".jpg", ".jpeg", ".png"],
       maxSizeMB: 10,
-      label: "transparency image",
+      label: "transparency board image",
     });
     if (!validation.valid) {
       setSelectedFile(null);
@@ -106,19 +106,19 @@ export const EditTransparencyModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Edit Transparency"
+      title="Edit Transparency Board"
       contentClassName="max-w-3xl"
     >
       <div className="space-y-4">
         <div className="space-y-2 text-center">
-          <h3 className="text-2xl font-semibold">Old Transparency Picture</h3>
+          <h3 className="text-2xl font-semibold">Old Transparency Board Picture</h3>
           <p className="text-lg">{fileName}</p>
         </div>
 
         <div className="mx-auto max-h-[40vh] overflow-hidden rounded-md border-2 border-black/20 bg-white">
           <img
             src={previewImageUrl}
-            alt="Transparency file preview"
+            alt="Transparency Board file preview"
             className="max-h-[40vh] w-full object-contain"
           />
         </div>
@@ -138,7 +138,7 @@ export const EditTransparencyModal = ({
             disabled={isSaving}
             className="h-auto rounded-md bg-(--navbar-bg) px-8 py-3 text-lg font-medium text-black hover:bg-yellow-300 disabled:opacity-50"
           >
-            Upload New Transparency Picture
+            Upload New Transparency Board Picture
             <Plus className="ml-2 h-6 w-6 text-black" strokeWidth={3} />
           </Button>
           <p className="text-xs text-gray-400">Accepted: JPEG, PNG · Max 10 MB</p>

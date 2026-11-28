@@ -47,7 +47,7 @@ export const usersApi = {
   delete(userId: number) {
     return apiFetch<ApiMessage>(`/users/${userId}`, {
       method: "DELETE",
-      successMessage: "Staff account deleted successfully.",
+      successMessage: "Employee account deleted successfully.",
       headers: bearerHeaders(),
     });
   },

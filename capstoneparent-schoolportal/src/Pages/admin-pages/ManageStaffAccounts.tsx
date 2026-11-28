@@ -279,7 +279,7 @@ export const ManageStaffAccounts = () => {
     if (!email) {
       errors.email = "Email is required";
     } else if (!email.endsWith("@deped.gov.ph")) {
-      errors.email = "Staff email must be a @deped.gov.ph address";
+      errors.email = "Employee email must be a @deped.gov.ph address";
     }
     
     if (selectedRoles.length === 0) {
@@ -354,7 +354,7 @@ export const ManageStaffAccounts = () => {
     
     const email = formData.email.trim().toLowerCase();
     if (!email.endsWith("@deped.gov.ph")) {
-      errors.email = "Staff email must be a @deped.gov.ph address";
+      errors.email = "Employee email must be a @deped.gov.ph address";
     }
 
     if (Object.keys(errors).length > 0 || selectedRoles.length === 0) {
@@ -400,7 +400,7 @@ export const ManageStaffAccounts = () => {
       <div className="max-w-6xl mx-auto py-12 px-4">
         <div className="bg-white rounded-lg shadow-md p-8">
           <div className="flex justify-between items-center mb-8">
-            <h1 className="text-3xl font-bold">Staff Accounts</h1>
+            <h1 className="text-3xl font-bold">Employee Accounts</h1>
             <Button
               className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-6 py-2"
               onClick={() => {
@@ -410,7 +410,7 @@ export const ManageStaffAccounts = () => {
                 setIsAddModalOpen(true);
               }}
             >
-              Add Staff
+              Add Employee
             </Button>
           </div>
 
@@ -418,7 +418,7 @@ export const ManageStaffAccounts = () => {
           <div className="flex gap-4 mb-6">
             <input
               type="text"
-              placeholder="Search staff name..."
+              placeholder="Search employee name..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="flex-1 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -467,7 +467,7 @@ export const ManageStaffAccounts = () => {
 
           {/* Table */}
           {isLoading && (
-            <p className="mb-4 text-sm text-gray-500">Loading staff accounts...</p>
+            <p className="mb-4 text-sm text-gray-500">Loading employee accounts...</p>
           )}
           {filteredStaff.length > 0 && (
             <div className="overflow-x-auto">
@@ -494,7 +494,7 @@ export const ManageStaffAccounts = () => {
                         <button
                           onClick={() => handleEditClick(staff)}
                           className="text-(--button-green) hover:text-(--button-hover-green) transition-colors"
-                          aria-label="Edit staff"
+                          aria-label="Edit employee"
                         >
                           <Pencil className="h-5 w-5" />
                         </button>
@@ -506,7 +506,7 @@ export const ManageStaffAccounts = () => {
             </div>
           )}
           {!isLoading && filteredStaff.length === 0 && (
-            <p className="text-sm text-gray-500">No staff accounts found.</p>
+            <p className="text-sm text-gray-500">No employee accounts found.</p>
           )}
         </div>
       </div>
@@ -562,9 +562,9 @@ export const ManageStaffAccounts = () => {
         isOpen={isAddConfirmOpen}
         onClose={() => setIsAddConfirmOpen(false)}
         onConfirm={handleAddStaffConfirm}
-        title="Confirm Add Staff"
-        message={`Are you sure you want to add ${formData.firstName} ${formData.lastName} as a staff member?`}
-        confirmLabel="Add Staff"
+        title="Confirm Add Employee"
+        message={`Are you sure you want to add ${formData.firstName} ${formData.lastName} as an employee?`}
+        confirmLabel="Add Employee"
         isLoading={isAddingStaff}
       />
 
@@ -572,9 +572,9 @@ export const ManageStaffAccounts = () => {
         isOpen={isEditConfirmOpen}
         onClose={() => setIsEditConfirmOpen(false)}
         onConfirm={handleUpdateStaffConfirm}
-        title="Confirm Update Staff"
+        title="Confirm Update Employee"
         message={`Are you sure you want to update the account for ${formData.firstName} ${formData.lastName}?`}
-        confirmLabel="Update Staff"
+        confirmLabel="Update Employee"
         isLoading={isAddingStaff}
       />
     </div>

@@ -14,7 +14,7 @@ const pageTitles: Record<string, string> = {
   "/history": "History | Parent-School Portal",
   "/organizationalchart": "Organizational Chart | Parent-School Portal",
   "/schoolcalendar": "School Calendar | Parent-School Portal",
-  "/transparency": "Transparency | Parent-School Portal",
+  "/transparency": "Transparency Board | Parent-School Portal",
   "/visionandmission": "Vision And Mission | Parent-School Portal",
 
   "/parentview": "Parent View | Parent-School Portal",
@@ -27,12 +27,12 @@ const pageTitles: Record<string, string> = {
     "Manage Parent Verification | Parent-School Portal",
   "/managestudents": "Manage Students | Parent-School Portal",
   "/managesections": "Manage Sections | Parent-School Portal",
-  "/managestaffaccounts": "Manage Staff Accounts | Parent-School Portal",
+  "/managestaffaccounts": "Manage Employee Accounts | Parent-School Portal",
 
   "/teacherview": "Teacher Dashboard | Parent-School Portal",
   "/classlist": "Class List | Parent-School Portal",
 
-  "/staffview": "Staff Dashboard | Parent-School Portal",
+  "/staffview": "Employee Dashboard | Parent-School Portal",
 
   "/librarianview": "Librarian Dashboard | Parent-School Portal",
   "/managebooks": "Manage Books | Parent-School Portal",

@@ -31,7 +31,7 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     recordsItems: [
       { label: "Manage Parent Verification", to: "/manageparentverification" },
       { label: "Manage Sections", to: "/managesections" },
-      { label: "Manage Staff Accounts", to: "/managestaffaccounts" },
+      { label: "Manage Employee Accounts", to: "/managestaffaccounts" },
       { label: "Manage Students", to: "/managestudents" },
       { label: "Manage Subjects", to: "/managesubjects" },
     ],

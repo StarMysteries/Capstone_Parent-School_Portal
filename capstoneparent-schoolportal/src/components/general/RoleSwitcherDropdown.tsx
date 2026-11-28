@@ -10,7 +10,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
   teacher: "Teacher",
   librarian: "Librarian",
   parent: "Parent",
-  staff: "Staff",
+  staff: "Employee",
 };
 
 const formatRoleViewLabel = (role: UserRole) => `${ROLE_LABELS[role]}'s View`;

@@ -7,7 +7,7 @@ export const RecordsDropdown = () => {
         to="/staffview"
         className="block px-4 py-2 text-gray-800 hover:bg-gray-100"
       >
-        Staff Dashboard
+        Employee Dashboard
       </Link>
     </div>
   );

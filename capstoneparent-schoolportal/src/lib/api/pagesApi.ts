@@ -53,7 +53,7 @@ export const pagesApi = {
     
     return apiFetch<TransparencyContent>("/pages/transparency", {
       method: "PUT",
-      successMessage: "Transparency updated successfully.",
+      successMessage: "Transparency Board updated successfully.",
       headers: bearerHeaders(),
       body: formData
     });
