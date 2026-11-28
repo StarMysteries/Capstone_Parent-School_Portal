@@ -30,11 +30,13 @@ export const StudentBatchUploadModal = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [showConfirm, setShowConfirm] = useState(false);
   const [summary, setSummary] = useState<ImportSummaryData | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { showError, clearFeedback } = useApiFeedbackStore();
 
   const resetState = () => {
     setSelectedFile(null);
     setSummary(null);
+    setErrorMessage(null);
     clearFeedback();
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -58,6 +60,7 @@ export const StudentBatchUploadModal = ({
 
     const validation = validateFiles([file], {
       acceptedTypes: [".csv"],
+      maxSizeMB: 5,
       label: "student CSV",
     });
     if (!validation.valid) {
@@ -83,19 +86,29 @@ export const StudentBatchUploadModal = ({
     if (!selectedFile) return;
 
     clearFeedback();
+    setErrorMessage(null);
 
     try {
       const response = await onUpload(selectedFile);
-      setSummary(resolveImportSummary(response) || { ...emptyImportSummary });
+      setSummary(
+        resolveImportSummary(response) ?? {
+          ...emptyImportSummary,
+          message: "The upload finished, but the server did not return an import summary.",
+        },
+      );
       setSelectedFile(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
     } catch (err) {
-      showError(
-        err instanceof Error ? err.message : "Failed to upload student CSV.",
+      setErrorMessage(
+        err instanceof Error && err.message ? err.message : "Failed to upload student CSV.",
       );
     }
+  };
+
+  const handleErrorClose = () => {
+    setErrorMessage(null);
   };
 
   const handleSummaryClose = () => {
@@ -105,7 +118,7 @@ export const StudentBatchUploadModal = ({
 
   return (
     <>
-      <Modal isOpen={isOpen && !summary} onClose={handleClose} title="Batch Add Students">
+      <Modal isOpen={isOpen && !summary && !errorMessage} onClose={handleClose} title="Batch Add Students">
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
             Upload a student list CSV file. The file should include these columns:{" "}
@@ -136,7 +149,7 @@ export const StudentBatchUploadModal = ({
               Select CSV File
             </Button>
             <p className="mt-1 text-center text-xs text-gray-400">
-              Accepted: CSV only · No size limit
+              Accepted: CSV only · Max file size 5MB
             </p>
 
             <div className="mt-3 flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-3">
@@ -157,22 +170,23 @@ export const StudentBatchUploadModal = ({
             </Button>
           </div>
         </div>
-
-        <ActionConfirmationModal
-          isOpen={showConfirm}
-          onClose={() => setShowConfirm(false)}
-          onConfirm={handleUploadConfirm}
-          title="Confirm Batch Upload"
-          message={`Are you sure you want to upload the students from "${selectedFile?.name}"?`}
-          confirmLabel="Upload"
-          isLoading={isUploading}
-        />
       </Modal>
 
+      <ActionConfirmationModal
+        isOpen={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        onConfirm={handleUploadConfirm}
+        title="Confirm Batch Upload"
+        message={`Are you sure you want to upload the students from "${selectedFile?.name}"?`}
+        confirmLabel="Upload"
+        isLoading={isUploading}
+      />
+
       <ImportResultModal
-        isOpen={Boolean(summary)}
-        onClose={handleSummaryClose}
+        isOpen={Boolean(summary) || Boolean(errorMessage)}
+        onClose={summary ? handleSummaryClose : handleErrorClose}
         summary={summary}
+        errorMessage={errorMessage}
       />
     </>
   );

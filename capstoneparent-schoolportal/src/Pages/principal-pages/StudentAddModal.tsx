@@ -7,12 +7,17 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { addStudentToClass, lookupStudents } from '@/Pages/principal-pages/services/api';
-import type { ClassItem, Student, StudentAddSummary, StudentLookupResult } from '@/Pages/principal-pages/types';
+import type { ClassItem, Student, StudentLookupResult } from '@/Pages/principal-pages/types';
 import { ActionConfirmationModal } from '@/components/general/ActionConfirmationModal';
 import { ImportResultModal } from '@/components/general/ImportResultModal';
 import { validateFiles } from '@/lib/fileValidation';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
-import { emptyImportSummary, resolveImportSummary } from '@/lib/importSummary';
+import {
+  emptyImportSummary,
+  resolveImportSummary,
+  type ImportSummaryData,
+  type ImportSummaryResponse,
+} from '@/lib/importSummary';
 
 interface StudentAddModalProps {
   isOpen: boolean;
@@ -23,10 +28,10 @@ interface StudentAddModalProps {
   onBatchUpload: (
     classId: number,
     file: File,
-  ) => Promise<{ data?: unknown; summary?: Partial<StudentAddSummary> } | void>;
+  ) => Promise<ImportSummaryResponse | void>;
 }
 
-const emptySummary: StudentAddSummary = {
+const emptySummary: ImportSummaryData = {
   ...emptyImportSummary,
 };
 
@@ -46,7 +51,8 @@ export const StudentAddModal = ({
   const [lookupMessage, setLookupMessage] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
   const [selectedBatchFile, setSelectedBatchFile] = useState<File | null>(null);
-  const [summary, setSummary] = useState<StudentAddSummary | null>(null);
+  const [summary, setSummary] = useState<ImportSummaryData | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSingleConfirm, setShowSingleConfirm] = useState(false);
@@ -68,6 +74,7 @@ export const StudentAddModal = ({
     setSelectedStudentId(null);
     setSelectedBatchFile(null);
     setSummary(null);
+    setBatchError(null);
     setIsSearching(false);
     setIsSubmitting(false);
     clearFeedback();
@@ -98,6 +105,7 @@ export const StudentAddModal = ({
 
     const validation = validateFiles([file], {
       acceptedTypes: ['.csv'],
+      maxSizeMB: 5,
       label: 'student CSV',
     });
 
@@ -204,28 +212,26 @@ export const StudentAddModal = ({
     if (!selectedClass || !selectedBatchFile) return;
 
     setIsSubmitting(true);
+    setBatchError(null);
     clearFeedback();
 
     try {
       const response = await onBatchUpload(selectedClass.id, selectedBatchFile);
       await onStudentsChanged();
-      setSummary(resolveImportSummary(response));
+      setSummary(
+        resolveImportSummary(response) ?? {
+          ...emptySummary,
+          message: 'The upload finished, but the server did not return an import summary.',
+        },
+      );
       setSelectedBatchFile(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
     } catch (error) {
-      setSummary({
-        ...emptySummary,
-        failed: 1,
-        totalProcessed: 1,
-        failures: [
-          {
-            input: selectedBatchFile.name,
-            message: error instanceof Error ? error.message : 'Failed to upload student CSV.',
-          },
-        ],
-      });
+      setBatchError(
+        error instanceof Error && error.message ? error.message : 'Failed to upload student CSV.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -233,7 +239,7 @@ export const StudentAddModal = ({
 
   return (
     <>
-    <Dialog open={isOpen && !summary} onOpenChange={(open) => !open && handleClose()}>
+    <Dialog open={isOpen && !summary && !batchError} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent className="max-w-2xl border-none bg-[#FFFACD] p-0 gap-0" showCloseButton={false}>
         <DialogHeader className="p-6 pb-4">
           <div className="flex items-center justify-between">
@@ -348,7 +354,7 @@ export const StudentAddModal = ({
 
               <TabsContent value="batch" className="space-y-4">
                 <p className="text-sm text-gray-700">
-                  Upload a student list CSV file. The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>.
+                  Upload a student list CSV file. The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>Grade Level</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>.
                 </p>
 
                 <div className="rounded-md border-2 border-dashed border-black bg-white p-4">
@@ -371,7 +377,7 @@ export const StudentAddModal = ({
                     Select CSV File
                   </Button>
                   <p className="mt-1 text-center text-xs text-gray-400">
-                    Accepted: CSV only · No size limit
+                    Accepted: CSV only · Max file size 5MB
                   </p>
 
                   <div className="mt-3 flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-3">
@@ -418,9 +424,10 @@ export const StudentAddModal = ({
     </Dialog>
 
       <ImportResultModal
-        isOpen={Boolean(summary)}
-        onClose={handleClose}
+        isOpen={Boolean(summary) || Boolean(batchError)}
+        onClose={summary ? handleClose : () => setBatchError(null)}
         summary={summary}
+        errorMessage={batchError}
       />
     </>
   );

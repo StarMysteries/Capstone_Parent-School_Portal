@@ -150,7 +150,7 @@ export const ApplyRegistrationModal = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
-      <div className="w-full max-w-3xl max-h-[90vh] sm:max-h-none rounded-xl p-6 sm:p-10 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
+      <div className="w-full max-w-3xl max-h-[90vh] rounded-xl p-6 sm:p-10 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
         <div className="flex items-start justify-between mb-8">
           <h2 className="text-3xl sm:text-4xl font-bold text-black font-sans leading-tight">Apply for Registration</h2>
           <button

@@ -1,4 +1,4 @@
-import { apiFetch, bearerHeaders } from '@/lib/api/base';
+import { apiFetch, BASE_URL } from '@/lib/api/base';
 import type { ImportSummaryResponse } from '@/lib/importSummary';
 
 interface TemplateDownloadResponse {
@@ -53,12 +53,30 @@ const triggerDataUriDownload = (dataUri: string, fileName: string) => {
   triggerBrowserDownload(blob, fileName);
 };
 
+/**
+ * Builds an Error from a failed raw fetch response, preferring the backend
+ * `message` field and falling back to the supplied text.
+ */
+const errorFromResponse = async (response: Response, fallback: string): Promise<Error> => {
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === 'object' && 'message' in body) {
+      const { message } = body as { message?: unknown };
+      if (typeof message === 'string' && message.trim()) {
+        return new Error(message);
+      }
+    }
+  } catch {
+    // Body was not JSON; use the fallback below.
+  }
+  return new Error(fallback);
+};
+
 // Download functions
 export const downloadGradeSheetTemplate = async () => {
   try {
     const response = await apiFetch<TemplateDownloadResponse>('/classes/grade-sheet-template', {
       method: 'GET',
-      headers: bearerHeaders(),
     });
 
     const fileName = response.data.fileName || 'ClassAdviser_Grades-Attendance_Template.xlsx';
@@ -85,12 +103,12 @@ export const downloadGradeSheetTemplate = async () => {
 
 export const exportAllQuartersGradeSheet = async (clist_id: number) => {
   try {
-    const response = await fetch(`/api/classes/${clist_id}/export-grades-all-quarters`, {
+    const response = await fetch(`${BASE_URL}/classes/${clist_id}/export-grades-all-quarters`, {
       method: 'GET',
-      headers: bearerHeaders(),
+      credentials: 'include',
     });
 
-    if (!response.ok) throw new Error('Failed to export grade sheet');
+    if (!response.ok) throw await errorFromResponse(response, 'Failed to export grade sheet');
 
     const disposition = response.headers.get('Content-Disposition') ?? '';
     const match = disposition.match(/filename[^;=\n]*=([^;\n"]+|"[^"\n]*")/);
@@ -115,12 +133,12 @@ export const exportAllQuartersGradeSheet = async (clist_id: number) => {
 
 export const exportStudentQuarterlyGrades = async (studentId: number, fallbackName?: string) => {
   try {
-    const response = await fetch(`/api/students/${studentId}/export-grades`, {
+    const response = await fetch(`${BASE_URL}/students/${studentId}/export-grades`, {
       method: 'GET',
-      headers: bearerHeaders(),
+      credentials: 'include',
     });
 
-    if (!response.ok) throw new Error('Failed to export student grades');
+    if (!response.ok) throw await errorFromResponse(response, 'Failed to export student grades');
 
     const blob = await response.blob();
     const url = window.URL.createObjectURL(blob);
@@ -145,7 +163,6 @@ export const uploadGradeSheet = async (clist_id: number, file: File) => {
   return apiFetch<ImportSummaryResponse>(`/classes/${clist_id}/import-grades`, {
     method: 'POST',
     successMessage: 'Grade sheet uploaded successfully.',
-    headers: bearerHeaders(),
     body: formData,
   });
 };
@@ -157,7 +174,6 @@ export const uploadGradeAttendanceWorkbook = async (clist_id: number, file: File
   return apiFetch<ImportSummaryResponse>(`/classes/${clist_id}/import-grade-attendance`, {
     method: 'POST',
     successMessage: 'Grade sheet and attendance uploaded successfully.',
-    headers: bearerHeaders(),
     body: formData,
   });
 };
@@ -169,7 +185,6 @@ export const uploadClassSchedulePicture = async (clist_id: number, file: File) =
   return apiFetch<UploadScheduleResponse>(`/classes/${clist_id}/upload-schedule`, {
     method: 'POST',
     successMessage: 'Class schedule uploaded successfully.',
-    headers: bearerHeaders(),
     body: formData,
   });
 };
@@ -178,11 +193,9 @@ export const uploadSubjectGradeSheet = async (srecord_id: number, file: File) =>
   const formData = new FormData();
   formData.append('file', file);
 
-  // Note: Subject specific grade import might use a different endpoint or shared logic
   return apiFetch<ImportSummaryResponse>(`/classes/subjects/${srecord_id}/import-grades`, {
     method: 'POST',
     successMessage: 'Grade sheet uploaded successfully.',
-    headers: bearerHeaders(),
     body: formData,
   });
 };
@@ -191,7 +204,6 @@ export const downloadSubjectGradeSheetTemplate = async () => {
   try {
     const response = await apiFetch<TemplateDownloadResponse>('/classes/subject-grade-sheet-template', {
       method: 'GET',
-      headers: bearerHeaders(),
     });
 
     const fileName = response.data.fileName || 'SubjectTeacher_Grades-Attendance_Template.xlsx';
