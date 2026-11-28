@@ -4,6 +4,7 @@ const classesController = require('../controllers/classes.controller');
 const validate = require('../middlewares/validation');
 const { authenticate, authorize } = require('../middlewares/auth');
 const multer = require('multer');
+const path = require('path');
 
 const router = express.Router();
 
@@ -14,6 +15,23 @@ const storage = multer.memoryStorage();
 const upload = multer({
   storage: storage,
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+
+// Class schedule images: JPG/PNG only (matches the allowed teacher_files types)
+const SCHEDULE_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
+const SCHEDULE_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
+const scheduleUpload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (SCHEDULE_MIME_TYPES.includes(file.mimetype) && SCHEDULE_EXTENSIONS.includes(ext)) {
+      return cb(null, true);
+    }
+    const err = new Error('Only JPG and PNG images are allowed for the class schedule');
+    err.status = 400;
+    cb(err);
+  },
 });
 
 // All routes require authentication
@@ -162,7 +180,7 @@ router.post(
   '/:id/upload-schedule',
   authorize('Teacher', 'Admin', 'Principal'),
   param('id').isInt(),
-  upload.single('file'),
+  scheduleUpload.single('file'),
   validate,
   classesController.uploadClassSchedule
 );
@@ -290,9 +308,9 @@ router.post('/students/:studentId/attendance',
   authorize('Teacher', 'Admin', 'Principal'),
   [
     param('studentId').isInt(),
-    body('school_days').isInt({ min: 0 }),
-    body('days_present').isInt({ min: 0 }),
-    body('days_absent').isInt({ min: 0 }),
+    body('school_days').isInt({ min: 0 }).toInt(),
+    body('days_present').isInt({ min: 0 }).toInt(),
+    body('days_absent').isInt({ min: 0 }).toInt(),
     body('month').isIn(['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr'])
   ],
   validate,

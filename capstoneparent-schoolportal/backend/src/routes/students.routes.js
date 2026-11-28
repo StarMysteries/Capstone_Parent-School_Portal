@@ -109,7 +109,7 @@ router.post(
 // Import students via CSV
 router.post(
   "/import",
-  authorize("Admin", "Principal", "Teacher"),
+  authorize("Admin", "Principal"),
   upload.single("file"),
   validate,
   studentsController.importStudents,
@@ -118,7 +118,7 @@ router.post(
 // Update student
 router.put(
   "/:id",
-  authorize("Admin", "Principal", "Teacher"),
+  authorize("Admin", "Principal"),
   [
     param("id").isInt(),
     body("fname").optional().trim(),

@@ -247,6 +247,29 @@ const GRADE_IMPORT_TX_OPTIONS = { timeout: 60000, maxWait: 10000 };
 const isPrivilegedImporter = (user) =>
   (user?.roles ?? []).some((entry) => ["Admin", "Principal"].includes(entry.role));
 
+const forbidden = () => {
+  const error = new Error("Insufficient permissions");
+  error.status = 403;
+  return error;
+};
+
+// Teachers may only touch classes they advise or subjects they teach.
+const assertCanAccessSubject = async (srecord_id, user) => {
+  if (!user || isPrivilegedImporter(user)) return;
+  const subject = await prisma.subjectRecord.findUnique({
+    where: { srecord_id },
+    select: { subject_teacher: true },
+  });
+  if (!subject) throw new Error("Subject record not found");
+  if (subject.subject_teacher !== user.user_id) throw forbidden();
+};
+
+const canAccessClassRecord = (classData, user) =>
+  classData.class_adviser === user.user_id ||
+  (classData.subject_records ?? []).some(
+    (entry) => entry.subject_record?.subject_teacher === user.user_id,
+  );
+
 const importNotFound = (what) =>
   new ImportError(
     `${what} not found. It may have been deleted - refresh the page and try again.`,
@@ -388,7 +411,19 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
       continue;
     }
 
-    const grades = [row.q1_grade, row.q2_grade, row.q3_grade, row.q4_grade].filter(
+    // A blank cell means "no change"; only explicit values overwrite stored grades.
+    const hasExplicitGrade = GRADE_QUARTERS.some((key) => row[key] !== null);
+    if (!hasExplicitGrade) {
+      prepared.counts.unchanged += 1;
+      continue;
+    }
+
+    const existingRecord = existingRecordByStudentId.get(student_id);
+    const merged = {};
+    for (const key of GRADE_QUARTERS) {
+      merged[key] = row[key] ?? existingRecord?.[key] ?? null;
+    }
+    const grades = GRADE_QUARTERS.map((key) => merged[key]).filter(
       (grade) => grade !== null,
     );
     const avg_grade =
@@ -398,18 +433,10 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
     const remarks =
       avg_grade === null ? "IN_PROGRESS" : avg_grade >= 75 ? "PASSED" : "FAILED";
 
-    const payload = {
-      q1_grade: row.q1_grade,
-      q2_grade: row.q2_grade,
-      q3_grade: row.q3_grade,
-      q4_grade: row.q4_grade,
-      avg_grade,
-      remarks,
-    };
+    const payload = { ...merged, avg_grade, remarks };
 
     prepared.touchedStudentIds.add(student_id);
 
-    const existingRecord = existingRecordByStudentId.get(student_id);
     if (existingRecord) {
       const isUnchanged =
         existingRecord.q1_grade === payload.q1_grade &&
@@ -512,7 +539,7 @@ const fetchImportedGradeRecords = (preparedList) => {
 const ATTENDANCE_SHEET_NAME = "Attendance";
 const GRADES_SHEET_NAME = "Grades";
 
-const ATTENDANCE_MONTHS = ['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
+const ATTENDANCE_MONTHS = ['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr'];
 const CALENDAR_MONTH_TO_ENUM = {
   0: 'Jan',
   1: 'Feb',
@@ -844,7 +871,7 @@ const prepareAttendanceImport = async (rows, classId) => {
   const touchedStudentIds = new Set();
   const counts = { added: 0, replaced: 0, unchanged: 0 };
   const firstRowByStudentId = new Map();
-  let aprilIgnored = false;
+  let aprilSaved = false;
 
   for (const row of rows) {
     const lrn = String(row?.lrn ?? "").trim();
@@ -899,7 +926,7 @@ const prepareAttendanceImport = async (rows, classId) => {
 
     const absences = row.absences ?? {};
     if (absences.Apr !== undefined && String(absences.Apr).trim() !== "") {
-      aprilIgnored = true;
+      aprilSaved = true;
     }
 
     const monthEntries = [];
@@ -979,9 +1006,9 @@ const prepareAttendanceImport = async (rows, classId) => {
     else counts.unchanged += 1;
   }
 
-  if (aprilIgnored) {
+  if (aprilSaved) {
     warnings.push(
-      "April (Apr) attendance values were ignored: the report card has no April column and only June to March are saved.",
+      "April (Apr) attendance was saved and will appear in exports, but the printed report card has no April column.",
     );
   }
 
@@ -1022,6 +1049,14 @@ const classesService = {
     }
     if (grade_level) {
       where.gl_id = parseInt(grade_level);
+    }
+
+    // Teachers only see classes they advise or teach a subject in
+    if (user && !isPrivilegedImporter(user)) {
+      where.OR = [
+        { class_adviser: user.user_id },
+        { subject_records: { some: { subject_record: { subject_teacher: user.user_id } } } },
+      ];
     }
 
     // Restriction for Principals: only see classes they created
@@ -1211,7 +1246,7 @@ const classesService = {
     return true;
   },
 
-  async getClassById(classId) {
+  async getClassById(classId, user) {
     const classData = await prisma.classList.findUnique({
       where: { clist_id: classId },
       include: {
@@ -1253,6 +1288,10 @@ const classesService = {
 
     if (!classData) throw new Error("Class not found");
 
+    if (user && !isPrivilegedImporter(user) && !canAccessClassRecord(classData, user)) {
+      throw forbidden();
+    }
+
     if (classData.class_sched) {
       try {
         classData.class_sched = await refreshSignedUrl(classData.class_sched);
@@ -1265,15 +1304,16 @@ const classesService = {
   },
 
   async createClass(classData) {
-    const {
-      gl_id,
-      section_id,
-      class_adviser,
-      created_by,
-      syear_start,
-      syear_end,
-      class_sched,
-    } = classData;
+    const { created_by, class_sched } = classData;
+    // Route validators accept numeric strings; Prisma needs real integers.
+    const gl_id = Number(classData.gl_id);
+    const section_id = Number(classData.section_id);
+    const syear_start = Number(classData.syear_start);
+    const syear_end = Number(classData.syear_end);
+    const class_adviser =
+      classData.class_adviser === undefined || classData.class_adviser === null
+        ? classData.class_adviser
+        : Number(classData.class_adviser);
 
     await findOrThrow(
       () => prisma.gradeLevel.findUnique({ where: { gl_id } }),
@@ -1615,11 +1655,8 @@ const classesService = {
           throw new Error("First name, last name, and LRN are required");
         }
 
-        const existingStudent = await tx.student.findFirst({
-          where: {
-            lrn_number: String(lrn_number),
-            syear_start: targetStartYear,
-          },
+        const existingStudent = await tx.student.findUnique({
+          where: { lrn_number: String(lrn_number).trim() },
         });
 
         if (existingStudent) {
@@ -1834,7 +1871,10 @@ const classesService = {
     q4_grade,
     reason,
     changed_by,
+    user,
   }) {
+    await assertCanAccessSubject(subject_id, user);
+
     const provided = { q1_grade, q2_grade, q3_grade, q4_grade };
     const parsed = {};
     GRADE_QUARTERS.forEach((key, index) => {
@@ -1921,7 +1961,8 @@ const classesService = {
     });
   },
 
-  async getGradeHistory(subject_id, student_id) {
+  async getGradeHistory(subject_id, student_id, user) {
+    await assertCanAccessSubject(subject_id, user);
     return prisma.gradeAuditLog.findMany({
       where: { srecord_id: subject_id, student_id },
       include: { user: { select: { fname: true, lname: true } } },
@@ -1929,7 +1970,7 @@ const classesService = {
     });
   },
 
-  async updateAttendance(attendanceData) {
+  async updateAttendance(attendanceData, user) {
     const { student_id, school_days, days_present, days_absent, month } =
       attendanceData;
 
@@ -1939,6 +1980,14 @@ const classesService = {
       () => prisma.student.findUnique({ where: { student_id } }),
       "Student not found",
     );
+
+    if (user && !isPrivilegedImporter(user)) {
+      const advised = await prisma.classListStudent.findFirst({
+        where: { student_id, class_list: { class_adviser: user.user_id } },
+        select: { cls_id: true },
+      });
+      if (!advised) throw forbidden();
+    }
 
     if (days_present + days_absent > school_days) {
       throw new Error(

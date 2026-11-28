@@ -749,6 +749,11 @@ const parseClassAdviserGradeWorksheetRows = (worksheetRows) => {
     if (!lrn && !name && !hasGradeValue) continue;
 
     subjectColumns.forEach(({ subjectTitle, quarters }) => {
+      // A subject with no grade values in this row means "no change" for that subject.
+      const hasSubjectGrade = Object.values(quarters).some((columnIndex) =>
+        toCellValue(cols[columnIndex]),
+      );
+      if (!hasSubjectGrade) return;
       rows.push({
         rowNumber: index + 1,
         headerRow: headerRowIndex + 1,
@@ -1040,7 +1045,7 @@ const classesController = {
   async getClassById(req, res, next) {
     try {
       const { id } = req.params;
-      const classData = await classesService.getClassById(parseInt(id));
+      const classData = await classesService.getClassById(parseInt(id), req.user);
 
       res.status(200).json({
         data: classData,
@@ -1381,6 +1386,7 @@ const classesController = {
         subject_id: parseInt(subjectId, 10),
         student_id: parseInt(studentId, 10),
         changed_by: req.user?.user_id,
+        user: req.user,
       });
 
       res.status(200).json({
@@ -1408,6 +1414,7 @@ const classesController = {
       const history = await classesService.getGradeHistory(
         parseInt(subjectId, 10),
         parseInt(studentId, 10),
+        req.user,
       );
 
       res.status(200).json({
@@ -1442,12 +1449,24 @@ const classesController = {
   async updateAttendance(req, res, next) {
     try {
       const { studentId } = req.params;
+      const { school_days, days_present, days_absent, month } = req.body;
       const attendanceData = {
-        student_id: parseInt(studentId),
-        ...req.body,
+        month,
+        school_days: Number(school_days),
+        days_present: Number(days_present),
+        days_absent: Number(days_absent),
+        student_id: parseInt(studentId, 10),
       };
+      const invalidCount = ["school_days", "days_present", "days_absent"].find(
+        (key) => !Number.isInteger(attendanceData[key]) || attendanceData[key] < 0,
+      );
+      if (invalidCount) {
+        return res
+          .status(400)
+          .json({ message: `${invalidCount} must be a whole number of 0 or more` });
+      }
 
-      const attendance = await classesService.updateAttendance(attendanceData);
+      const attendance = await classesService.updateAttendance(attendanceData, req.user);
 
       res.status(200).json({
         message: "Attendance updated successfully",

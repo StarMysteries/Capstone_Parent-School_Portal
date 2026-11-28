@@ -614,7 +614,21 @@ const studentsService = {
     };
   },
 
-  async updateStudent(studentId, updateData) {
+  async updateStudent(studentId, rawUpdateData = {}) {
+    // Only these fields may be changed through this endpoint.
+    const updateData = {};
+    for (const field of ["fname", "lname", "sex", "lrn_number", "status"]) {
+      if (rawUpdateData[field] !== undefined) updateData[field] = rawUpdateData[field];
+    }
+    for (const field of ["gl_id", "syear_start", "syear_end"]) {
+      if (rawUpdateData[field] !== undefined) updateData[field] = Number(rawUpdateData[field]);
+    }
+    if (typeof updateData.fname === "string") updateData.fname = updateData.fname.trim();
+    if (typeof updateData.lname === "string") updateData.lname = updateData.lname.trim();
+    if (updateData.lrn_number !== undefined) {
+      updateData.lrn_number = String(updateData.lrn_number).trim();
+    }
+
     // Check if student exists
     const existingStudent = await prisma.student.findUnique({
       where: { student_id: studentId },
