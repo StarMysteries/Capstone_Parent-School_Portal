@@ -46,10 +46,9 @@ const createStudentTemplateDataUrl = () => {
 const studentsController = {
   /**
    * GET /students/search?lrn=<digits>
-   * Public — no auth required. Returns up to 10 enrolled students whose
-   * lrn_number starts with the supplied prefix. Only exposes safe fields
-   * (student_id, lrn_number, fname, lname, grade_level) for the
-   * registration lookup UI.
+   * Public — no auth required. Exact match on a full 12-digit LRN; returns
+   * at most one enrolled student with only the fields the registration UI
+   * displays (student_id, lrn_number, fname, lname, grade_level, is_verified).
    */
   async searchByLRN(req, res, next) {
     try {
@@ -104,6 +103,9 @@ const studentsController = {
   async getStudentById(req, res, next) {
     try {
       const { id } = req.params;
+      if (!(await studentsService.canAccessStudent(req.user, parseInt(id)))) {
+        return res.status(403).json({ message: "Insufficient permissions" });
+      }
       const student = await studentsService.getStudentById(parseInt(id));
 
       res.status(200).json({
@@ -318,6 +320,9 @@ const studentsController = {
   async getStudentGrades(req, res, next) {
     try {
       const { id } = req.params;
+      if (!(await studentsService.canAccessStudent(req.user, parseInt(id)))) {
+        return res.status(403).json({ message: "Insufficient permissions" });
+      }
       const grades = await studentsService.getStudentGrades(parseInt(id));
 
       res.status(200).json({
@@ -355,6 +360,9 @@ const studentsController = {
   async getStudentAttendance(req, res, next) {
     try {
       const { id } = req.params;
+      if (!(await studentsService.canAccessStudent(req.user, parseInt(id)))) {
+        return res.status(403).json({ message: "Insufficient permissions" });
+      }
       const attendance = await studentsService.getStudentAttendance(
         parseInt(id),
       );

@@ -52,7 +52,7 @@ export const ApplyRegistrationModal = ({
   const [showConfirm, setShowConfirm] = useState(false);
 
   const doSearch = useCallback(async (lrn: string) => {
-    if (!lrn) {
+    if (lrn.length !== 12) {
       setResults([]);
       setIsSearching(false);
       setShowDropdown(false);
@@ -78,7 +78,7 @@ export const ApplyRegistrationModal = ({
     const value = raw.replace(/\D/g, "");
     setQuery(value);
     setShowDropdown(false);
-    if (value) debouncedSearch(value);
+    if (value.length === 12) debouncedSearch(value);
     else {
       setResults([]);
       setShowDropdown(false);
@@ -88,7 +88,7 @@ export const ApplyRegistrationModal = ({
   const handleLrnKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      if (query) doSearch(query);
+      if (query.length === 12) doSearch(query);
     }
   };
 
@@ -181,7 +181,7 @@ export const ApplyRegistrationModal = ({
                   pattern="[0-9]{12}"
                   minLength={12}
                   maxLength={12}
-                  placeholder="Type LRN then press Enter to search"
+                  placeholder="Enter the full 12-digit LRN"
                   value={query}
                   onChange={(e) => handleLrnInput(e.target.value)}
                   onKeyDown={handleLrnKeyDown}
@@ -242,7 +242,7 @@ export const ApplyRegistrationModal = ({
                     })
                   ) : (
                     <p className="px-5 py-4 text-sm text-gray-500 text-center">
-                      No enrolled students found with LRN starting with "{query}"
+                      No enrolled student found with LRN "{query}"
                     </p>
                   )}
                 </div>

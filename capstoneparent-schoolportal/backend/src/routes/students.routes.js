@@ -4,6 +4,7 @@ const multer = require("multer");
 const studentsController = require("../controllers/students.controller");
 const validate = require("../middlewares/validation");
 const { authenticate, authorize } = require("../middlewares/auth");
+const { lrnSearchLimiter } = require("../middlewares/rateLimiter");
 
 const router = express.Router();
 const upload = multer({
@@ -13,17 +14,16 @@ const upload = multer({
 
 // ─── Public route — no authentication required ───────────────────────────────
 // Used during parent registration to look up a student by LRN before the
-// parent account exists. Returns only safe, non-sensitive fields.
+// parent account exists. Exact 12-digit LRN match only, tightly rate limited.
 router.get(
   "/search",
+  lrnSearchLimiter,
   [
     query("lrn")
       .notEmpty()
       .withMessage("LRN is required")
-      .isNumeric()
-      .withMessage("LRN must be numeric")
-      .isLength({ min: 1, max: 20 })
-      .withMessage("LRN must be between 1 and 20 digits"),
+      .matches(/^\d{12}$/)
+      .withMessage("LRN must be exactly 12 digits"),
   ],
   validate,
   studentsController.searchByLRN,

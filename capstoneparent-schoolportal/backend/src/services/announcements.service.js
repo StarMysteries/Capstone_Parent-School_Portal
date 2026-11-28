@@ -2,6 +2,19 @@ const prisma = require('../config/database');
 const usersService = require("./users.service");
 const { deleteFileByUrl } = require("../utils/supabaseStorage");
 
+const ALL_ANNOUNCEMENT_TYPES = ['General', 'Staff_only', 'Memorandum'];
+const STAFF_ROLES = ['Teacher', 'Admin', 'Principal', 'Librarian'];
+const PARENT_VISIBLE_TYPES = ['General'];
+const MANAGER_ROLES = ['Admin', 'Principal'];
+
+const getVisibleTypes = (userRoles = []) =>
+  userRoles.some((role) => STAFF_ROLES.includes(role))
+    ? ALL_ANNOUNCEMENT_TYPES
+    : PARENT_VISIBLE_TYPES;
+
+const canManageAnyAnnouncement = (userRoles = []) =>
+  userRoles.some((role) => MANAGER_ROLES.includes(role));
+
 const announcementsService = {
   async getAllAnnouncements({ page, limit, type, userRoles }) {
     // Validate pagination params
@@ -17,21 +30,19 @@ const announcementsService = {
 
     const where = {};
 
+    const visibleTypes = getVisibleTypes(userRoles);
+
     if (type) {
       // Must match Prisma AnnouncementType enum and route validators
-      const validTypes = ['General', 'Staff_only', 'Memorandum'];
-      if (!validTypes.includes(type)) {
-        throw new Error(`Invalid announcement type. Must be one of: ${validTypes.join(', ')}`);
+      if (!ALL_ANNOUNCEMENT_TYPES.includes(type)) {
+        throw new Error(`Invalid announcement type. Must be one of: ${ALL_ANNOUNCEMENT_TYPES.join(', ')}`);
       }
-      where.announcement_type = type;
+      // Client filter can only narrow within the visible set
+      where.announcement_type = visibleTypes.includes(type)
+        ? type
+        : { in: [] };
     } else {
-      const isStaff = userRoles.some(role =>
-        ['Teacher', 'Admin', 'Principal', 'Librarian'].includes(role)
-      );
-
-      if (!isStaff) {
-        where.announcement_type = 'General';
-      }
+      where.announcement_type = { in: visibleTypes };
     }
 
     const [announcements, total] = await Promise.all([
@@ -77,7 +88,7 @@ const announcementsService = {
     };
   },
 
-  async getAnnouncementById(announcementId) {
+  async getAnnouncementById(announcementId, userRoles = []) {
     if (!announcementId) {
       throw new Error('Announcement ID is required');
     }
@@ -106,7 +117,10 @@ const announcementsService = {
       }
     });
 
-    if (!announcement) {
+    if (
+      !announcement ||
+      !getVisibleTypes(userRoles).includes(announcement.announcement_type)
+    ) {
       throw new Error('Announcement not found');
     }
 
@@ -144,11 +158,18 @@ const announcementsService = {
 
     // Validate that all provided file IDs exist
     if (parsedFileIds.length > 0) {
-      const existingFiles = await prisma.file.findMany({
-        where: { file_id: { in: parsedFileIds } }
+      const uniqueFileIds = [...new Set(parsedFileIds)];
+      // Only the caller's own uploads, never registration documents
+      const attachableFiles = await prisma.file.findMany({
+        where: {
+          file_id: { in: uniqueFileIds },
+          uploaded_by: announced_by,
+          parent_child_files: { none: {} },
+        },
+        select: { file_id: true },
       });
-      if (existingFiles.length !== parsedFileIds.length) {
-        throw new Error('One or more provided file IDs do not exist');
+      if (attachableFiles.length !== uniqueFileIds.length) {
+        throw new Error('Invalid attachment');
       }
     }
 
@@ -221,12 +242,16 @@ const announcementsService = {
       replace_attachments,
       remove_file_ids = [],
       updated_by,
+      updater_roles = [],
       announcement_title,
       announcement_desc,
       announcement_type,
     } = updateData;
 
-    if (existingAnnouncement.announced_by !== updated_by) {
+    if (
+      existingAnnouncement.announced_by !== updated_by &&
+      !canManageAnyAnnouncement(updater_roles)
+    ) {
       throw new Error('You are not authorized to edit this announcement');
     }
 
@@ -367,7 +392,7 @@ const announcementsService = {
     return announcement;
   },
 
-  async deleteAnnouncement(announcementId, userId) {
+  async deleteAnnouncement(announcementId, userId, userRoles = []) {
     if (!announcementId) {
       throw new Error('Announcement ID is required');
     }
@@ -380,7 +405,10 @@ const announcementsService = {
       throw new Error('Announcement not found');
     }
 
-    if (existingAnnouncement.announced_by !== userId) {
+    if (
+      existingAnnouncement.announced_by !== userId &&
+      !canManageAnyAnnouncement(userRoles)
+    ) {
       throw new Error('You are not authorized to delete this announcement');
     }
 

@@ -135,7 +135,7 @@ export const RegisterCard = () => {
   // ─── LRN search ─────────────────────────────────────────────────────────────
 
   const doSearch = useCallback(async (rowId: number, lrn: string) => {
-    if (!lrn) {
+    if (lrn.length !== 12) {
       setStudentRows((prev) =>
         prev.map((r) =>
           r.rowId === rowId
@@ -186,7 +186,7 @@ export const RegisterCard = () => {
         r.rowId === rowId ? { ...r, query: value, showDropdown: false } : r,
       ),
     );
-    if (value) debouncedSearch(rowId, value);
+    if (value.length === 12) debouncedSearch(rowId, value);
     else {
       setStudentRows((prev) =>
         prev.map((r) =>
@@ -203,7 +203,7 @@ export const RegisterCard = () => {
     if (e.key === "Enter") {
       e.preventDefault();
       const row = studentRows.find((r) => r.rowId === rowId);
-      if (row?.query) doSearch(rowId, row.query);
+      if (row?.query.length === 12) doSearch(rowId, row.query);
     }
   };
 
@@ -779,7 +779,7 @@ export const RegisterCard = () => {
                             pattern="[0-9]{12}"
                             minLength={12}
                             maxLength={12}
-                            placeholder="Type LRN then press Enter to search"
+                            placeholder="Enter the full 12-digit LRN"
                             value={row.query}
                             onChange={(e) =>
                               handleLrnInput(row.rowId, e.target.value)
@@ -867,8 +867,7 @@ export const RegisterCard = () => {
                             })
                           ) : (
                             <p className="px-5 py-4 text-sm text-gray-500">
-                              No enrolled students found with LRN starting with
-                              "{row.query}"
+                              No enrolled student found with LRN "{row.query}"
                             </p>
                           )}
                         </div>

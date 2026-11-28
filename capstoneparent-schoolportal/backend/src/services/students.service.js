@@ -51,14 +51,14 @@ const isImportedStudentUnchanged = (existingStudent, payload) =>
 
 const studentsService = {
   /**
-   * Public LRN prefix search used during parent registration.
-   * Returns up to 10 ENROLLED students whose lrn_number starts with `lrn`.
-   * Only exposes safe, non-sensitive fields.
+   * Public exact-LRN lookup used during parent registration.
+   * Returns at most one ENROLLED student matching the full 12-digit LRN.
+   * Only exposes the fields the registration UI displays.
    */
   async searchByLRN(lrn) {
     const students = await prisma.student.findMany({
       where: {
-        lrn_number: { startsWith: lrn },
+        lrn_number: String(lrn),
         status: "ENROLLED",
       },
       select: {
@@ -79,14 +79,36 @@ const studentsService = {
           select: { grade_level: true },
         },
       },
-      orderBy: { lrn_number: "asc" },
-      take: 10,
+      take: 1,
     });
 
-    return students.map((s) => ({
+    return students.map(({ parent_registrations, ...s }) => ({
       ...s,
-      is_verified: s.parent_registrations.length > 0,
+      is_verified: parent_registrations.length > 0,
     }));
+  },
+
+  /**
+   * Teacher-only users may read only students in a class they advise or in a
+   * subject record they teach. Admin/Principal are unrestricted.
+   * Returns true when access is allowed.
+   */
+  async canAccessStudent(user, studentId) {
+    const roles = (user?.roles || []).map((r) => r.role);
+    if (roles.includes("Admin") || roles.includes("Principal")) return true;
+    if (!roles.includes("Teacher")) return false;
+
+    const match = await prisma.student.findFirst({
+      where: {
+        student_id: studentId,
+        OR: [
+          { class_lists: { some: { class_list: { class_adviser: user.user_id } } } },
+          { subject_records: { some: { subject_record: { subject_teacher: user.user_id } } } },
+        ],
+      },
+      select: { student_id: true },
+    });
+    return Boolean(match);
   },
 
   async lookupStudents(queryText) {
