@@ -1,6 +1,6 @@
 const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
-const { replaceFile } = require("../utils/supabaseStorage");
+const { uploadFile, deleteFileQuietly } = require("../utils/supabaseStorage");
 
 exports.getContactUs = async (req, res) => {
   try {
@@ -107,29 +107,37 @@ exports.updateHistory = async (req, res) => {
       updated_by: req.user?.user_id || 1
     };
 
-    if (file) {
-      updateData.file_path = await replaceFile(
-        file,
-        section?.file_path,
-        "about_us",
-        "pages.controller",
-      );
+    const previousFileUrl = section?.file_path;
+    const newFileUrl = file ? await uploadFile(file, "about_us") : null;
+    if (newFileUrl) {
+      updateData.file_path = newFileUrl;
       updateData.file_name = file.originalname;
     }
 
-    if (section) {
-      section = await prisma.pageSection.update({
-        where: { page_id: section.page_id },
-        data: updateData,
-      });
-    } else {
-      section = await prisma.pageSection.create({
-        data: {
-          content_type: "history",
-          ...updateData
-        },
-      });
+    try {
+
+      if (section) {
+        section = await prisma.pageSection.update({
+          where: { page_id: section.page_id },
+          data: updateData,
+        });
+      } else {
+        section = await prisma.pageSection.create({
+          data: {
+            content_type: "history",
+            ...updateData
+          },
+        });
+      }
+    } catch (dbError) {
+      if (newFileUrl) await deleteFileQuietly(newFileUrl, "pages.controller");
+      throw dbError;
     }
+
+    if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
+      await deleteFileQuietly(previousFileUrl, "pages.controller");
+    }
+
 
     const payload = JSON.parse(section.content);
     payload.imageUrl = section.file_path;
@@ -175,29 +183,37 @@ exports.updateTransparency = async (req, res) => {
       updated_by: req.user?.user_id || 1
     };
 
-    if (file) {
-      updateData.file_path = await replaceFile(
-        file,
-        section?.file_path,
-        "about_us",
-        "pages.controller",
-      );
+    const previousFileUrl = section?.file_path;
+    const newFileUrl = file ? await uploadFile(file, "about_us") : null;
+    if (newFileUrl) {
+      updateData.file_path = newFileUrl;
       updateData.file_name = file.originalname;
     }
 
-    if (section) {
-      section = await prisma.pageSection.update({
-        where: { page_id: section.page_id },
-        data: updateData,
-      });
-    } else {
-      section = await prisma.pageSection.create({
-        data: {
-          content_type: "transparency",
-          ...updateData
-        },
-      });
+    try {
+
+      if (section) {
+        section = await prisma.pageSection.update({
+          where: { page_id: section.page_id },
+          data: updateData,
+        });
+      } else {
+        section = await prisma.pageSection.create({
+          data: {
+            content_type: "transparency",
+            ...updateData
+          },
+        });
+      }
+    } catch (dbError) {
+      if (newFileUrl) await deleteFileQuietly(newFileUrl, "pages.controller");
+      throw dbError;
     }
+
+    if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
+      await deleteFileQuietly(previousFileUrl, "pages.controller");
+    }
+
 
     res.json({ imageUrl: section.file_path, fileName: section.file_name });
   } catch (error) {
@@ -247,30 +263,38 @@ exports.updateSchoolCalendar = async (req, res) => {
       updated_by: req.user?.user_id || 1
     };
 
-    if (file) {
-      updateData.file_path = await replaceFile(
-        file,
-        section?.file_path,
-        "about_us",
-        "pages.controller",
-      );
+    const previousFileUrl = section?.file_path;
+    const newFileUrl = file ? await uploadFile(file, "about_us") : null;
+    if (newFileUrl) {
+      updateData.file_path = newFileUrl;
       updateData.file_name = file.originalname;
     }
 
-    if (section) {
-      section = await prisma.pageSection.update({
-        where: { page_id: section.page_id },
-        data: updateData,
-      });
-    } else {
-       section = await prisma.pageSection.create({
-        data: {
-          content_type: "school_calendar",
-          start_year,
-          ...updateData
-        },
-      });
+    try {
+
+      if (section) {
+        section = await prisma.pageSection.update({
+          where: { page_id: section.page_id },
+          data: updateData,
+        });
+      } else {
+         section = await prisma.pageSection.create({
+          data: {
+            content_type: "school_calendar",
+            start_year,
+            ...updateData
+          },
+        });
+      }
+    } catch (dbError) {
+      if (newFileUrl) await deleteFileQuietly(newFileUrl, "pages.controller");
+      throw dbError;
     }
+
+    if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
+      await deleteFileQuietly(previousFileUrl, "pages.controller");
+    }
+
 
     const contentData = section.content ? JSON.parse(section.content) : {};
     res.json({
@@ -350,29 +374,37 @@ exports.updateOrgChart = async (req, res) => {
       uploaded_by: req.user?.user_id || 1,
     };
 
-    if (file) {
-      updateData.file_path = await replaceFile(
-        file,
-        chart?.file_path,
-        "about_us",
-        "pages.controller",
-      );
+    const previousFileUrl = chart?.file_path;
+    const newFileUrl = file ? await uploadFile(file, "about_us") : null;
+    if (newFileUrl) {
+      updateData.file_path = newFileUrl;
       updateData.file_name = file.originalname;
     }
 
-    if (chart) {
-      chart = await prisma.orgChart.update({
-        where: { chart_id: chart.chart_id },
-        data: updateData,
-      });
-    } else {
-      chart = await prisma.orgChart.create({
-        data: {
-          school_year,
-          ...updateData,
-        },
-      });
+    try {
+
+      if (chart) {
+        chart = await prisma.orgChart.update({
+          where: { chart_id: chart.chart_id },
+          data: updateData,
+        });
+      } else {
+        chart = await prisma.orgChart.create({
+          data: {
+            school_year,
+            ...updateData,
+          },
+        });
+      }
+    } catch (dbError) {
+      if (newFileUrl) await deleteFileQuietly(newFileUrl, "pages.controller");
+      throw dbError;
     }
+
+    if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
+      await deleteFileQuietly(previousFileUrl, "pages.controller");
+    }
+
 
     res.json({
       year: chart.school_year?.toString() ?? "",

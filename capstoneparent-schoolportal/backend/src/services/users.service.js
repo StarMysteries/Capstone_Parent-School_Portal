@@ -1,5 +1,5 @@
 const prisma = require("../config/database");
-const { uploadFiles, replaceFile } = require("../utils/supabaseStorage");
+const { uploadFiles, applyFileReplacement } = require("../utils/supabaseStorage");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { hashPassword, comparePassword } = require("../utils/hashUtil");
 const MIN_PASSWORD_LENGTH = 8;
@@ -174,26 +174,26 @@ const usersService = {
       throw new Error("User not found");
     }
 
-    const newPhotoPath = await replaceFile(
+    const updatedUser = await applyFileReplacement({
       file,
-      existingUser.photo_path,
-      "profile_photo",
-      "users.service",
-    );
-
-    const updatedUser = await prisma.user.update({
-      where: { user_id: userId },
-      data: { photo_path: newPhotoPath },
-      select: {
-        user_id: true,
-        email: true,
-        fname: true,
-        lname: true,
-        contact_num: true,
-        address: true,
-        account_status: true,
-        updated_at: true,
-      },
+      previousFileUrl: existingUser.photo_path,
+      targetKey: "profile_photo",
+      logContext: "users.service",
+      persist: (newPhotoPath) =>
+        prisma.user.update({
+          where: { user_id: userId },
+          data: { photo_path: newPhotoPath },
+          select: {
+            user_id: true,
+            email: true,
+            fname: true,
+            lname: true,
+            contact_num: true,
+            address: true,
+            account_status: true,
+            updated_at: true,
+          },
+        }),
     });
 
     return updatedUser;

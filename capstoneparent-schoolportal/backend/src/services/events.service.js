@@ -1,5 +1,5 @@
 const prisma = require('../config/database');
-const { uploadFile, replaceFile } = require("../utils/supabaseStorage");
+const { uploadFile, applyFileReplacement, deleteFileQuietly } = require("../utils/supabaseStorage");
 
 const eventsService = {
   async getAllEvents({ page, limit }) {
@@ -110,31 +110,31 @@ const eventsService = {
 
     const { file, ...restUpdateData } = updateData;
 
-    if (file) {
-      restUpdateData.photo_path = await replaceFile(
-        file,
-        existingEvent.photo_path,
-        "events",
-        "events.service",
-      );
-    }
-
     if (restUpdateData.event_date) {
       restUpdateData.event_date = new Date(restUpdateData.event_date);
     }
 
-    const event = await prisma.event.update({
-      where: { event_id: eventId },
-      data: restUpdateData,
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            fname: true,
-            lname: true
+    const event = await applyFileReplacement({
+      file,
+      previousFileUrl: existingEvent.photo_path,
+      targetKey: "events",
+      logContext: "events.service",
+      persist: (newPhotoPath) =>
+        prisma.event.update({
+          where: { event_id: eventId },
+          data: newPhotoPath
+            ? { ...restUpdateData, photo_path: newPhotoPath }
+            : restUpdateData,
+          include: {
+            user: {
+              select: {
+                user_id: true,
+                fname: true,
+                lname: true
+              }
+            }
           }
-        }
-      }
+        }),
     });
     return event;
   },
@@ -151,6 +151,9 @@ const eventsService = {
     await prisma.event.delete({
       where: { event_id: eventId }
     });
+
+    // Remove the image only after the row is gone; failures are logged, not thrown.
+    await deleteFileQuietly(existingEvent.photo_path, "events.service");
 
     return true;
   }

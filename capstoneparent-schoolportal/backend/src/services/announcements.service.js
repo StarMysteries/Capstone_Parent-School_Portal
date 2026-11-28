@@ -1,6 +1,6 @@
 const prisma = require('../config/database');
 const usersService = require("./users.service");
-const { deleteFileByUrl } = require("../utils/supabaseStorage");
+const { deleteOrphanedFiles } = require("../utils/supabaseStorage");
 
 const ALL_ANNOUNCEMENT_TYPES = ['General', 'Staff_only', 'Memorandum'];
 const STAFF_ROLES = ['Teacher', 'Admin', 'Principal', 'Librarian'];
@@ -351,41 +351,12 @@ const announcementsService = {
       const removedFiles = oldFiles.filter((f) => removedFileIdSet.has(f.file_id));
       const removedFileIds = removedFiles.map((f) => f.file_id);
 
-      const references = await prisma.file.findMany({
-        where: { file_id: { in: removedFileIds } },
-        select: {
-          file_id: true,
-          file_path: true,
-          _count: {
-            select: {
-              announcements: true,
-              parent_child_files: true,
-            },
-          },
-        },
-      });
-
-      const orphanedFiles = references.filter(
-        (fileRef) =>
-          fileRef._count.announcements === 0 &&
-          fileRef._count.parent_child_files === 0,
-      );
-
-      if (orphanedFiles.length > 0) {
-        await prisma.file.deleteMany({
-          where: { file_id: { in: orphanedFiles.map((f) => f.file_id) } },
-        });
-
-        for (const file of orphanedFiles) {
-          try {
-            await deleteFileByUrl(file.file_path);
-          } catch (error) {
-            console.error(
-              `[announcements.service] Failed deleting old announcement file from Supabase: ${file.file_path}`,
-              error,
-            );
-          }
-        }
+      try {
+        await deleteOrphanedFiles(prisma, removedFileIds, "announcements.service");
+      } catch (error) {
+        console.error(
+          `[announcements.service] Failed cleaning up removed attachments: ${error.message}`,
+        );
       }
     }
 
@@ -399,7 +370,8 @@ const announcementsService = {
 
     // Check if announcement exists before deleting
     const existingAnnouncement = await prisma.announcement.findUnique({
-      where: { announcement_id: announcementId }
+      where: { announcement_id: announcementId },
+      include: { files: { select: { file_id: true } } },
     });
     if (!existingAnnouncement) {
       throw new Error('Announcement not found');
@@ -412,9 +384,21 @@ const announcementsService = {
       throw new Error('You are not authorized to delete this announcement');
     }
 
+    const attachedFileIds = existingAnnouncement.files.map((f) => f.file_id);
+
+    // AnnouncementFile rows cascade with the announcement.
     await prisma.announcement.delete({
       where: { announcement_id: announcementId }
     });
+
+    // Files still referenced by another announcement or registration are kept.
+    try {
+      await deleteOrphanedFiles(prisma, attachedFileIds, "announcements.service");
+    } catch (error) {
+      console.error(
+        `[announcements.service] Failed cleaning up attachments for announcement ${announcementId}: ${error.message}`,
+      );
+    }
 
     return true;
   }

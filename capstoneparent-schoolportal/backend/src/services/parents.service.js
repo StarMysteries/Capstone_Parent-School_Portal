@@ -1,6 +1,6 @@
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
-const { deleteFileByUrl, refreshSignedUrl } = require("../utils/supabaseStorage");
+const { deleteFileQuietly, deleteOrphanedFiles, refreshSignedUrl } = require("../utils/supabaseStorage");
 const { sendParentVerifiedEmail, sendParentDeniedEmail } = require("../utils/emailUtil");
 // Pending registrations are kept for 7 days so admins and parents
 // can review the submitted files before the record is auto-purged.
@@ -57,7 +57,12 @@ const parentsService = {
     }
 
     for (const registration of expiredRegistrations) {
-      await parentsService.deleteRegistrationFiles(registration.files || []);
+      // Remove file rows first (File.uploaded_by blocks user deletion) but keep
+      // the storage objects until the registration/user delete has committed.
+      const pathsToRemove = await parentsService.deleteRegistrationFiles(
+        registration.files || [],
+        { deferStorage: true },
+      );
 
       const shouldDeleteParentUser =
         registration.parent &&
@@ -70,12 +75,20 @@ const parentsService = {
         await prisma.user.delete({
           where: { user_id: registration.parent.user_id },
         });
-        continue;
+        if (registration.parent.photo_path) {
+          pathsToRemove.push(registration.parent.photo_path);
+        }
+      } else {
+        await prisma.parentRegistration.delete({
+          where: { pr_id: registration.pr_id },
+        });
       }
 
-      await prisma.parentRegistration.delete({
-        where: { pr_id: registration.pr_id },
-      });
+      await Promise.all(
+        pathsToRemove.map((filePath) =>
+          deleteFileQuietly(filePath, "parents.service"),
+        ),
+      );
     }
 
     return expiredRegistrations.length;
@@ -98,28 +111,23 @@ const parentsService = {
     };
   },
 
-  async deleteRegistrationFiles(fileRecords = []) {
-    if (!fileRecords.length) return;
+  /**
+   * Unlink the given ParentChildFile entries, then delete File rows (and their
+   * storage objects) no longer referenced elsewhere. Storage deletion is
+   * best-effort. Returns the paths of deleted File rows.
+   */
+  async deleteRegistrationFiles(fileRecords = [], { deferStorage = false } = {}) {
+    if (!fileRecords.length) return [];
 
-    await prisma.file.deleteMany({
-      where: {
-        file_id: {
-          in: fileRecords.map((entry) => entry.file_id),
-        },
-      },
+    await prisma.parentChildFile.deleteMany({
+      where: { pcf_id: { in: fileRecords.map((entry) => entry.pcf_id) } },
     });
 
-    await Promise.all(
-      fileRecords.map(async (entry) => {
-        try {
-          await deleteFileByUrl(entry.file.file_path);
-        } catch (error) {
-          console.error(
-            `[parents.service] Failed deleting parent file from Supabase: ${entry.file.file_path}`,
-            error,
-          );
-        }
-      }),
+    return deleteOrphanedFiles(
+      prisma,
+      fileRecords.map((entry) => entry.file_id),
+      "parents.service",
+      { deferStorage },
     );
   },
 
@@ -368,30 +376,39 @@ const parentsService = {
     }
 
     if (status === "VERIFIED" || status === "DENIED") {
-      await parentsService.deleteRegistrationFiles(existingRegistration.files || []);
+      try {
+        await parentsService.deleteRegistrationFiles(existingRegistration.files || []);
+      } catch (error) {
+        console.error(
+          `[verifyRegistration] Failed cleaning up files for PR_ID ${pr_id}: ${error.message}`,
+        );
+      }
     }
 
-    console.log(`[verifyRegistration] Processing PR_ID: ${pr_id}, Status: ${status}, Parent Email: ${registration.parent?.email}`);
+    // Email is best-effort: the status change has already committed.
+    try {
+      if (status === "VERIFIED" && registration.parent?.email) {
+        const parentName =
+          `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
+        const studentNames = registration.students.map(
+          (s) => `${s.student.fname} ${s.student.lname}`,
+        );
+        await sendParentVerifiedEmail(
+          registration.parent.email,
+          parentName,
+          studentNames,
+        );
+      }
 
-    if (status === "VERIFIED" && registration.parent?.email) {
-      const parentName =
-        `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
-      const studentNames = registration.students.map(
-        (s) => `${s.student.fname} ${s.student.lname}`,
+      if (status === "DENIED" && registration.parent?.email) {
+        const parentName =
+          `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
+        await sendParentDeniedEmail(registration.parent.email, parentName, remarks);
+      }
+    } catch (error) {
+      console.error(
+        `[verifyRegistration] Failed sending ${status} email for PR_ID ${pr_id}: ${error.message}`,
       );
-      await sendParentVerifiedEmail(
-        registration.parent.email,
-        parentName,
-        studentNames,
-      );
-    }
-
-    if (status === "DENIED" && registration.parent?.email) {
-      const parentName =
-        `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
-      console.log(`[verifyRegistration] Sending DENIED email to: ${registration.parent.email} with remarks: ${remarks}`);
-      const result = await sendParentDeniedEmail(registration.parent.email, parentName, remarks);
-      console.log(`[verifyRegistration] sendParentDeniedEmail result: ${result}`);
     }
 
     return registration;

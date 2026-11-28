@@ -1,6 +1,6 @@
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
-const { replaceFile, refreshSignedUrl } = require("../utils/supabaseStorage");
+const { applyFileReplacement, refreshSignedUrl } = require("../utils/supabaseStorage");
 const {
   createZipBuffer,
   sanitizeFileName,
@@ -1438,26 +1438,26 @@ const classesService = {
       "Class not found",
     );
 
-    const scheduleUrl = await replaceFile(
+    return applyFileReplacement({
       file,
-      existingClass.class_sched,
-      "teacher_files",
-      "classes.service",
-    );
-
-    return prisma.classList.update({
-      where: { clist_id: classId },
-      data: {
-        class_sched: scheduleUrl,
-      },
-      include: {
-        grade_level: true,
-        section: true,
-        adviser: { select: { user_id: true, fname: true, lname: true } },
-        _count: {
-          select: { students: true },
-        },
-      },
+      previousFileUrl: existingClass.class_sched,
+      targetKey: "teacher_files",
+      logContext: "classes.service",
+      persist: (scheduleUrl) =>
+        prisma.classList.update({
+          where: { clist_id: classId },
+          data: {
+            class_sched: scheduleUrl,
+          },
+          include: {
+            grade_level: true,
+            section: true,
+            adviser: { select: { user_id: true, fname: true, lname: true } },
+            _count: {
+              select: { students: true },
+            },
+          },
+        }),
     });
   },
 

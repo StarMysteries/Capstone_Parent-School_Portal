@@ -158,7 +158,7 @@ const refreshSignedUrl = async (fileUrl) => {
 
     if (error || !data?.signedUrl) {
       console.error(
-        `[supabaseStorage] Failed to refresh signed URL for ${fileUrl}: ${error?.message ?? "no URL returned"}`,
+        `[supabaseStorage] Failed to refresh signed URL (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}): ${error?.message ?? "no URL returned"}`,
       );
       return fileUrl || null;
     }
@@ -166,8 +166,7 @@ const refreshSignedUrl = async (fileUrl) => {
     return data.signedUrl;
   } catch (error) {
     console.error(
-      `[supabaseStorage] Exception while refreshing signed URL for ${fileUrl}`,
-      error,
+      `[supabaseStorage] Exception while refreshing signed URL (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}): ${error?.message ?? "unknown error"}`,
     );
     return fileUrl || null;
   }
@@ -299,44 +298,55 @@ const uploadFiles = async (files, targetKey = "parent_docs") => {
   return Promise.all(files.map((file) => uploadFile(file, targetKey)));
 };
 
-const replaceFile = async (
-  file,
-  previousFileUrl,
-  targetKey = "parent_docs",
-  logContext = "supabaseStorage",
-) => {
-  const nextFileUrl = await uploadFile(file, targetKey);
-
-  if (previousFileUrl && previousFileUrl !== nextFileUrl) {
-    try {
-      console.log(`[${logContext}] Attempting to delete previous file: ${previousFileUrl}`);
-      const deleted = await deleteFileByUrl(previousFileUrl);
-      if (!deleted) {
-        console.warn(
-          `[${logContext}] Could not parse old file URL for deletion: ${previousFileUrl}`,
-        );
-      } else {
-        console.log(`[${logContext}] Successfully deleted previous file.`);
-      }
-    } catch (error) {
-      console.error(
-        `[${logContext}] Failed deleting old Supabase file: ${previousFileUrl}`,
-        error,
-      );
-    }
-  }
-
-  return nextFileUrl;
+const describeStorageRef = (fileUrl) => {
+  const ref = parseSupabaseStorageUrl(fileUrl);
+  return ref ? `bucket=${ref.bucket}, key=${ref.key}` : "unparseable reference";
 };
 
+const getAllowedBuckets = () =>
+  new Set(
+    Object.values(STORAGE_TARGETS)
+      .map((target) => process.env[target.envVar] || target.fallbackBucket)
+      .filter(Boolean),
+  );
+
+/**
+ * Delete the storage object a stored URL points to.
+ * Only deletes when the URL host matches SUPABASE_URL and the bucket is one of
+ * the configured buckets. Returns false (without deleting) otherwise.
+ */
 const deleteFileByUrl = async (fileUrl) => {
-  const supabase = getClient();
   const parsedStorageRef = parseSupabaseStorageUrl(fileUrl);
 
   if (!parsedStorageRef?.bucket || !parsedStorageRef?.key) {
     return false;
   }
 
+  let urlHost;
+  let configuredHost;
+  try {
+    urlHost = new URL(fileUrl).host;
+    configuredHost = new URL(process.env.SUPABASE_URL).host;
+  } catch (_) {
+    console.warn("[supabaseStorage] Skipping delete: invalid file URL or SUPABASE_URL.");
+    return false;
+  }
+
+  if (!urlHost || urlHost !== configuredHost) {
+    console.warn(
+      `[supabaseStorage] Skipping delete: host does not match SUPABASE_URL (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}).`,
+    );
+    return false;
+  }
+
+  if (!getAllowedBuckets().has(parsedStorageRef.bucket)) {
+    console.warn(
+      `[supabaseStorage] Skipping delete: bucket not in configured allowlist (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}).`,
+    );
+    return false;
+  }
+
+  const supabase = getClient();
   const { error } = await supabase.storage
     .from(parsedStorageRef.bucket)
     .remove([parsedStorageRef.key]);
@@ -347,11 +357,108 @@ const deleteFileByUrl = async (fileUrl) => {
   return true;
 };
 
+/**
+ * Best-effort delete for use AFTER the database change has committed.
+ * Never throws; failures are logged with bucket and key only.
+ */
+const deleteFileQuietly = async (fileUrl, logContext = "supabaseStorage") => {
+  if (!fileUrl) return false;
+  try {
+    const deleted = await deleteFileByUrl(fileUrl);
+    if (!deleted) {
+      console.warn(
+        `[${logContext}] Storage object not deleted (${describeStorageRef(fileUrl)}).`,
+      );
+    }
+    return deleted;
+  } catch (error) {
+    console.error(
+      `[${logContext}] Failed deleting storage object (${describeStorageRef(fileUrl)}): ${error.message}`,
+    );
+    return false;
+  }
+};
+
+/**
+ * Replace a stored file safely:
+ *   1. upload the new file (when provided)
+ *   2. run persist(newUrl) to write the database change
+ *   3. delete the previous object only after persist succeeds
+ * If persist throws, the newly uploaded object is deleted and the previous
+ * object is kept. persist receives null when no file was provided.
+ */
+const applyFileReplacement = async ({
+  file,
+  previousFileUrl,
+  targetKey = "parent_docs",
+  logContext = "supabaseStorage",
+  persist,
+}) => {
+  const nextFileUrl = file ? await uploadFile(file, targetKey) : null;
+
+  let result;
+  try {
+    result = await persist(nextFileUrl);
+  } catch (error) {
+    if (nextFileUrl) await deleteFileQuietly(nextFileUrl, logContext);
+    throw error;
+  }
+
+  if (nextFileUrl && previousFileUrl && previousFileUrl !== nextFileUrl) {
+    await deleteFileQuietly(previousFileUrl, logContext);
+  }
+
+  return result;
+};
+
+/**
+ * Delete File rows (and their storage objects) that are no longer referenced
+ * by any announcement or parent registration. Call after the referencing
+ * rows/links have been removed. Returns the file paths of the deleted rows.
+ * Storage deletion happens after the row delete and never throws; with
+ * { deferStorage: true } it is skipped so the caller can delete the objects
+ * itself once its own database work has committed.
+ */
+const deleteOrphanedFiles = async (
+  prisma,
+  fileIds = [],
+  logContext = "supabaseStorage",
+  { deferStorage = false } = {},
+) => {
+  if (!fileIds.length) return [];
+
+  const candidates = await prisma.file.findMany({
+    where: { file_id: { in: fileIds } },
+    select: {
+      file_id: true,
+      file_path: true,
+      _count: { select: { announcements: true, parent_child_files: true } },
+    },
+  });
+
+  const orphaned = candidates.filter(
+    (f) => f._count.announcements === 0 && f._count.parent_child_files === 0,
+  );
+  if (!orphaned.length) return [];
+
+  await prisma.file.deleteMany({
+    where: { file_id: { in: orphaned.map((f) => f.file_id) } },
+  });
+
+  const paths = orphaned.map((f) => f.file_path);
+  if (!deferStorage) {
+    await Promise.all(paths.map((p) => deleteFileQuietly(p, logContext)));
+  }
+  return paths;
+};
+
 module.exports = {
   uploadFile,
   uploadFiles,
-  replaceFile,
   deleteFileByUrl,
+  deleteFileQuietly,
+  applyFileReplacement,
+  deleteOrphanedFiles,
   refreshSignedUrl,
   createSignedUrlForPath,
   STORAGE_TARGETS,
