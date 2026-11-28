@@ -63,7 +63,7 @@ const studentsController = {
   async lookupStudents(req, res, next) {
     try {
       const { q } = req.query;
-      const results = await studentsService.lookupStudents(q);
+      const results = await studentsService.lookupStudents(q, req.user);
       res.status(200).json({ data: results });
     } catch (error) {
       next(error);
@@ -89,6 +89,7 @@ const studentsController = {
         syear_start,
         clist_id,
         search,
+        user: req.user,
       });
 
       res.status(200).json({
@@ -339,6 +340,9 @@ const studentsController = {
   async exportQuarterlyGrades(req, res, next) {
     try {
       const { id } = req.params;
+      if (!(await studentsService.canAccessStudent(req.user, parseInt(id, 10)))) {
+        return res.status(403).json({ message: "Insufficient permissions" });
+      }
       const exportedFile = await studentsService.exportQuarterlyGrades(
         parseInt(id, 10),
       );

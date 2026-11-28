@@ -22,19 +22,17 @@ const PENDING_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MIN_PASSWORD_LENGTH = 8;
 
 // ─── OTP Attempt Tracking ───────────────────────────────────────────────────
-// Failed verification counters, keyed by scope + email. In-memory with TTL
-// (no schema change); counters reset on restart and are per-instance.
+// Login OTP failures are stored on the user_otp_codes row (attempts column) so
+// they survive restarts and are shared across instances. Registration OTPs live
+// in the in-memory pending store, so their counters stay in memory for that
+// scope only.
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_ATTEMPT_TTL_MS = 10 * 60 * 1000; // matches OTP lifetime
 const otpAttempts = new Map();
 
-function otpKey(scope, email) {
-  return `${scope}:${email}`;
-}
-
-/** Record a failed attempt. Returns true when the cap has been reached. */
+/** Record a failed registration attempt. Returns true when the cap is reached. */
 function recordOtpFailure(scope, email) {
-  const key = otpKey(scope, email);
+  const key = `${scope}:${email}`;
   const now = Date.now();
   let entry = otpAttempts.get(key);
   if (!entry || now > entry.expiresAt) {
@@ -46,7 +44,7 @@ function recordOtpFailure(scope, email) {
 }
 
 function clearOtpFailures(scope, email) {
-  otpAttempts.delete(otpKey(scope, email));
+  otpAttempts.delete(`${scope}:${email}`);
 }
 
 function safeEqualStrings(a, b) {
@@ -484,7 +482,6 @@ const authService = {
         data: { user_id: user.user_id, otp_code: otpCode, expires_at: expiresAt },
       }),
     ]);
-    clearOtpFailures("login", email);
 
     const emailSent = await sendOTPEmail(email, otpCode);
     if (!emailSent) {
@@ -524,16 +521,21 @@ const authService = {
       orderBy: { created_at: "desc" },
     });
     if (!otp || !safeEqualStrings(otp.otp_code, otpCode)) {
-      if (otp && recordOtpFailure("login", email)) {
-        // Cap reached: invalidate the code so a new one must be requested.
-        await prisma.userOTPCode.deleteMany({
-          where: { user_id: user.user_id, used: false },
+      if (otp) {
+        const updated = await prisma.userOTPCode.update({
+          where: { otp_id: otp.otp_id },
+          data: { attempts: { increment: 1 } },
+          select: { attempts: true },
         });
-        clearOtpFailures("login", email);
+        if (updated.attempts >= MAX_OTP_ATTEMPTS) {
+          // Cap reached: invalidate the code so a new one must be requested.
+          await prisma.userOTPCode.deleteMany({
+            where: { user_id: user.user_id, used: false },
+          });
+        }
       }
       throw new Error("Invalid or expired OTP");
     }
-    clearOtpFailures("login", email);
 
     await prisma.userOTPCode.update({
       where: { otp_id: otp.otp_id },

@@ -1,4 +1,4 @@
-const ATTENDANCE_MONTHS = ["Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+const ATTENDANCE_MONTHS = ["Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr"];
 
 const normalizeGradeValue = (value) => {
   if (value === null || value === undefined || value === "") {

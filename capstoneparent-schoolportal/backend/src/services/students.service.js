@@ -111,7 +111,24 @@ const studentsService = {
     return Boolean(match);
   },
 
-  async lookupStudents(queryText) {
+  /**
+   * Prisma where-fragment limiting students to those a Teacher advises or
+   * teaches. Returns null for Admin/Principal (unrestricted); users without
+   * any of those roles match nothing.
+   */
+  studentAccessFilter(user) {
+    const roles = (user?.roles || []).map((r) => r.role);
+    if (roles.includes("Admin") || roles.includes("Principal")) return null;
+    if (!roles.includes("Teacher")) return { student_id: -1 };
+    return {
+      OR: [
+        { class_lists: { some: { class_list: { class_adviser: user.user_id } } } },
+        { subject_records: { some: { subject_record: { subject_teacher: user.user_id } } } },
+      ],
+    };
+  },
+
+  async lookupStudents(queryText, user) {
     const normalizedQuery = String(queryText || "").trim();
     if (!normalizedQuery) {
       return [];
@@ -123,21 +140,24 @@ const studentsService = {
       .split(/\s+/)
       .filter(Boolean);
 
-    const students = await prisma.student.findMany({
-      where: isNumericLookup
-        ? {
-            lrn_number: {
-              startsWith: normalizedQuery,
-            },
-          }
-        : {
-            AND: nameTokens.map((token) => ({
-              OR: [
-                { fname: { contains: token, mode: "insensitive" } },
-                { lname: { contains: token, mode: "insensitive" } },
-              ],
-            })),
+    const accessFilter = this.studentAccessFilter(user);
+    const searchWhere = isNumericLookup
+      ? {
+          lrn_number: {
+            startsWith: normalizedQuery,
           },
+        }
+      : {
+          AND: nameTokens.map((token) => ({
+            OR: [
+              { fname: { contains: token, mode: "insensitive" } },
+              { lname: { contains: token, mode: "insensitive" } },
+            ],
+          })),
+        };
+
+    const students = await prisma.student.findMany({
+      where: accessFilter ? { AND: [searchWhere, accessFilter] } : searchWhere,
       select: {
         student_id: true,
         lrn_number: true,
@@ -172,11 +192,14 @@ const studentsService = {
     syear_start,
     clist_id,
     search,
+    user,
   } = {}) {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
     const where = {};
+    const accessFilter = this.studentAccessFilter(user);
+    if (accessFilter) where.AND = [accessFilter];
     if (status) where.status = status;
     if (grade_level) where.gl_id = parseInt(grade_level);
     if (syear_start) where.syear_start = parseInt(syear_start);
@@ -204,12 +227,15 @@ const studentsService = {
           .filter(Boolean);
           
         if (nameTokens.length > 0) {
-          where.AND = nameTokens.map((token) => ({
-            OR: [
-              { fname: { contains: token, mode: "insensitive" } },
-              { lname: { contains: token, mode: "insensitive" } },
-            ],
-          }));
+          where.AND = [
+            ...(where.AND || []),
+            ...nameTokens.map((token) => ({
+              OR: [
+                { fname: { contains: token, mode: "insensitive" } },
+                { lname: { contains: token, mode: "insensitive" } },
+              ],
+            })),
+          ];
         }
       }
     }

@@ -1,5 +1,8 @@
 const rateLimit = require("express-rate-limit");
 const { ipKeyGenerator } = rateLimit;
+// Same normalization express-validator's .normalizeEmail() applies on the
+// auth routes, so aliases of one mailbox share a single limiter bucket.
+const validator = require("validator");
 
 /**
  * Custom handler — returns JSON instead of plain text.
@@ -38,7 +41,8 @@ const otpResendLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
-    const email = String(req.body?.email || "").trim().toLowerCase();
+    const raw = String(req.body?.email || "").trim();
+    const email = validator.normalizeEmail(raw) || raw.toLowerCase();
     return `${ipKeyGenerator(req.ip)}|${email}`;
   },
   handler: rateLimitHandler,
