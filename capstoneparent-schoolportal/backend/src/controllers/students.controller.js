@@ -1,5 +1,11 @@
 const studentsService = require("../services/students.service");
 const XLSX = require("xlsx");
+const {
+  buildImportBody,
+  sendImportError,
+  fileError,
+  describeMissingColumns,
+} = require("../utils/importResult");
 const { createSignedUrlForPath } = require("../utils/supabaseStorage");
 
 const normalizeHeader = (value) =>
@@ -9,6 +15,13 @@ const normalizeHeader = (value) =>
     .replace(/\s+/g, " ");
 
 const toCellValue = (value) => String(value ?? "").trim();
+
+const toLrnValue = (value) => {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.trunc(value).toString();
+  }
+  return toCellValue(value);
+};
 
 const createStudentTemplateDataUrl = () => {
   const workbook = XLSX.utils.book_new();
@@ -127,92 +140,101 @@ const studentsController = {
   async importStudents(req, res, next) {
     try {
       if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
+        return fileError(
+          res,
+          "No file uploaded. Choose a .csv student list and upload it in the 'file' field.",
+        );
       }
 
       const fileName = String(req.file.originalname || "").toLowerCase();
       if (!fileName.endsWith(".csv")) {
-        return res.status(400).json({
-          message: "Invalid file type. Only .csv files are allowed.",
-        });
+        return fileError(
+          res,
+          "Invalid file type. Only .csv files are allowed. Save the student list as CSV and try again.",
+        );
       }
 
       let worksheetRows = [];
       try {
-        const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+        const workbook = XLSX.read(req.file.buffer, { type: "buffer", raw: true });
         const firstSheetName = workbook.SheetNames[0];
         if (!firstSheetName) {
-          return res
-            .status(400)
-            .json({ message: "Invalid CSV file: No worksheet found." });
+          return fileError(
+            res,
+            "The CSV file could not be read: no data found. Upload a valid .csv student list.",
+          );
         }
         worksheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
           header: 1,
           defval: "",
-          raw: false,
-          blankrows: false,
+          raw: true,
+          blankrows: true,
+          range: 0,
         });
       } catch {
-        return res.status(400).json({
-          message: "Invalid CSV file. Please upload a valid .csv student list.",
-        });
+        return fileError(
+          res,
+          "The CSV file is corrupt or unreadable. Re-export the student list as .csv and upload it again.",
+        );
       }
 
-      if (!worksheetRows.length) {
-        return res.status(400).json({
-          message: "Invalid CSV format: The file is empty.",
-        });
+      if (!worksheetRows.some((cols) => cols.some((cell) => toCellValue(cell)))) {
+        return fileError(
+          res,
+          "The CSV file is empty. Add the header row and at least one student, then upload it again.",
+        );
       }
 
-      const headers = worksheetRows[0].map(normalizeHeader);
+      const headerRowIndex = worksheetRows.findIndex((cols) =>
+        cols.some((cell) => toCellValue(cell)),
+      );
+      const headers = worksheetRows[headerRowIndex].map(normalizeHeader);
 
-      const fnameIdx = headers.indexOf("first name");
-      const lnameIdx = headers.indexOf("last name");
-      const sexIdx = headers.indexOf("sex");
-      const lrnIdx = headers.indexOf("lrn number");
-      const gradeLevelIdx = headers.indexOf("grade level");
-      const syearStartIdx = headers.indexOf("school year start");
-      const syearEndIdx = headers.indexOf("school year end");
+      const columns = {
+        "First Name": headers.indexOf("first name"),
+        "Last Name": headers.indexOf("last name"),
+        Sex: headers.indexOf("sex"),
+        "LRN Number": headers.indexOf("lrn number"),
+        "Grade Level": headers.indexOf("grade level"),
+        "School Year Start": headers.indexOf("school year start"),
+        "School Year End": headers.indexOf("school year end"),
+      };
+      const missingColumns = Object.keys(columns).filter((name) => columns[name] === -1);
 
-      if (
-        fnameIdx === -1 ||
-        lnameIdx === -1 ||
-        lrnIdx === -1 ||
-        gradeLevelIdx === -1 ||
-        syearStartIdx === -1 ||
-        syearEndIdx === -1
-      ) {
-        return res.status(400).json({
-          message: "Invalid CSV format: Required columns missing",
-        });
+      if (missingColumns.length > 0) {
+        return fileError(
+          res,
+          describeMissingColumns(missingColumns, Object.keys(columns)),
+        );
       }
 
-      const rows = worksheetRows.slice(1).map((cols) => {
-        return {
-          fname: toCellValue(cols[fnameIdx]),
-          lname: toCellValue(cols[lnameIdx]),
-          sex: toCellValue(cols[sexIdx]),
-          lrn: toCellValue(cols[lrnIdx]),
-          grade_level: toCellValue(cols[gradeLevelIdx]),
-          syear_start: toCellValue(cols[syearStartIdx]),
-          syear_end: toCellValue(cols[syearEndIdx]),
-        };
+      const rows = [];
+      worksheetRows.slice(headerRowIndex + 1).forEach((cols, index) => {
+        if (!cols.some((cell) => toCellValue(cell))) return;
+        rows.push({
+          rowNumber: headerRowIndex + index + 2,
+          fname: toCellValue(cols[columns["First Name"]]),
+          lname: toCellValue(cols[columns["Last Name"]]),
+          sex: toCellValue(cols[columns.Sex]),
+          lrn: toLrnValue(cols[columns["LRN Number"]]),
+          grade_level: toCellValue(cols[columns["Grade Level"]]),
+          syear_start: toCellValue(cols[columns["School Year Start"]]),
+          syear_end: toCellValue(cols[columns["School Year End"]]),
+        });
       });
 
       const result = await studentsService.importStudents(rows);
 
-      res.status(200).json({
-        message: "Students imported successfully",
-        data: result.students,
-        summary: result.summary,
-      });
+      res.status(200).json(
+        buildImportBody({
+          counts: result.counts,
+          failures: result.failures,
+          warnings: result.warnings,
+          extra: { data: result.students },
+        }),
+      );
     } catch (error) {
-      if (
-        error.message === "A student with this LRN already exists" ||
-        error.message.startsWith("Invalid grade level for LRN")
-      ) {
-        return res.status(400).json({ message: error.message });
-      }
+      if (sendImportError(error, res)) return;
       next(error);
     }
   },

@@ -11,7 +11,10 @@ const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 // Configure multer for memory storage
 const storage = multer.memoryStorage();
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
 
 // All routes require authentication
 router.use(authenticate);
@@ -328,14 +331,6 @@ router.post('/subjects/:id/import-grades',
 router.post('/:id/import-attendance',
   authorize('Teacher', 'Admin', 'Principal'),
   param('id').isInt(),
-  upload.single('file'),
-  validate,
-  classesController.importAttendance
-);
-
-// Backward-compatible import class attendance via XLSX
-router.post('/import-attendance',
-  authorize('Teacher', 'Admin', 'Principal'),
   upload.single('file'),
   validate,
   classesController.importAttendance

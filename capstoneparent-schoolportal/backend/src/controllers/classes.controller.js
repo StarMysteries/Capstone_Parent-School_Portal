@@ -2,6 +2,13 @@ const classesService = require("../services/classes.service");
 const path = require("path");
 const fs = require("fs");
 const XLSX = require("xlsx");
+const {
+  ImportError,
+  buildImportBody,
+  sendImportError,
+  fileError,
+  describeMissingColumns,
+} = require("../utils/importResult");
 const { createSignedUrlForPath } = require("../utils/supabaseStorage");
 
 const sendTemplateFile = (res, filename) => {
@@ -45,7 +52,7 @@ const parseCsvLine = (line) => {
   return values;
 };
 
-const parseCsvContent = (content) => {
+const parseCsvContent = (content, keepBlankRows = false) => {
   const rows = [];
   let currentRow = [];
   let currentValue = "";
@@ -79,7 +86,7 @@ const parseCsvContent = (content) => {
       currentRow.push(currentValue.trim());
       currentValue = "";
 
-      if (currentRow.some((cell) => cell !== "")) {
+      if (keepBlankRows || currentRow.some((cell) => cell !== "")) {
         rows.push(currentRow);
       }
 
@@ -102,7 +109,7 @@ const parseCsvContent = (content) => {
 
 const readCsvRows = (buffer) => {
   const content = buffer.toString("utf8").replace(/^\uFEFF/, "");
-  return parseCsvContent(content);
+  return parseCsvContent(content, true);
 };
 
 const normalizeHeader = (value) =>
@@ -144,30 +151,53 @@ const readFirstWorksheetRows = (buffer) => {
   const firstSheetName = workbook.SheetNames[0];
 
   if (!firstSheetName) {
-    throw new Error("Invalid XLSX file: No worksheet found.");
+    throw new ImportError(
+      "The workbook has no worksheets. Use the subject teacher template and upload it again.",
+    );
   }
 
   return XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
     header: 1,
     defval: "",
     raw: true,
-    blankrows: false,
+    blankrows: true,
+    range: 0,
   });
 };
 
 const findHeaderIndex = (headers, aliases) =>
   headers.findIndex((header) => aliases.includes(header));
 
+const isBlankRow = (cols) => !cols.some((cell) => toCellValue(cell));
+
+// Maps data rows (skipping blank ones) and tags each with its Excel row number (header = row 1).
+const mapDataRows = (worksheetRows, startIndex, mapper) => {
+  const mapped = [];
+  for (let index = startIndex; index < worksheetRows.length; index += 1) {
+    const cols = worksheetRows[index];
+    if (isBlankRow(cols)) continue;
+    const result = mapper(cols);
+    if (result) mapped.push({ rowNumber: index + 1, ...result });
+  }
+  return mapped;
+};
+
+const SUBJECT_GRADE_EXPECTED_COLUMNS = ["LRN Number", "Subject Title (optional)", "Q1", "Q2", "Q3", "Q4"];
+
 const parseSubjectGradeWorksheetRows = (worksheetRows) => {
-  if (!worksheetRows.length) {
-    throw new Error("Invalid CSV format: The worksheet is empty.");
+  if (!worksheetRows.length || worksheetRows.every(isBlankRow)) {
+    throw new ImportError(
+      "The worksheet is empty. Add the header row (LRN Number, Q1, Q2, Q3, Q4) and the student grades, then upload it again.",
+    );
   }
 
   const firstRowHeaders = worksheetRows[0].map(normalizeHeader);
   const lrnIdx = findHeaderIndex(firstRowHeaders, ["lrn number", "lrn"]);
 
   if (lrnIdx === -1) {
-    throw new Error("Invalid CSV format: LRN number column missing.");
+    throw new ImportError(
+      describeMissingColumns(["LRN Number"], SUBJECT_GRADE_EXPECTED_COLUMNS),
+    );
   }
 
   const subjectTitleIdx = findHeaderIndex(firstRowHeaders, [
@@ -181,27 +211,36 @@ const parseSubjectGradeWorksheetRows = (worksheetRows) => {
   const q4Idx = findHeaderIndex(firstRowHeaders, ["q4", "quarter 4", "4th quarter"]);
 
   if ([q1Idx, q2Idx, q3Idx, q4Idx].some((index) => index !== -1)) {
-    return worksheetRows.slice(1).map((cols) => ({
+    const missingQuarters = [
+      [q1Idx, "Q1"],
+      [q2Idx, "Q2"],
+      [q3Idx, "Q3"],
+      [q4Idx, "Q4"],
+    ]
+      .filter(([index]) => index === -1)
+      .map(([, label]) => label);
+
+    if (missingQuarters.length > 0) {
+      throw new ImportError(
+        describeMissingColumns(missingQuarters, SUBJECT_GRADE_EXPECTED_COLUMNS),
+      );
+    }
+
+    return mapDataRows(worksheetRows, 1, (cols) => ({
       subject_title: subjectTitleIdx === -1 ? "" : toCellValue(cols[subjectTitleIdx]),
       lrn: toLrnCellValue(cols[lrnIdx]),
       name: "",
-      q1: q1Idx === -1 ? "" : toCellValue(cols[q1Idx]),
-      q2: q2Idx === -1 ? "" : toCellValue(cols[q2Idx]),
-      q3: q3Idx === -1 ? "" : toCellValue(cols[q3Idx]),
-      q4: q4Idx === -1 ? "" : toCellValue(cols[q4Idx]),
+      q1: toCellValue(cols[q1Idx]),
+      q2: toCellValue(cols[q2Idx]),
+      q3: toCellValue(cols[q3Idx]),
+      q4: toCellValue(cols[q4Idx]),
     }));
   }
 
   if (worksheetRows.length < 2) {
-    return worksheetRows.slice(1).map((cols) => ({
-      subject_title: subjectTitleIdx === -1 ? "" : toCellValue(cols[subjectTitleIdx]),
-      lrn: toLrnCellValue(cols[lrnIdx]),
-      name: "",
-      q1: "",
-      q2: "",
-      q3: "",
-      q4: "",
-    }));
+    throw new ImportError(
+      describeMissingColumns(["Q1", "Q2", "Q3", "Q4"], SUBJECT_GRADE_EXPECTED_COLUMNS),
+    );
   }
 
   const secondRowHeaders = worksheetRows[1].map(normalizeHeader);
@@ -209,6 +248,22 @@ const parseSubjectGradeWorksheetRows = (worksheetRows) => {
   const templateQ2Idx = findHeaderIndex(secondRowHeaders, ["q2", "quarter 2", "2nd quarter"]);
   const templateQ3Idx = findHeaderIndex(secondRowHeaders, ["q3", "quarter 3", "3rd quarter"]);
   const templateQ4Idx = findHeaderIndex(secondRowHeaders, ["q4", "quarter 4", "4th quarter"]);
+
+  const missingTemplateQuarters = [
+    [templateQ1Idx, "Q1"],
+    [templateQ2Idx, "Q2"],
+    [templateQ3Idx, "Q3"],
+    [templateQ4Idx, "Q4"],
+  ]
+    .filter(([index]) => index === -1)
+    .map(([, label]) => label);
+
+  if (missingTemplateQuarters.length > 0) {
+    throw new ImportError(
+      describeMissingColumns(missingTemplateQuarters, SUBJECT_GRADE_EXPECTED_COLUMNS),
+    );
+  }
+
   const studentNameIdx = findHeaderIndex(firstRowHeaders, [
     "student name",
     "student",
@@ -235,15 +290,15 @@ const parseSubjectGradeWorksheetRows = (worksheetRows) => {
               ),
           ) || "";
 
-  return worksheetRows.slice(2).map((cols) => ({
+  return mapDataRows(worksheetRows, 2, (cols) => ({
     subject_title:
       subjectTitleIdx !== -1 && !subjectTitle ? toCellValue(cols[subjectTitleIdx]) : subjectTitle,
     lrn: toLrnCellValue(cols[lrnIdx]),
     name: studentNameIdx === -1 ? "" : toCellValue(cols[studentNameIdx]),
-    q1: templateQ1Idx === -1 ? "" : toCellValue(cols[templateQ1Idx]),
-    q2: templateQ2Idx === -1 ? "" : toCellValue(cols[templateQ2Idx]),
-    q3: templateQ3Idx === -1 ? "" : toCellValue(cols[templateQ3Idx]),
-    q4: templateQ4Idx === -1 ? "" : toCellValue(cols[templateQ4Idx]),
+    q1: toCellValue(cols[templateQ1Idx]),
+    q2: toCellValue(cols[templateQ2Idx]),
+    q3: toCellValue(cols[templateQ3Idx]),
+    q4: toCellValue(cols[templateQ4Idx]),
   }));
 };
 
@@ -503,7 +558,8 @@ const readWorksheetRows = (workbook, sheetName) =>
     header: 1,
     defval: "",
     raw: true,
-    blankrows: false,
+    blankrows: true,
+    range: 0,
   });
 
 const findWorksheetByNames = (workbook, expectedNames) => {
@@ -513,24 +569,26 @@ const findWorksheetByNames = (workbook, expectedNames) => {
   );
 
   if (!sheetName) {
-    throw new Error(
-      `Invalid XLSX format: ${expectedNames.join(" / ")} worksheet not found.`,
+    throw new ImportError(
+      `Worksheet "${expectedNames[0]}" was not found. Found sheets: ${workbook.SheetNames.join(", ") || "none"}. Rename the sheet to "${expectedNames[0]}" (or use the class adviser template) and upload it again.`,
     );
   }
 
   return readWorksheetRows(workbook, sheetName);
 };
 
-const readWorkbookSheets = (buffer) => {
+const readWorkbookSheets = (buffer, { grades = true, attendance = true } = {}) => {
   const workbook = XLSX.read(buffer, { type: "buffer" });
 
   if (!workbook.SheetNames.length) {
-    throw new Error("Invalid XLSX file: No worksheet found.");
+    throw new ImportError(
+      "The workbook has no worksheets. Use the class adviser template (Grades and Attendance sheets) and upload it again.",
+    );
   }
 
   return {
-    gradesRows: findWorksheetByNames(workbook, ["Grades", "Grades Template"]),
-    attendanceRows: findWorksheetByNames(workbook, ["Attendance"]),
+    gradesRows: grades ? findWorksheetByNames(workbook, ["Grades", "Grades Template"]) : [],
+    attendanceRows: attendance ? findWorksheetByNames(workbook, ["Attendance"]) : [],
   };
 };
 
@@ -574,13 +632,15 @@ const MONTH_HEADER_TO_ENUM = {
   april: "Apr",
 };
 
-const extractWorksheetHeaderRow = (worksheetRows, requiredHeaderAlias) => {
+const extractWorksheetHeaderRow = (worksheetRows, requiredHeaderAlias, sheetLabel, expectedColumns) => {
   const headerRowIndex = worksheetRows.findIndex((row) =>
     row.some((cell) => normalizeHeader(cell) === requiredHeaderAlias),
   );
 
   if (headerRowIndex === -1) {
-    throw new Error(`Invalid XLSX format: ${requiredHeaderAlias} column missing.`);
+    throw new ImportError(
+      `The ${sheetLabel} sheet has no "LRN Number" column header. ${describeMissingColumns(["LRN Number"], expectedColumns)}`,
+    );
   }
 
   return {
@@ -589,23 +649,42 @@ const extractWorksheetHeaderRow = (worksheetRows, requiredHeaderAlias) => {
   };
 };
 
+const GRADE_SHEET_EXPECTED_COLUMNS = [
+  "LRN Number",
+  "Student Name (optional)",
+  "Subject title columns with Q1, Q2, Q3, Q4 beneath each",
+];
+const ATTENDANCE_SHEET_EXPECTED_COLUMNS = [
+  "LRN Number",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sept",
+  "Oct",
+  "Nov",
+  "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+];
+
 const parseClassAdviserGradeWorksheetRows = (worksheetRows) => {
-  if (!worksheetRows.length) {
-    throw new Error("Invalid XLSX format: The grade sheet is empty.");
+  if (!worksheetRows.length || worksheetRows.every(isBlankRow)) {
+    throw new ImportError(
+      "The Grades sheet is empty. Fill in the template (LRN Number, subject columns, Q1-Q4) and upload it again.",
+    );
   }
 
   const { headerRowIndex, headers } = extractWorksheetHeaderRow(
     worksheetRows,
     "lrn number",
+    "Grades",
+    GRADE_SHEET_EXPECTED_COLUMNS,
   );
   const secondaryHeaders = worksheetRows[headerRowIndex + 1] ?? [];
   const normalizedHeaders = headers.map(normalizeHeader);
   const lrnIdx = normalizedHeaders.indexOf("lrn number");
   const studentNameIdx = normalizedHeaders.indexOf("student name");
-
-  if (lrnIdx === -1) {
-    throw new Error("Invalid XLSX format: LRN number column missing in the grade sheet.");
-  }
 
   const subjectColumns = [];
 
@@ -653,18 +732,27 @@ const parseClassAdviserGradeWorksheetRows = (worksheetRows) => {
   });
 
   if (subjectColumns.length === 0) {
-    throw new Error("Invalid XLSX format: No subject columns found in the grade sheet.");
+    throw new ImportError(
+      `The Grades sheet has no subject columns. Put the subject name in the header row and Q1, Q2, Q3, Q4 in the row beneath it. ${describeMissingColumns(["subject title with Q1-Q4"], GRADE_SHEET_EXPECTED_COLUMNS)}`,
+    );
   }
 
   const rows = [];
 
-  worksheetRows.slice(headerRowIndex + 2).forEach((cols) => {
+  for (let index = headerRowIndex + 2; index < worksheetRows.length; index += 1) {
+    const cols = worksheetRows[index];
     const lrn = toLrnCellValue(cols[lrnIdx]);
     const name = studentNameIdx === -1 ? "" : toCellValue(cols[studentNameIdx]);
-    if (!lrn && !name) return;
+    const hasGradeValue = subjectColumns.some(({ quarters }) =>
+      Object.values(quarters).some((columnIndex) => toCellValue(cols[columnIndex])),
+    );
+    if (!lrn && !name && !hasGradeValue) continue;
 
     subjectColumns.forEach(({ subjectTitle, quarters }) => {
       rows.push({
+        rowNumber: index + 1,
+        headerRow: headerRowIndex + 1,
+        sheet: "Grades",
         subject_title: subjectTitle,
         lrn,
         name,
@@ -674,27 +762,29 @@ const parseClassAdviserGradeWorksheetRows = (worksheetRows) => {
         q4: quarters.q4 === undefined ? "" : toCellValue(cols[quarters.q4]),
       });
     });
-  });
+  }
 
   return rows;
 };
 
+const ATTENDANCE_LABEL_ROW_PATTERN = /school days|total|days|month|present|absent/i;
+
 const parseClassAdviserAttendanceWorksheetRows = (worksheetRows) => {
-  if (!worksheetRows.length) {
-    throw new Error("Invalid XLSX format: The attendance sheet is empty.");
+  if (!worksheetRows.length || worksheetRows.every(isBlankRow)) {
+    throw new ImportError(
+      "The Attendance sheet is empty. Fill in the template (LRN Number and the monthly absences) and upload it again.",
+    );
   }
 
   const { headerRowIndex, headers } = extractWorksheetHeaderRow(
     worksheetRows,
     "lrn number",
+    "Attendance",
+    ATTENDANCE_SHEET_EXPECTED_COLUMNS,
   );
   const secondaryHeaders = worksheetRows[headerRowIndex + 1] ?? [];
   const normalizedHeaders = headers.map(normalizeHeader);
   const lrnIdx = normalizedHeaders.indexOf("lrn number");
-
-  if (lrnIdx === -1) {
-    throw new Error("Invalid XLSX format: LRN number column missing in the attendance sheet.");
-  }
 
   const monthIndexes = headers.reduce((indexes, _header, index) => {
     const monthKey =
@@ -707,24 +797,116 @@ const parseClassAdviserAttendanceWorksheetRows = (worksheetRows) => {
   }, {});
 
   if (Object.keys(monthIndexes).length === 0) {
-    throw new Error("Invalid XLSX format: No monthly attendance columns found.");
+    throw new ImportError(
+      `The Attendance sheet has no month columns. ${describeMissingColumns(["month columns (Jun to Mar)"], ATTENDANCE_SHEET_EXPECTED_COLUMNS)}`,
+    );
   }
 
-  return worksheetRows.slice(headerRowIndex + 1).reduce((rows, cols) => {
-    const lrn = toLrnCellValue(cols[lrnIdx]);
-    if (!lrn || !isNumericIdentifier(lrn)) return rows;
+  const rows = [];
 
-    const absences = Object.entries(monthIndexes).reduce((result, [month, index]) => {
-      const value = toCellValue(cols[index]);
+  for (let index = headerRowIndex + 1; index < worksheetRows.length; index += 1) {
+    const cols = worksheetRows[index];
+    if (isBlankRow(cols)) continue;
+
+    const lrn = toLrnCellValue(cols[lrnIdx]);
+    const absences = Object.entries(monthIndexes).reduce((result, [month, columnIndex]) => {
+      const value = toCellValue(cols[columnIndex]);
       if (value !== "") {
         result[month] = value;
       }
       return result;
     }, {});
 
-    rows.push({ lrn, absences });
-    return rows;
-  }, []);
+    // Sub-header, "number of school days" and total rows are not students.
+    if (lrn && !isNumericIdentifier(lrn) && ATTENDANCE_LABEL_ROW_PATTERN.test(lrn)) continue;
+    if (!lrn && Object.keys(absences).length === 0) continue;
+
+    rows.push({
+      rowNumber: index + 1,
+      sheet: "Attendance",
+      lrn,
+      absences,
+    });
+  }
+
+  return rows;
+};
+
+const UNREADABLE_XLSX_MESSAGE =
+  "The file is corrupt or not a valid .xlsx workbook. Open it in Excel, save it again as .xlsx and upload it.";
+
+const checkUpload = (req, res, extension) => {
+  if (!req.file) {
+    fileError(
+      res,
+      `No file uploaded. Choose a ${extension} file and upload it in the 'file' field.`,
+    );
+    return false;
+  }
+
+  const fileName = String(req.file.originalname || "").toLowerCase();
+  if (!fileName.endsWith(extension)) {
+    fileError(
+      res,
+      `Invalid file type. Only ${extension} files are allowed. Save the file as ${extension} and try again.`,
+    );
+    return false;
+  }
+  return true;
+};
+
+// Runs a parser; on failure sends the 400 response and returns null.
+const runParser = (res, parse, fallbackMessage) => {
+  try {
+    return parse();
+  } catch (error) {
+    if (!sendImportError(error, res)) {
+      fileError(res, fallbackMessage);
+    }
+    return null;
+  }
+};
+
+const CLASS_STUDENT_CSV_COLUMNS = [
+  "LRN Number",
+  "First Name",
+  "Last Name",
+  "Sex",
+  "School Year Start (optional)",
+  "School Year End (optional)",
+];
+
+const parseClassStudentCsvRows = (worksheetRows) => {
+  const headerRowIndex = worksheetRows.findIndex((cols) => !isBlankRow(cols));
+  if (headerRowIndex === -1) {
+    throw new ImportError(
+      "The CSV file is empty. Add the header row and at least one student, then upload it again.",
+    );
+  }
+
+  const headers = worksheetRows[headerRowIndex].map(normalizeHeader);
+  const columns = {
+    "LRN Number": headers.indexOf("lrn number"),
+    "First Name": headers.indexOf("first name"),
+    "Last Name": headers.indexOf("last name"),
+    Sex: headers.indexOf("sex"),
+  };
+  const sYearStartIdx = headers.indexOf("school year start");
+  const sYearEndIdx = headers.indexOf("school year end");
+
+  const missing = Object.keys(columns).filter((name) => columns[name] === -1);
+  if (missing.length > 0) {
+    throw new ImportError(describeMissingColumns(missing, CLASS_STUDENT_CSV_COLUMNS));
+  }
+
+  return mapDataRows(worksheetRows, headerRowIndex + 1, (cols) => ({
+    lrn: toLrnCellValue(cols[columns["LRN Number"]]),
+    fname: toCellValue(cols[columns["First Name"]]),
+    lname: toCellValue(cols[columns["Last Name"]]),
+    sex: toCellValue(cols[columns.Sex]),
+    syear_start: sYearStartIdx === -1 ? "" : toCellValue(cols[sYearStartIdx]),
+    syear_end: sYearEndIdx === -1 ? "" : toCellValue(cols[sYearEndIdx]),
+  }));
 };
 
 const classesController = {
@@ -1253,93 +1435,61 @@ const classesController = {
 
   async importSubjectGrades(req, res, next) {
     try {
-      const { id } = req.params; // subjectId
-      if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
-      }
+      const subjectId = parseInt(req.params.id, 10); // subjectId
+      await classesService.authorizeSubjectImport(subjectId, req.user);
 
-      const fileName = String(req.file.originalname || "").toLowerCase();
-      if (!fileName.endsWith(".xlsx")) {
-        return res.status(400).json({
-          message: "Invalid file type. Only .xlsx files are allowed.",
-        });
-      }
+      if (!checkUpload(req, res, ".xlsx")) return;
 
-      let rows = [];
-      try {
-        rows = parseSubjectGradeWorksheetRows(readFirstWorksheetRows(req.file.buffer));
-      } catch (error) {
-        return res.status(400).json({
-          message:
-            error.message ||
-            "Invalid XLSX file. Please upload a valid .xlsx subject grade sheet.",
-        });
-      }
+      const rows = runParser(
+        res,
+        () => parseSubjectGradeWorksheetRows(readFirstWorksheetRows(req.file.buffer)),
+        UNREADABLE_XLSX_MESSAGE,
+      );
+      if (!rows) return;
 
-       const results = await classesService.importGrades(parseInt(id), rows, req.user?.user_id);
-       res.status(200).json({
-         message: "Grades imported successfully",
-         data: results.records,
-         summary: results.summary,
-       });
-     } catch (error) {
-       if (
-         error.message === "Subject title does not match the selected subject" ||
-         error.message === "No students are enrolled in this subject" ||
-         error.message === "No matching students found for the uploaded LRN numbers" ||
-         error.message === "None of the uploaded students are enrolled in this subject" ||
-         /^LRN .+: Q[1-4] grade must be between 0 and 100$/.test(error.message)
-       ) {
-         return res.status(400).json({ message: error.message });
-       }
-       next(error);
-     }
-   },
+      const results = await classesService.importGrades(subjectId, rows, req.user?.user_id);
+      res.status(200).json(
+        buildImportBody({
+          counts: results.counts,
+          failures: results.failures,
+          warnings: results.warnings,
+          extra: { data: results.records },
+        }),
+      );
+    } catch (error) {
+      if (sendImportError(error, res)) return;
+      next(error);
+    }
+  },
 
   async importClassGrades(req, res, next) {
     try {
-      const { id } = req.params;
-      if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
-      }
+      const classId = parseInt(req.params.id, 10);
+      await classesService.authorizeClassImport(classId, req.user);
 
-      const fileName = String(req.file.originalname || "").toLowerCase();
-      if (!fileName.endsWith(".xlsx")) {
-        return res.status(400).json({
-          message: "Invalid file type. Only .xlsx files are allowed.",
-        });
-      }
+      if (!checkUpload(req, res, ".xlsx")) return;
 
-      let rows = [];
-      try {
-        const { gradesRows } = readWorkbookSheets(req.file.buffer);
-        rows = parseClassAdviserGradeWorksheetRows(gradesRows);
-      } catch (error) {
-        return res.status(400).json({
-          message:
-            error.message ||
-            "Invalid XLSX file. Please upload a valid .xlsx class grade sheet.",
-        });
-      }
+      const rows = runParser(
+        res,
+        () => {
+          const { gradesRows } = readWorkbookSheets(req.file.buffer, { attendance: false });
+          return parseClassAdviserGradeWorksheetRows(gradesRows);
+        },
+        UNREADABLE_XLSX_MESSAGE,
+      );
+      if (!rows) return;
 
-      const results = await classesService.importClassGrades(parseInt(id), rows, req.user?.user_id);
-      res.status(200).json({
-        message: "Class grades imported successfully",
-        data: results.records,
-        summary: results.summary,
-      });
+      const results = await classesService.importClassGrades(classId, rows, req.user?.user_id);
+      res.status(200).json(
+        buildImportBody({
+          counts: results.counts,
+          failures: results.failures,
+          warnings: results.warnings,
+          extra: { data: results.records },
+        }),
+      );
     } catch (error) {
-      if (
-        error.message === "Class not found" ||
-        error.message === "No subjects found for this class" ||
-        error.message === "Subject title is required for class grade imports" ||
-        /^LRN .+: Q[1-4] grade must be between 0 and 100$/.test(error.message) ||
-        error.message.startsWith("Subject title not found in this class:") ||
-        error.message.startsWith("Grade student name is ambiguous:") ||
-        error.message.startsWith("Grade student name not found in class:")
-      ) {
-        return res.status(400).json({ message: error.message });
-      }
+      if (sendImportError(error, res)) return;
       next(error);
     }
   },
@@ -1448,192 +1598,113 @@ const classesController = {
 
   async importClassWorkbook(req, res, next) {
     try {
-      const { id } = req.params;
-      if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
-      }
+      const classId = parseInt(req.params.id, 10);
+      await classesService.authorizeClassImport(classId, req.user);
 
-      const fileName = String(req.file.originalname || "").toLowerCase();
-      if (!fileName.endsWith(".xlsx")) {
-        return res.status(400).json({
-          message: "Invalid file type. Only .xlsx files are allowed.",
-        });
-      }
+      if (!checkUpload(req, res, ".xlsx")) return;
 
-      let gradesRows = [];
-      let attendanceRows = [];
-
-      try {
-        ({ gradesRows, attendanceRows } = readWorkbookSheets(req.file.buffer));
-      } catch (error) {
-        return res.status(400).json({
-          message:
-            error.message ||
-            "Invalid XLSX file. Please upload a valid .xlsx grade and attendance workbook.",
-        });
-      }
-
-      const gradeRows = parseClassAdviserGradeWorksheetRows(gradesRows);
-      const attendanceImportRows =
-        parseClassAdviserAttendanceWorksheetRows(attendanceRows);
-
-      const [gradeResults, attendanceResults] = await Promise.all([
-        classesService.importClassGrades(parseInt(id, 10), gradeRows, req.user?.user_id),
-        classesService.importAttendance(attendanceImportRows, parseInt(id, 10)),
-      ]);
-
-      return res.status(200).json({
-        message: "Grade sheet and attendance imported successfully",
-        data: {
-          grades: gradeResults.records,
-          attendance: attendanceResults.records,
+      const parsed = runParser(
+        res,
+        () => {
+          const { gradesRows, attendanceRows } = readWorkbookSheets(req.file.buffer);
+          return {
+            gradeRows: parseClassAdviserGradeWorksheetRows(gradesRows),
+            attendanceImportRows: parseClassAdviserAttendanceWorksheetRows(attendanceRows),
+          };
         },
-        summary: {
-          added: gradeResults.summary.added + attendanceResults.summary.added,
-          replaced:
-            gradeResults.summary.replaced + attendanceResults.summary.replaced,
-          unchanged:
-            gradeResults.summary.unchanged + attendanceResults.summary.unchanged,
-          failed: gradeResults.summary.failed + attendanceResults.summary.failed,
-          totalProcessed:
-            gradeResults.summary.totalProcessed +
-            attendanceResults.summary.totalProcessed,
-          failures: [
-            ...gradeResults.summary.failures,
-            ...attendanceResults.summary.failures,
-          ],
-        },
-      });
+        UNREADABLE_XLSX_MESSAGE,
+      );
+      if (!parsed) return;
+
+      const results = await classesService.importClassWorkbook(
+        classId,
+        parsed.gradeRows,
+        parsed.attendanceImportRows,
+        req.user?.user_id,
+      );
+
+      return res.status(200).json(
+        buildImportBody({
+          counts: results.counts,
+          failures: results.failures,
+          warnings: results.warnings,
+          extra: {
+            data: {
+              grades: results.gradeRecords,
+              attendance: results.attendanceRecords,
+            },
+          },
+        }),
+      );
     } catch (error) {
-      if (
-        error.message === "Class not found" ||
-        error.message === "No subjects found for this class" ||
-        error.message === "Subject title is required for class grade imports" ||
-        error.message.startsWith("Subject title not found in this class:") ||
-        error.message.startsWith("Grade student name is ambiguous:") ||
-        error.message.startsWith("Grade student name not found in class:") ||
-        error.message.startsWith("Invalid attendance date") ||
-        error.message.startsWith("Attendance date is outside supported school months") ||
-        error.message.startsWith("Invalid attendance status") ||
-        error.message.startsWith(
-          "Class ID is required for attendance sheets that identify students by name",
-        ) ||
-        error.message.startsWith("Attendance student name is ambiguous") ||
-        error.message ===
-          "Days present and days absent cannot exceed total school days"
-      ) {
-        return res.status(400).json({ message: error.message });
-      }
+      if (sendImportError(error, res)) return;
       next(error);
     }
   },
 
-   async importAttendance(req, res, next) {
-     try {
-       if (!req.file) {
-         return res.status(400).json({ message: "No file uploaded" });
-       }
+  async importAttendance(req, res, next) {
+    try {
+      const classId = parseInt(req.params.id, 10);
+      if (!Number.isInteger(classId)) {
+        return fileError(
+          res,
+          "Attendance can only be imported into a class. Open the class and upload the file from there.",
+        );
+      }
+      await classesService.authorizeClassImport(classId, req.user);
 
-       const fileName = String(req.file.originalname || "").toLowerCase();
-       if (!fileName.endsWith(".xlsx")) {
-         return res.status(400).json({
-           message: "Invalid file type. Only .xlsx files are allowed.",
-         });
-       }
+      if (!checkUpload(req, res, ".xlsx")) return;
 
-       let rows = [];
-       try {
-         const { attendanceRows } = readWorkbookSheets(req.file.buffer);
-         rows = parseClassAdviserAttendanceWorksheetRows(attendanceRows);
-       } catch (error) {
-         return res.status(400).json({
-           message:
-             error.message ||
-             "Invalid XLSX file. Please upload a valid .xlsx class attendance sheet.",
-         });
-       }
- 
-       const classId = req.params.id ? parseInt(req.params.id, 10) : undefined;
-       const results = await classesService.importAttendance(rows, classId);
-       res.status(200).json({
-         message: "Attendance imported successfully",
-         data: results.records,
-         summary: results.summary,
-       });
-     } catch (error) {
-       if (
-         error.message.startsWith("Invalid attendance date") ||
-         error.message.startsWith("Attendance date is outside supported school months") ||
-         error.message.startsWith("Invalid attendance status") ||
-         error.message.startsWith("Class ID is required for attendance sheets that identify students by name") ||
-         error.message.startsWith("Attendance student name is ambiguous")
-       ) {
-         return res.status(400).json({ message: error.message });
-       }
-       next(error);
-     }
-   },
+      const rows = runParser(
+        res,
+        () => {
+          const { attendanceRows } = readWorkbookSheets(req.file.buffer, { grades: false });
+          return parseClassAdviserAttendanceWorksheetRows(attendanceRows);
+        },
+        UNREADABLE_XLSX_MESSAGE,
+      );
+      if (!rows) return;
+
+      const results = await classesService.importAttendance(rows, classId);
+      res.status(200).json(
+        buildImportBody({
+          counts: results.counts,
+          failures: results.failures,
+          warnings: results.warnings,
+          extra: { data: results.records },
+        }),
+      );
+    } catch (error) {
+      if (sendImportError(error, res)) return;
+      next(error);
+    }
+  },
 
   async importStudents(req, res, next) {
     try {
-      const { id } = req.params; // classId
-      if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
-      }
+      const classId = parseInt(req.params.id, 10);
+      await classesService.authorizeClassImport(classId, req.user);
 
-      const fileName = String(req.file.originalname || "").toLowerCase();
-      if (!fileName.endsWith(".csv")) {
-        return res.status(400).json({
-          message: "Invalid file type. Only .csv files are allowed.",
-        });
-      }
+      if (!checkUpload(req, res, ".csv")) return;
 
-      let worksheetRows = [];
-      try {
-        worksheetRows = readCsvRows(req.file.buffer);
-      } catch {
-        return res.status(400).json({
-          message: "Invalid CSV file. Please upload a valid .csv student list.",
-        });
-      }
+      const rows = runParser(
+        res,
+        () => parseClassStudentCsvRows(readCsvRows(req.file.buffer)),
+        "The CSV file is corrupt or unreadable. Re-export the student list as .csv and upload it again.",
+      );
+      if (!rows) return;
 
-      if (!worksheetRows.length) {
-        return res.status(400).json({
-          message: "Invalid CSV format: The file is empty.",
-        });
-      }
-
-      const headers = worksheetRows[0].map(normalizeHeader);
-
-      const lrnIdx = headers.indexOf('lrn number');
-      const fnameIdx = headers.indexOf('first name');
-      const lnameIdx = headers.indexOf('last name');
-      const sexIdx = headers.indexOf('sex');
-      const sYearStartIdx = headers.indexOf('school year start');
-      const sYearEndIdx = headers.indexOf('school year end');
-
-      if (lrnIdx === -1 || fnameIdx === -1 || lnameIdx === -1) {
-        return res.status(400).json({ message: "Invalid CSV format: Required columns missing" });
-      }
-
-      const rows = worksheetRows.slice(1).map((cols) => {
-        return {
-          lrn: toLrnCellValue(cols[lrnIdx]),
-          fname: toCellValue(cols[fnameIdx]),
-          lname: toCellValue(cols[lnameIdx]),
-          sex: toCellValue(cols[sexIdx]),
-          syear_start: toCellValue(cols[sYearStartIdx]),
-          syear_end: toCellValue(cols[sYearEndIdx]),
-        };
-      });
-
-      const results = await classesService.importStudents(parseInt(id), rows);
-      res.status(200).json({
-        message: "Student list imported successfully",
-        data: results.students,
-        summary: results.summary,
-      });
+      const results = await classesService.importStudents(classId, rows);
+      res.status(200).json(
+        buildImportBody({
+          counts: results.counts,
+          failures: results.failures,
+          warnings: results.warnings,
+          extra: { data: results.students },
+        }),
+      );
     } catch (error) {
+      if (sendImportError(error, res)) return;
       next(error);
     }
   },

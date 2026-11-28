@@ -6,7 +6,10 @@ const validate = require("../middlewares/validation");
 const { authenticate, authorize } = require("../middlewares/auth");
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
 
 // ─── Public route — no authentication required ───────────────────────────────
 // Used during parent registration to look up a student by LRN before the

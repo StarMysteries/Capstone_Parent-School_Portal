@@ -2,6 +2,12 @@ const { generateReportCard } = require("../utils/gradeConfig");
 
 const prisma = require("../config/database");
 const {
+  createFailure,
+  assertSomethingImportable,
+  parseSex,
+  LRN_PATTERN,
+} = require("../utils/importResult");
+const {
   buildStudentGradePdf,
   sanitizeFileName,
 } = require("../utils/gradeExport");
@@ -366,60 +372,100 @@ const studentsService = {
         gradeLevel.gl_id,
       ]),
     );
+    const validGradeLevelNames = gradeLevels.map((gradeLevel) => gradeLevel.grade_level);
 
-    const normalizedRows = rows
-      .map((row) => {
-        const normalizedGradeLevel = normalizeGradeLevelName(row?.grade_level);
-        const gl_id = normalizedGradeLevel
-          ? gradeLevelMap.get(normalizedGradeLevel.toLowerCase())
-          : undefined;
+    const failures = [];
+    const normalizedRows = [];
+    const firstRowByLrn = new Map();
 
-        return {
-          fname: row?.fname ? String(row.fname).trim() : "",
-          lname: row?.lname ? String(row.lname).trim() : "",
-          sex: normalizeSex(String(row?.sex || "M").trim()),
-          lrn_number: row?.lrn ? String(row.lrn).trim() : "",
-          gl_id,
-          syear_start: Number.parseInt(row?.syear_start, 10),
-          syear_end: Number.parseInt(row?.syear_end, 10),
-        };
-      })
-      .filter(
-        (row) =>
-          row.fname &&
-          row.lname &&
-          row.lrn_number &&
-          row.gl_id &&
-          Number.isFinite(row.syear_start) &&
-          Number.isFinite(row.syear_end),
-      );
+    for (const row of rows) {
+      const rowNumber = row?.rowNumber ?? 0;
+      const fname = row?.fname ? String(row.fname).trim() : "";
+      const lname = row?.lname ? String(row.lname).trim() : "";
+      const lrn = row?.lrn ? String(row.lrn).trim() : "";
+      const identifier = lrn || `${fname} ${lname}`.trim();
+      const fail = (field, reason) =>
+        failures.push(createFailure({ row: rowNumber, identifier, field, reason }));
 
-    const invalidRow = rows.find((row) => {
-      if (!row?.fname || !row?.lname || !row?.lrn || !row?.grade_level) {
-        return false;
+      if (!lrn) {
+        fail("LRN Number", "LRN Number is required.");
+        continue;
+      }
+      if (!LRN_PATTERN.test(lrn)) {
+        fail("LRN Number", `LRN must be exactly 12 digits (got "${lrn}").`);
+        continue;
+      }
+      if (!fname) {
+        fail("First Name", "First Name is required.");
+        continue;
+      }
+      if (!lname) {
+        fail("Last Name", "Last Name is required.");
+        continue;
       }
 
-      const normalizedGradeLevel = normalizeGradeLevelName(row.grade_level);
-      return !normalizedGradeLevel
-        || !gradeLevelMap.get(normalizedGradeLevel.toLowerCase());
-    });
+      const sex = parseSex(row?.sex);
+      if (!sex) {
+        fail(
+          "Sex",
+          String(row?.sex ?? "").trim()
+            ? `Invalid Sex "${String(row.sex).trim()}". Use M, F, Male or Female.`
+            : "Sex is required. Use M, F, Male or Female.",
+        );
+        continue;
+      }
 
-    if (invalidRow?.lrn) {
-      throw new Error(`Invalid grade level for LRN ${invalidRow.lrn}`);
+      const rawGradeLevel = String(row?.grade_level ?? "").trim();
+      if (!rawGradeLevel) {
+        fail("Grade Level", "Grade Level is required.");
+        continue;
+      }
+      const normalizedGradeLevel = normalizeGradeLevelName(rawGradeLevel);
+      const gl_id = normalizedGradeLevel
+        ? gradeLevelMap.get(normalizedGradeLevel.toLowerCase())
+        : undefined;
+      if (!gl_id) {
+        fail(
+          "Grade Level",
+          `Unknown grade level "${rawGradeLevel}". Use one of: ${validGradeLevelNames.join(", ")}.`,
+        );
+        continue;
+      }
+
+      const syear_start = Number.parseInt(row?.syear_start, 10);
+      const syear_end = Number.parseInt(row?.syear_end, 10);
+      if (!String(row?.syear_start ?? "").trim() || !Number.isFinite(syear_start)) {
+        fail("School Year Start", "School Year Start is required and must be a year (e.g. 2025).");
+        continue;
+      }
+      if (!String(row?.syear_end ?? "").trim() || !Number.isFinite(syear_end)) {
+        fail("School Year End", "School Year End is required and must be a year (e.g. 2026).");
+        continue;
+      }
+      if (syear_end < syear_start) {
+        fail("School Year End", "School Year End cannot be earlier than School Year Start.");
+        continue;
+      }
+
+      if (firstRowByLrn.has(lrn)) {
+        fail("LRN Number", `Duplicate LRN in this file (first used on row ${firstRowByLrn.get(lrn)}).`);
+        continue;
+      }
+      firstRowByLrn.set(lrn, rowNumber);
+
+      normalizedRows.push({
+        fname,
+        lname,
+        sex,
+        lrn_number: lrn,
+        gl_id,
+        syear_start,
+        syear_end,
+      });
     }
 
     if (normalizedRows.length === 0) {
-      return {
-        students: [],
-        summary: {
-          added: 0,
-          replaced: 0,
-          unchanged: 0,
-          failed: 0,
-          totalProcessed: 0,
-          failures: [],
-        },
-      };
+      assertSomethingImportable({ added: 0, replaced: 0, unchanged: 0 }, failures);
     }
 
     const existingStudents = await prisma.student.findMany({
@@ -510,14 +556,13 @@ const studentsService = {
 
     return {
       students,
-      summary: {
+      counts: {
         added: importSummary.added,
         replaced: importSummary.replaced,
         unchanged: importSummary.unchanged,
-        failed: 0,
-        totalProcessed: normalizedRows.length,
-        failures: [],
       },
+      failures,
+      warnings: [],
     };
   },
 

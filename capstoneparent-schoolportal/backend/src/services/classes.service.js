@@ -6,6 +6,13 @@ const {
   sanitizeFileName,
 } = require("../utils/gradeExport");
 const { generateReportCard } = require("../utils/gradeConfig");
+const {
+  ImportError,
+  createFailure,
+  assertSomethingImportable,
+  parseSex,
+  LRN_PATTERN,
+} = require("../utils/importResult");
 
 const normalizeSex = (sex) => {
   if (sex === "Female" || sex === "F") return "F";
@@ -163,65 +170,111 @@ const pickQuarters = (record) => ({
 const quartersChanged = (oldValues, newValues) =>
   GRADE_QUARTERS.some((key) => (oldValues[key] ?? null) !== (newValues[key] ?? null));
 
-const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
-  const failures = [];
-  const normalizedRows = rows
-    .map((row) => ({
-      lrn: row?.lrn ? String(row.lrn).trim() : "",
-      raw: row,
-    }))
-    .filter((row) => row.lrn)
-    .map((row) => {
-      try {
-        return {
-          lrn: row.lrn,
-          q1_grade: parseGradeValue(row.raw?.q1, "Q1"),
-          q2_grade: parseGradeValue(row.raw?.q2, "Q2"),
-          q3_grade: parseGradeValue(row.raw?.q3, "Q3"),
-          q4_grade: parseGradeValue(row.raw?.q4, "Q4"),
-        };
-      } catch (error) {
-        throw new Error(`LRN ${row.lrn}: ${error.message}`);
-      }
-    });
+const GRADE_IMPORT_TX_OPTIONS = { timeout: 60000, maxWait: 10000 };
 
-  if (normalizedRows.length === 0) {
-    return {
-      records: [],
-      summary: {
-        added: 0,
-        replaced: 0,
-        unchanged: 0,
-        failed: 0,
-        totalProcessed: 0,
-        failures: [],
-      },
-    };
+const isPrivilegedImporter = (user) =>
+  (user?.roles ?? []).some((entry) => ["Admin", "Principal"].includes(entry.role));
+
+const importNotFound = (what) =>
+  new ImportError(
+    `${what} not found. It may have been deleted - refresh the page and try again.`,
+    404,
+  );
+
+const buildGradeFailureLabel = (row) =>
+  String(row?.lrn || row?.name || "").trim() || "(blank)";
+
+// Validates one row and returns the quarter grades, or a failure description.
+const readRowGrades = (row) => {
+  const grades = {};
+  for (const [key, label] of [
+    ["q1", "Q1"],
+    ["q2", "Q2"],
+    ["q3", "Q3"],
+    ["q4", "Q4"],
+  ]) {
+    try {
+      grades[`${key}_grade`] = parseGradeValue(row?.[key], label);
+    } catch {
+      return {
+        field: label,
+        reason: `${label} grade must be a whole number from 0 to 100 (got "${String(row?.[key]).trim()}").`,
+      };
+    }
   }
+  return { grades };
+};
 
+/**
+ * Validates grade rows for one subject record without writing anything.
+ * Row-level problems are collected in `failures`; valid rows become payloads.
+ */
+const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
+  const failures = [];
   const allowedStudentIds = options.allowedStudentIds
     ? new Set(options.allowedStudentIds)
     : null;
+  const scopeLabel = options.scopeLabel ?? "this subject";
+  const candidates = [];
+  const firstRowByLrn = new Map();
 
-  const uniqueLrns = [...new Set(normalizedRows.map((row) => row.lrn))];
-  const students = await prisma.student.findMany({
-    where: { lrn_number: { in: uniqueLrns } },
-    select: { student_id: true, lrn_number: true },
-  });
+  for (const row of rows) {
+    const lrn = row?.lrn ? String(row.lrn).trim() : "";
+    const identifier = buildGradeFailureLabel(row);
+    const base = { row: row?.rowNumber, sheet: row?.sheet, identifier };
 
-  if (students.length === 0) {
-    throw new Error("No matching students found for the uploaded LRN numbers");
+    if (!lrn) {
+      failures.push(
+        createFailure({ ...base, field: "LRN Number", reason: "LRN Number is required." }),
+      );
+      continue;
+    }
+
+    const parsed = readRowGrades(row);
+    if (!parsed.grades) {
+      failures.push(createFailure({ ...base, field: parsed.field, reason: parsed.reason }));
+      continue;
+    }
+
+    if (firstRowByLrn.has(lrn)) {
+      failures.push(
+        createFailure({
+          ...base,
+          field: "LRN Number",
+          reason: `Duplicate LRN for this subject (first used on row ${firstRowByLrn.get(lrn)}).`,
+        }),
+      );
+      continue;
+    }
+    firstRowByLrn.set(lrn, row?.rowNumber);
+
+    candidates.push({ lrn, base, ...parsed.grades });
   }
 
+  const emptyPrepared = {
+    srecord_id,
+    createPayloads: [],
+    updatePayloads: [],
+    auditPayloads: [],
+    touchedStudentIds: new Set(),
+    counts: { added: 0, replaced: 0, unchanged: 0 },
+    failures,
+  };
+
+  if (candidates.length === 0) return emptyPrepared;
+
+  const students = await prisma.student.findMany({
+    where: { lrn_number: { in: candidates.map((row) => row.lrn) } },
+    select: { student_id: true, lrn_number: true },
+  });
   const studentIdByLrn = new Map(
     students.map((student) => [String(student.lrn_number), student.student_id]),
   );
-  const targetStudentIds = students.map((student) => student.student_id);
 
   const existingRecords = await prisma.subjectRecordStudent.findMany({
     where: {
       srecord_id,
-      student_id: { in: targetStudentIds },
+      student_id: { in: students.map((student) => student.student_id) },
     },
     select: {
       srs_id: true,
@@ -234,23 +287,34 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
       remarks: true,
     },
   });
-
   const existingRecordByStudentId = new Map(
     existingRecords.map((record) => [record.student_id, record]),
   );
 
-  const createPayloads = [];
-  const updatePayloads = [];
-  const auditPayloads = [];
-  const touchedStudentIds = new Set();
-  let added = 0;
-  let replaced = 0;
-  let unchanged = 0;
+  const prepared = emptyPrepared;
 
-  for (const row of normalizedRows) {
+  for (const row of candidates) {
     const student_id = studentIdByLrn.get(row.lrn);
-    if (!student_id) continue;
-    if (allowedStudentIds && !allowedStudentIds.has(student_id)) continue;
+    if (!student_id) {
+      failures.push(
+        createFailure({
+          ...row.base,
+          field: "LRN Number",
+          reason: `LRN ${row.lrn} was not found in the system. Check the number or add the student first.`,
+        }),
+      );
+      continue;
+    }
+    if (allowedStudentIds && !allowedStudentIds.has(student_id)) {
+      failures.push(
+        createFailure({
+          ...row.base,
+          field: "LRN Number",
+          reason: `Student is not enrolled in ${scopeLabel}.`,
+        }),
+      );
+      continue;
+    }
 
     const grades = [row.q1_grade, row.q2_grade, row.q3_grade, row.q4_grade].filter(
       (grade) => grade !== null,
@@ -260,11 +324,7 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
         ? Math.round(grades.reduce((sum, grade) => sum + grade, 0) / grades.length)
         : null;
     const remarks =
-      avg_grade === null
-        ? "IN_PROGRESS"
-        : avg_grade >= 75
-          ? "PASSED"
-          : "FAILED";
+      avg_grade === null ? "IN_PROGRESS" : avg_grade >= 75 ? "PASSED" : "FAILED";
 
     const payload = {
       q1_grade: row.q1_grade,
@@ -275,7 +335,7 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
       remarks,
     };
 
-    touchedStudentIds.add(student_id);
+    prepared.touchedStudentIds.add(student_id);
 
     const existingRecord = existingRecordByStudentId.get(student_id);
     if (existingRecord) {
@@ -288,18 +348,15 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
         existingRecord.remarks === payload.remarks;
 
       if (isUnchanged) {
-        unchanged += 1;
+        prepared.counts.unchanged += 1;
         continue;
       }
 
-      updatePayloads.push({
-        srs_id: existingRecord.srs_id,
-        data: payload,
-      });
+      prepared.updatePayloads.push({ srs_id: existingRecord.srs_id, data: payload });
       const oldQuarters = pickQuarters(existingRecord);
       const newQuarters = pickQuarters(payload);
       if (quartersChanged(oldQuarters, newQuarters)) {
-        auditPayloads.push({
+        prepared.auditPayloads.push({
           srecord_id,
           student_id,
           changed_by: options.changedBy ?? null,
@@ -308,16 +365,12 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
           new_values: newQuarters,
         });
       }
-      replaced += 1;
+      prepared.counts.replaced += 1;
     } else {
-      createPayloads.push({
-        srecord_id,
-        student_id,
-        ...payload,
-      });
+      prepared.createPayloads.push({ srecord_id, student_id, ...payload });
       const newQuarters = pickQuarters(payload);
       if (quartersChanged(pickQuarters(null), newQuarters)) {
-        auditPayloads.push({
+        prepared.auditPayloads.push({
           srecord_id,
           student_id,
           changed_by: options.changedBy ?? null,
@@ -326,66 +379,66 @@ const importGradesForSubjectRecord = async (srecord_id, rows, options = {}) => {
           new_values: newQuarters,
         });
       }
-      added += 1;
+      prepared.counts.added += 1;
     }
   }
 
-  await prisma.$transaction(async (tx) => {
-    if (createPayloads.length > 0) {
-      await tx.subjectRecordStudent.createMany({
-        data: createPayloads,
-        skipDuplicates: true,
-      });
-    }
-
-    if (updatePayloads.length > 0) {
-      await Promise.all(
-        updatePayloads.map((updatePayload) =>
-          tx.subjectRecordStudent.update({
-            where: { srs_id: updatePayload.srs_id },
-            data: updatePayload.data,
-          }),
-        ),
-      );
-    }
-
-    if (auditPayloads.length > 0) {
-      await tx.gradeAuditLog.createMany({ data: auditPayloads });
-    }
-  });
-
-  if (touchedStudentIds.size === 0) {
-    if (allowedStudentIds && allowedStudentIds.size === 0) {
-      throw new Error("No students are enrolled in this subject");
-    }
-
-    throw new Error("None of the uploaded students are enrolled in this subject");
-  }
-
-  const records = await prisma.subjectRecordStudent.findMany({
-    where: {
-      srecord_id,
-      student_id: { in: [...touchedStudentIds] },
-    },
-    include: {
-      student: true,
-      subject_record: true,
-    },
-    orderBy: { student_id: "asc" },
-  });
-
-  return {
-    records,
-    summary: {
-      added,
-      replaced,
-      unchanged,
-      failed: 0,
-      totalProcessed: added + replaced + unchanged,
-      failures: [],
-    },
-  };
+  return prepared;
 };
+
+const applySubjectGradeImport = async (tx, prepared) => {
+  if (prepared.createPayloads.length > 0) {
+    await tx.subjectRecordStudent.createMany({
+      data: prepared.createPayloads,
+      skipDuplicates: true,
+    });
+  }
+
+  if (prepared.updatePayloads.length > 0) {
+    await Promise.all(
+      prepared.updatePayloads.map((updatePayload) =>
+        tx.subjectRecordStudent.update({
+          where: { srs_id: updatePayload.srs_id },
+          data: updatePayload.data,
+        }),
+      ),
+    );
+  }
+
+  if (prepared.auditPayloads.length > 0) {
+    await tx.gradeAuditLog.createMany({ data: prepared.auditPayloads });
+  }
+};
+
+const sumCounts = (list) =>
+  list.reduce(
+    (acc, counts) => ({
+      added: acc.added + counts.added,
+      replaced: acc.replaced + counts.replaced,
+      unchanged: acc.unchanged + counts.unchanged,
+    }),
+    { added: 0, replaced: 0, unchanged: 0 },
+  );
+
+const fetchImportedGradeRecords = (preparedList) => {
+  const where = preparedList
+    .filter((prepared) => prepared.touchedStudentIds.size > 0)
+    .map((prepared) => ({
+      srecord_id: prepared.srecord_id,
+      student_id: { in: [...prepared.touchedStudentIds] },
+    }));
+
+  if (where.length === 0) return Promise.resolve([]);
+
+  return prisma.subjectRecordStudent.findMany({
+    where: { OR: where },
+    include: { student: true, subject_record: true },
+    orderBy: [{ srecord_id: "asc" }, { student_id: "asc" }],
+  });
+};
+
+const ATTENDANCE_SHEET_NAME = "Attendance";
+const GRADES_SHEET_NAME = "Grades";
 
 const ATTENDANCE_MONTHS = ['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 const CALENDAR_MONTH_TO_ENUM = {
@@ -469,6 +522,421 @@ const buildAttendanceNameKeys = (student) => {
   if (lastFirstNoComma) keys.add(lastFirstNoComma);
 
   return [...keys];
+};
+
+const loadClassForImport = async (classId, user) => {
+  const classData = await prisma.classList.findUnique({
+    where: { clist_id: classId },
+    select: {
+      clist_id: true,
+      gl_id: true,
+      class_adviser: true,
+      syear_start: true,
+      syear_end: true,
+      grade_level: { select: { grade_level: true } },
+    },
+  });
+  if (!classData) throw importNotFound("Class");
+
+  if (user && !isPrivilegedImporter(user) && classData.class_adviser !== user.user_id) {
+    throw new ImportError(
+      "You can only import into classes you advise. Ask the class adviser, an Admin or the Principal to upload this file.",
+      403,
+    );
+  }
+  return classData;
+};
+
+const loadClassStudentsForImport = (classId) =>
+  prisma.student.findMany({
+    where: { class_lists: { some: { clist_id: classId } } },
+    select: { student_id: true, fname: true, lname: true, lrn_number: true },
+  });
+
+const buildNameLookup = (students, valueOf) => {
+  const lookup = new Map();
+  students.forEach((student) => {
+    buildAttendanceNameKeys(student).forEach((key) => {
+      const existing = lookup.get(key);
+      if (existing !== undefined && existing !== valueOf(student)) {
+        lookup.set(key, null);
+        return;
+      }
+      if (!lookup.has(key)) lookup.set(key, valueOf(student));
+    });
+  });
+  return lookup;
+};
+
+/**
+ * Validates class workbook grade rows and groups them per subject.
+ * Nothing is written; the caller applies the prepared groups in a transaction.
+ */
+const prepareClassGradeImport = async (classId, rows, changedBy) => {
+  const classSubjects = await prisma.classListSubjectRecord.findMany({
+    where: { clist_id: classId },
+    include: { subject_record: { select: { srecord_id: true, subject_name: true } } },
+  });
+
+  if (classSubjects.length === 0) {
+    throw new ImportError(
+      "This class has no subjects yet. Add subjects to the class (Subjects tab) and then import the grades.",
+      400,
+    );
+  }
+
+  const subjectByTitle = new Map(
+    classSubjects.map((item) => [
+      normalizeSubjectTitle(item.subject_record.subject_name),
+      item.subject_record,
+    ]),
+  );
+  const knownTitles = classSubjects.map((item) => item.subject_record.subject_name);
+
+  const classStudents = await loadClassStudentsForImport(classId);
+  const allowedStudentIds = classStudents.map((student) => student.student_id);
+  const allowedLrns = new Set(
+    classStudents.map((s) => String(s.lrn_number ?? "").trim()).filter(Boolean),
+  );
+  const lrnByName = buildNameLookup(classStudents, (student) => student.lrn_number);
+
+  const failures = [];
+  const unknownSubjects = new Set();
+  const rowsBySubjectId = new Map();
+
+  for (const rawRow of rows) {
+    const row = {
+      ...rawRow,
+      subject_title: String(rawRow?.subject_title ?? "").trim(),
+      lrn: String(rawRow?.lrn ?? "").trim(),
+      name: String(rawRow?.name ?? "").trim(),
+      sheet: rawRow?.sheet ?? GRADES_SHEET_NAME,
+    };
+    if (!row.subject_title && !row.lrn && !row.name) continue;
+    const identifier = row.lrn || row.name || "(blank)";
+    const base = { row: row.rowNumber, sheet: row.sheet, identifier };
+
+    if (!row.subject_title) {
+      failures.push(
+        createFailure({
+          ...base,
+          field: "Subject",
+          reason: "Subject title is missing for this row.",
+        }),
+      );
+      continue;
+    }
+
+    const subjectRecord = subjectByTitle.get(normalizeSubjectTitle(row.subject_title));
+    if (!subjectRecord) {
+      const key = normalizeSubjectTitle(row.subject_title);
+      if (!unknownSubjects.has(key)) {
+        unknownSubjects.add(key);
+        failures.push(
+          createFailure({
+            row: row.headerRow ?? row.rowNumber,
+            sheet: row.sheet,
+            identifier: row.subject_title,
+            field: "Subject",
+            reason: `Subject "${row.subject_title}" is not part of this class, so its grades were skipped. Rename the column to match one of: ${knownTitles.join(", ")}.`,
+          }),
+        );
+      }
+      continue;
+    }
+
+    if (!row.lrn && !row.name) {
+      failures.push(
+        createFailure({
+          ...base,
+          field: "LRN Number",
+          reason: "LRN Number is required (or a Student Name that matches a student in this class).",
+        }),
+      );
+      continue;
+    }
+
+    let resolvedLrn = row.lrn;
+    if (!resolvedLrn) {
+      const byName = lrnByName.get(normalizeAttendanceStudentName(row.name));
+      if (byName === null) {
+        failures.push(
+          createFailure({
+            ...base,
+            field: "Student Name",
+            reason: "Student name matches more than one student in this class. Add the LRN Number to this row.",
+          }),
+        );
+        continue;
+      }
+      if (!byName) {
+        failures.push(
+          createFailure({
+            ...base,
+            field: "Student Name",
+            reason: "No student with this name is enrolled in this class. Add the LRN Number or fix the name.",
+          }),
+        );
+        continue;
+      }
+      resolvedLrn = byName;
+    }
+
+    if (!allowedLrns.has(String(resolvedLrn).trim())) {
+      failures.push(
+        createFailure({
+          ...base,
+          field: "LRN Number",
+          reason: "Student is not enrolled in this class.",
+        }),
+      );
+      continue;
+    }
+
+    const existingRows = rowsBySubjectId.get(subjectRecord.srecord_id) ?? [];
+    existingRows.push({ ...row, lrn: resolvedLrn });
+    rowsBySubjectId.set(subjectRecord.srecord_id, existingRows);
+  }
+
+  const subjectNameById = new Map(
+    classSubjects.map((item) => [item.subject_record.srecord_id, item.subject_record.subject_name]),
+  );
+  const preparedList = [];
+  for (const [srecord_id, subjectRows] of rowsBySubjectId.entries()) {
+    const prepared = await prepareSubjectGradeImport(srecord_id, subjectRows, {
+      allowedStudentIds,
+      changedBy,
+      scopeLabel: "this class",
+    });
+    prepared.failures = prepared.failures.map((failure) => ({
+      ...failure,
+      reason: `${subjectNameById.get(srecord_id)}: ${failure.reason}`,
+    }));
+    failures.push(...prepared.failures);
+    preparedList.push(prepared);
+  }
+
+  return {
+    preparedList,
+    counts: sumCounts(preparedList.map((prepared) => prepared.counts)),
+    failures,
+  };
+};
+
+const ATTENDANCE_DAYS_PER_MONTH = 22;
+
+/**
+ * Validates attendance rows for a class without writing anything.
+ */
+const prepareAttendanceImport = async (rows, classId) => {
+  if (!classId) {
+    throw new ImportError(
+      "Attendance can only be imported into a class. Open the class and upload the file from there.",
+      400,
+    );
+  }
+
+  const classStudents = await loadClassStudentsForImport(classId);
+  const studentIdByLrn = new Map(
+    classStudents
+      .filter((student) => student.lrn_number)
+      .map((student) => [String(student.lrn_number), student.student_id]),
+  );
+  const studentIdByName = buildNameLookup(classStudents, (student) => student.student_id);
+
+  const existingRecords =
+    classStudents.length === 0
+      ? []
+      : await prisma.attendanceRecord.findMany({
+          where: {
+            student_id: { in: classStudents.map((student) => student.student_id) },
+            month: { in: ATTENDANCE_MONTHS },
+          },
+          select: {
+            attendance_id: true,
+            student_id: true,
+            month: true,
+            school_days: true,
+            days_present: true,
+            days_absent: true,
+          },
+        });
+  const existingByKey = new Map(
+    existingRecords.map((record) => [`${record.student_id}:${record.month}`, record]),
+  );
+
+  const failures = [];
+  const warnings = [];
+  const createPayloads = [];
+  const updatePayloads = [];
+  const touchedStudentIds = new Set();
+  const counts = { added: 0, replaced: 0, unchanged: 0 };
+  const firstRowByStudentId = new Map();
+  let aprilIgnored = false;
+
+  for (const row of rows) {
+    const lrn = String(row?.lrn ?? "").trim();
+    const name = String(row?.name ?? "").trim();
+    const identifier = lrn || name || "(blank)";
+    const base = { row: row.rowNumber, sheet: row.sheet ?? ATTENDANCE_SHEET_NAME, identifier };
+
+    if (!lrn && !name) {
+      failures.push(
+        createFailure({ ...base, field: "LRN Number", reason: "LRN Number is required." }),
+      );
+      continue;
+    }
+
+    const studentId = lrn
+      ? studentIdByLrn.get(lrn)
+      : studentIdByName.get(normalizeAttendanceStudentName(name));
+
+    if (studentId === null) {
+      failures.push(
+        createFailure({
+          ...base,
+          field: "Student Name",
+          reason: "Student name matches more than one student in this class. Add the LRN Number to this row.",
+        }),
+      );
+      continue;
+    }
+    if (!studentId) {
+      failures.push(
+        createFailure({
+          ...base,
+          field: lrn ? "LRN Number" : "Student Name",
+          reason: lrn
+            ? `LRN ${lrn} is not enrolled in this class.`
+            : "No student with this name is enrolled in this class.",
+        }),
+      );
+      continue;
+    }
+
+    if (firstRowByStudentId.has(studentId)) {
+      failures.push(
+        createFailure({
+          ...base,
+          field: "LRN Number",
+          reason: `Duplicate student in this sheet (first used on row ${firstRowByStudentId.get(studentId)}).`,
+        }),
+      );
+      continue;
+    }
+
+    const absences = row.absences ?? {};
+    if (absences.Apr !== undefined && String(absences.Apr).trim() !== "") {
+      aprilIgnored = true;
+    }
+
+    const monthEntries = [];
+    let rowFailure = null;
+
+    for (const month of ATTENDANCE_MONTHS) {
+      if (absences[month] === undefined) continue;
+      const rawValue = String(absences[month]).trim();
+      if (rawValue === "") continue;
+
+      if (!/^\d+$/.test(rawValue)) {
+        rowFailure = {
+          field: month,
+          reason: `Absences for ${month} must be a whole number of days (got "${rawValue}"). Leave the cell blank if there is no data.`,
+        };
+        break;
+      }
+
+      const daysAbsent = Number.parseInt(rawValue, 10);
+      if (daysAbsent > ATTENDANCE_DAYS_PER_MONTH) {
+        rowFailure = {
+          field: month,
+          reason: `Absences for ${month} (${daysAbsent}) cannot exceed the ${ATTENDANCE_DAYS_PER_MONTH} school days in a month.`,
+        };
+        break;
+      }
+
+      monthEntries.push({
+        month,
+        school_days: ATTENDANCE_DAYS_PER_MONTH,
+        days_present: ATTENDANCE_DAYS_PER_MONTH - daysAbsent,
+        days_absent: daysAbsent,
+      });
+    }
+
+    if (rowFailure) {
+      failures.push(createFailure({ ...base, ...rowFailure }));
+      continue;
+    }
+
+    if (monthEntries.length === 0) {
+      failures.push(
+        createFailure({
+          ...base,
+          reason: "No attendance values found in any month column for this student.",
+        }),
+      );
+      continue;
+    }
+
+    firstRowByStudentId.set(studentId, row.rowNumber);
+    touchedStudentIds.add(studentId);
+
+    let rowAdded = false;
+    let rowChanged = false;
+    for (const entry of monthEntries) {
+      const existing = existingByKey.get(`${studentId}:${entry.month}`);
+      const { month, ...data } = entry;
+      if (!existing) {
+        createPayloads.push({ student_id: studentId, month, ...data });
+        rowAdded = true;
+        continue;
+      }
+      if (
+        existing.school_days === data.school_days &&
+        existing.days_present === data.days_present &&
+        existing.days_absent === data.days_absent
+      ) {
+        continue;
+      }
+      updatePayloads.push({ attendance_id: existing.attendance_id, data });
+      rowChanged = true;
+    }
+
+    if (rowChanged) counts.replaced += 1;
+    else if (rowAdded) counts.added += 1;
+    else counts.unchanged += 1;
+  }
+
+  if (aprilIgnored) {
+    warnings.push(
+      "April (Apr) attendance values were ignored: the report card has no April column and only June to March are saved.",
+    );
+  }
+
+  return { createPayloads, updatePayloads, touchedStudentIds, counts, failures, warnings };
+};
+
+const applyAttendanceImport = async (tx, prepared) => {
+  if (prepared.createPayloads.length > 0) {
+    await tx.attendanceRecord.createMany({ data: prepared.createPayloads });
+  }
+  for (const update of prepared.updatePayloads) {
+    await tx.attendanceRecord.update({
+      where: { attendance_id: update.attendance_id },
+      data: update.data,
+    });
+  }
+};
+
+const fetchImportedAttendanceRecords = (touchedStudentIds) => {
+  if (touchedStudentIds.size === 0) return Promise.resolve([]);
+  return prisma.attendanceRecord.findMany({
+    where: {
+      student_id: { in: [...touchedStudentIds] },
+      month: { in: ATTENDANCE_MONTHS },
+    },
+    orderBy: [{ student_id: "asc" }, { attendance_id: "asc" }],
+  });
 };
 
 const classesService = {
@@ -1312,32 +1780,32 @@ const classesService = {
     });
   },
 
-  async importGrades(srecord_id, rows, changedBy = null) {
-    const subjectRecord = await findOrThrow(
-      () =>
-        prisma.subjectRecord.findUnique({
-          where: { srecord_id },
-          select: { srecord_id: true, subject_name: true },
-        }),
-      "Subject record not found",
-    );
-    const providedSubjectTitles = [
-      ...new Set(
-        rows
-          .map((row) => normalizeSubjectTitle(row?.subject_title))
-          .filter(Boolean),
-      ),
-    ];
+  async authorizeClassImport(classId, user) {
+    return loadClassForImport(classId, user);
+  },
 
-    if (
-      providedSubjectTitles.length > 0 &&
-      providedSubjectTitles.some(
-        (subjectTitle) =>
-          subjectTitle !== normalizeSubjectTitle(subjectRecord.subject_name),
-      )
-    ) {
-      throw new Error("Subject title does not match the selected subject");
+  async authorizeSubjectImport(srecord_id, user) {
+    const subjectRecord = await prisma.subjectRecord.findUnique({
+      where: { srecord_id },
+      select: { srecord_id: true, subject_name: true, subject_teacher: true },
+    });
+    if (!subjectRecord) throw importNotFound("Subject");
+
+    if (user && !isPrivilegedImporter(user) && subjectRecord.subject_teacher !== user.user_id) {
+      throw new ImportError(
+        "You can only import grades for subjects you teach. Ask the subject teacher, an Admin or the Principal to upload this file.",
+        403,
+      );
     }
+    return subjectRecord;
+  },
+
+  async importGrades(srecord_id, rows, changedBy = null) {
+    const subjectRecord = await prisma.subjectRecord.findUnique({
+      where: { srecord_id },
+      select: { srecord_id: true, subject_name: true },
+    });
+    if (!subjectRecord) throw importNotFound("Subject");
 
     const subjectStudents = await prisma.subjectRecordStudent.findMany({
       where: { srecord_id },
@@ -1345,499 +1813,202 @@ const classesService = {
     });
 
     if (subjectStudents.length === 0) {
-      throw new Error("No students are enrolled in this subject");
+      throw new ImportError(
+        "No students are enrolled in this subject. Enroll students in the subject first, then import the grades.",
+        400,
+      );
     }
 
-    return importGradesForSubjectRecord(srecord_id, rows, {
+    const expectedTitle = normalizeSubjectTitle(subjectRecord.subject_name);
+    const titleFailures = [];
+    const rowsToPrepare = [];
+    rows.forEach((row) => {
+      const providedTitle = normalizeSubjectTitle(row?.subject_title);
+      if (providedTitle && providedTitle !== expectedTitle) {
+        titleFailures.push(
+          createFailure({
+            row: row.rowNumber,
+            sheet: row.sheet,
+            identifier: buildGradeFailureLabel(row),
+            field: "Subject",
+            reason: `Subject title "${String(row.subject_title).trim()}" does not match the selected subject "${subjectRecord.subject_name}".`,
+          }),
+        );
+        return;
+      }
+      rowsToPrepare.push(row);
+    });
+
+    const prepared = await prepareSubjectGradeImport(srecord_id, rowsToPrepare, {
       allowedStudentIds: subjectStudents.map((student) => student.student_id),
       changedBy,
+      scopeLabel: "this subject",
     });
-  },
+    const failures = [...titleFailures, ...prepared.failures];
 
-  async importClassGrades(classId, rows, changedBy = null) {
-    await findOrThrow(
-      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
-      "Class not found",
-    );
+    assertSomethingImportable(prepared.counts, failures);
 
-    const classSubjects = await prisma.classListSubjectRecord.findMany({
-      where: { clist_id: classId },
-      include: {
-        subject_record: {
-          select: {
-            srecord_id: true,
-            subject_name: true,
-          },
-        },
-      },
-    });
-
-    if (classSubjects.length === 0) {
-      throw new Error("No subjects found for this class");
-    }
-
-    const subjectByTitle = new Map(
-      classSubjects.map((item) => [
-        normalizeSubjectTitle(item.subject_record.subject_name),
-        item.subject_record,
-      ]),
-    );
-
-    const normalizedRows = rows
-      .map((row) => ({
-        subject_title: String(row?.subject_title ?? "").trim(),
-        lrn: String(row?.lrn ?? "").trim(),
-        name: String(row?.name ?? "").trim(),
-        q1: row?.q1,
-        q2: row?.q2,
-        q3: row?.q3,
-        q4: row?.q4,
-      }))
-      .filter((row) => row.subject_title || row.lrn || row.name);
-
-    if (normalizedRows.length === 0) {
-      return {
-        students: [],
-        summary: {
-          added: 0,
-          replaced: 0,
-          unchanged: 0,
-          failed: 0,
-          totalProcessed: 0,
-          failures: [],
-        },
-      };
-    }
-
-    const rowsMissingSubjectTitle = normalizedRows.some(
-      (row) => (row.lrn || row.name) && !row.subject_title,
-    );
-    if (rowsMissingSubjectTitle) {
-      throw new Error("Subject title is required for class grade imports");
-    }
-
-    const classStudents = await prisma.student.findMany({
-      where: {
-        class_lists: {
-          some: {
-            clist_id: classId,
-          },
-        },
-      },
-      select: {
-        student_id: true,
-        fname: true,
-        lname: true,
-        lrn_number: true,
-      },
-    });
-    const allowedStudentIds = classStudents.map((student) => student.student_id);
-    const allowedLrns = new Set(
-      classStudents
-        .map((student) => String(student.lrn_number ?? "").trim())
-        .filter(Boolean),
-    );
-    const studentLrnByName = new Map();
-
-    classStudents.forEach((student) => {
-      buildAttendanceNameKeys(student).forEach((key) => {
-        const existingLrn = studentLrnByName.get(key);
-        if (existingLrn && existingLrn !== student.lrn_number) {
-          studentLrnByName.set(key, null);
-          return;
-        }
-
-        if (!studentLrnByName.has(key)) {
-          studentLrnByName.set(key, student.lrn_number);
-        }
-      });
-    });
-
-    const rowsBySubjectId = new Map();
-
-    for (const row of normalizedRows) {
-      const normalizedTitle = normalizeSubjectTitle(row.subject_title);
-      const subjectRecord = subjectByTitle.get(normalizedTitle);
-
-      if (!subjectRecord) {
-        throw new Error(`Subject title not found in this class: ${row.subject_title}`);
-      }
-
-      const resolvedLrn = row.lrn || studentLrnByName.get(normalizeAttendanceStudentName(row.name));
-      if (row.name && (resolvedLrn === null || !resolvedLrn)) {
-        continue;
-      }
-      if (resolvedLrn && !allowedLrns.has(String(resolvedLrn).trim())) {
-        continue;
-      }
-
-      const existingRows = rowsBySubjectId.get(subjectRecord.srecord_id) ?? [];
-      existingRows.push({
-        ...row,
-        lrn: resolvedLrn ?? row.lrn,
-      });
-      rowsBySubjectId.set(subjectRecord.srecord_id, existingRows);
-    }
-
-    const importedGroups = await Promise.all(
-      [...rowsBySubjectId.entries()].map(([srecord_id, subjectRows]) =>
-        importGradesForSubjectRecord(srecord_id, subjectRows, {
-          allowedStudentIds,
-          changedBy,
-        }),
-      ),
+    await prisma.$transaction(
+      (tx) => applySubjectGradeImport(tx, prepared),
+      GRADE_IMPORT_TX_OPTIONS,
     );
 
     return {
-      records: importedGroups.flatMap((group) => group.records),
-      summary: importedGroups.reduce(
-        (acc, group) => ({
-          added: acc.added + group.summary.added,
-          replaced: acc.replaced + group.summary.replaced,
-          unchanged: acc.unchanged + group.summary.unchanged,
-          failed: acc.failed + group.summary.failed,
-          totalProcessed: acc.totalProcessed + group.summary.totalProcessed,
-          failures: [...acc.failures, ...group.summary.failures],
-        }),
-        {
-          added: 0,
-          replaced: 0,
-          unchanged: 0,
-          failed: 0,
-          totalProcessed: 0,
-          failures: [],
-        },
-      ),
+      records: await fetchImportedGradeRecords([prepared]),
+      counts: prepared.counts,
+      failures,
+      warnings: [],
+    };
+  },
+
+  async importClassGrades(classId, rows, changedBy = null) {
+    await loadClassForImport(classId);
+
+    const { preparedList, counts, failures } = await prepareClassGradeImport(
+      classId,
+      rows,
+      changedBy,
+    );
+    assertSomethingImportable(counts, failures);
+
+    await prisma.$transaction(async (tx) => {
+      for (const prepared of preparedList) {
+        await applySubjectGradeImport(tx, prepared);
+      }
+    }, GRADE_IMPORT_TX_OPTIONS);
+
+    return {
+      records: await fetchImportedGradeRecords(preparedList),
+      counts,
+      failures,
+      warnings: [],
     };
   },
 
   async importAttendance(rows, classId) {
-    const normalizedRows = rows.filter((row) => row?.lrn || row?.name);
+    if (classId) await loadClassForImport(classId);
 
-    if (normalizedRows.length === 0) {
-      return {
-        records: [],
-        summary: {
-          added: 0,
-          replaced: 0,
-          unchanged: 0,
-          failed: 0,
-          totalProcessed: 0,
-          failures: [],
-        },
-      };
-    }
+    const prepared = await prepareAttendanceImport(rows, classId);
+    assertSomethingImportable(prepared.counts, prepared.failures, prepared.warnings);
 
-    const uniqueLrns = [
-      ...new Set(
-        normalizedRows
-          .map((row) => String(row.lrn ?? "").trim())
-          .filter(Boolean),
-      ),
-    ];
-    const hasNameBasedRows = normalizedRows.some((row) => row?.name);
-
-    if (hasNameBasedRows && !classId) {
-      throw new Error("Class ID is required for attendance sheets that identify students by name");
-    }
-
-    let classStudents = [];
-
-    if (classId) {
-      classStudents = await prisma.student.findMany({
-        where: {
-          class_lists: {
-            some: {
-              clist_id: classId,
-            },
-          },
-        },
-        select: {
-          student_id: true,
-          lrn_number: true,
-          fname: true,
-          lname: true,
-        },
-      });
-    }
-
-    const studentsById = new Map();
-
-    if (uniqueLrns.length > 0) {
-      const lrnMatchedStudents = classId
-        ? classStudents.filter((student) => uniqueLrns.includes(String(student.lrn_number)))
-        : await prisma.student.findMany({
-            where: {
-              lrn_number: { in: uniqueLrns },
-            },
-            select: {
-              student_id: true,
-              lrn_number: true,
-              fname: true,
-              lname: true,
-            },
-          });
-
-      lrnMatchedStudents.forEach((student) => {
-        studentsById.set(student.student_id, student);
-      });
-    }
-
-    if (classId && hasNameBasedRows) {
-      classStudents.forEach((student) => {
-        studentsById.set(student.student_id, student);
-      });
-    }
-
-    const students = [...studentsById.values()];
-
-    if (students.length === 0) {
-      return {
-        records: [],
-        summary: {
-          added: 0,
-          replaced: 0,
-          unchanged: 0,
-          failed: normalizedRows.length,
-          totalProcessed: normalizedRows.length,
-          failures: normalizedRows.map((row) => ({
-            input: String(row.lrn ?? row.name ?? "Unknown entry").trim() || "Unknown entry",
-            message: "Student not found in the selected class.",
-          })),
-        },
-      };
-    }
-
-    const studentIdByLrn = new Map(
-      students
-        .filter((student) => student.lrn_number)
-        .map((student) => [String(student.lrn_number), student.student_id]),
+    await prisma.$transaction(
+      (tx) => applyAttendanceImport(tx, prepared),
+      GRADE_IMPORT_TX_OPTIONS,
     );
-    const studentIdByName = new Map();
-
-    students.forEach((student) => {
-      buildAttendanceNameKeys(student).forEach((key) => {
-        const existingStudentId = studentIdByName.get(key);
-        if (existingStudentId && existingStudentId !== student.student_id) {
-          studentIdByName.set(key, null);
-          return;
-        }
-
-        if (!studentIdByName.has(key)) {
-          studentIdByName.set(key, student.student_id);
-        }
-      });
-    });
-    const studentIds = students.map((student) => student.student_id);
-
-    const existingRecords = await prisma.attendanceRecord.findMany({
-      where: {
-        student_id: { in: studentIds },
-        month: { in: ATTENDANCE_MONTHS },
-      },
-      select: {
-        attendance_id: true,
-        student_id: true,
-        month: true,
-      },
-    });
-
-    const existingRecordMap = new Map(
-      existingRecords.map((record) => [
-        `${record.student_id}:${record.month}`,
-        record.attendance_id,
-      ]),
-    );
-
-    const createPayloads = [];
-    const updateOperations = [];
-    const monthlyAttendanceMap = new Map();
-    const touchedStudentIds = new Set();
-    const failures = [];
-
-    for (const row of normalizedRows) {
-      const normalizedLrn = String(row.lrn ?? "").trim();
-      const normalizedName = normalizeAttendanceStudentName(row.name);
-      const rowLabel = normalizedLrn || String(row.name ?? "").trim() || "Unknown entry";
-      const studentId = normalizedLrn
-        ? studentIdByLrn.get(normalizedLrn)
-        : studentIdByName.get(normalizedName);
-
-      if (normalizedName && studentId === null) {
-        throw new Error(`Attendance student name is ambiguous: ${row.name}`);
-      }
-
-      if (!studentId) {
-        failures.push({
-          input: rowLabel,
-          message: "Student not found in the selected class.",
-        });
-        continue;
-      }
-      touchedStudentIds.add(studentId);
-
-      if (row.date !== undefined) {
-        const parsedDate = parseAttendanceDate(row.date);
-        if (!parsedDate) {
-          throw new Error(`Invalid attendance date for LRN ${row.lrn}: ${row.date}`);
-        }
-
-        const month = CALENDAR_MONTH_TO_ENUM[parsedDate.getUTCMonth()];
-        if (!month) {
-          throw new Error(`Attendance date is outside supported school months: ${row.date}`);
-        }
-
-        const status = normalizeAttendanceStatus(row.status);
-        const dateKey = parsedDate.toISOString().slice(0, 10);
-        const recordKey = `${studentId}:${month}`;
-        const existingMonthRecord = monthlyAttendanceMap.get(recordKey) ?? {
-          student_id: studentId,
-          month,
-          dailyStatuses: new Map(),
-        };
-
-        existingMonthRecord.dailyStatuses.set(dateKey, status);
-        monthlyAttendanceMap.set(recordKey, existingMonthRecord);
-        continue;
-      }
-
-      const absences = row.absences ?? {};
-
-      for (const month of ATTENDANCE_MONTHS) {
-        if (absences[month] === undefined) continue;
-
-        const parsedAbsences = Number.parseInt(absences[month], 10);
-        const daysAbsent = Number.isFinite(parsedAbsences) ? parsedAbsences : 0;
-        const schoolDays = 22;
-        const daysPresent = schoolDays - daysAbsent;
-
-        if (daysPresent < 0) {
-          throw new Error(
-            "Days present and days absent cannot exceed total school days",
-          );
-        }
-
-        monthlyAttendanceMap.set(`${studentId}:${month}`, {
-          student_id: studentId,
-          month,
-          school_days: schoolDays,
-          days_present: daysPresent,
-          days_absent: daysAbsent,
-        });
-      }
-    }
-
-    for (const [recordKey, record] of monthlyAttendanceMap.entries()) {
-      const schoolDays = record.dailyStatuses ? record.dailyStatuses.size : record.school_days;
-      const daysAbsent = record.dailyStatuses
-        ? [...record.dailyStatuses.values()].filter((status) => status === "Absent").length
-        : record.days_absent;
-      const daysPresent = record.dailyStatuses
-        ? schoolDays - daysAbsent
-        : record.days_present;
-
-      if (daysPresent < 0) {
-        throw new Error(
-          "Days present and days absent cannot exceed total school days",
-        );
-      }
-
-      const attendanceId = existingRecordMap.get(recordKey);
-      const payload = {
-        school_days: schoolDays,
-        days_present: daysPresent,
-        days_absent: daysAbsent,
-      };
-
-      if (attendanceId) {
-        updateOperations.push(
-          prisma.attendanceRecord.update({
-            where: { attendance_id: attendanceId },
-            data: payload,
-          }),
-        );
-      } else {
-        createPayloads.push({
-          student_id: record.student_id,
-          month: record.month,
-          ...payload,
-        });
-      }
-    }
-
-    if (createPayloads.length > 0) {
-      await prisma.attendanceRecord.createMany({
-        data: createPayloads,
-      });
-    }
-
-    if (updateOperations.length > 0) {
-      await prisma.$transaction(updateOperations);
-    }
-
-    if (touchedStudentIds.size === 0) {
-      return {
-        records: [],
-        summary: {
-          added: 0,
-          replaced: 0,
-          unchanged: 0,
-          failed: failures.length,
-          totalProcessed: failures.length,
-          failures,
-        },
-      };
-    }
-
-    const records = await prisma.attendanceRecord.findMany({
-      where: {
-        student_id: { in: [...touchedStudentIds] },
-        month: { in: ATTENDANCE_MONTHS },
-      },
-      orderBy: [
-        { student_id: 'asc' },
-        { attendance_id: 'asc' },
-      ],
-    });
 
     return {
-      records,
-      summary: {
-        added: createPayloads.length,
-        replaced: updateOperations.length,
-        unchanged: 0,
-        failed: failures.length,
-        totalProcessed: createPayloads.length + updateOperations.length + failures.length,
-        failures,
-      },
+      records: await fetchImportedAttendanceRecords(prepared.touchedStudentIds),
+      counts: prepared.counts,
+      failures: prepared.failures,
+      warnings: prepared.warnings,
+    };
+  },
+
+  async importClassWorkbook(classId, gradeRows, attendanceRows, changedBy = null) {
+    await loadClassForImport(classId);
+
+    const grades = await prepareClassGradeImport(classId, gradeRows, changedBy);
+    const attendance = await prepareAttendanceImport(attendanceRows, classId);
+
+    const counts = sumCounts([grades.counts, attendance.counts]);
+    const failures = [...grades.failures, ...attendance.failures];
+    assertSomethingImportable(counts, failures, attendance.warnings);
+
+    // Grades and attendance are written together so a failure leaves nothing half-imported.
+    await prisma.$transaction(async (tx) => {
+      for (const prepared of grades.preparedList) {
+        await applySubjectGradeImport(tx, prepared);
+      }
+      await applyAttendanceImport(tx, attendance);
+    }, GRADE_IMPORT_TX_OPTIONS);
+
+    return {
+      gradeRecords: await fetchImportedGradeRecords(grades.preparedList),
+      attendanceRecords: await fetchImportedAttendanceRecords(attendance.touchedStudentIds),
+      counts,
+      failures,
+      warnings: attendance.warnings,
     };
   },
 
   async importStudents(classId, rows) {
-    const classData = await findOrThrow(
-      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
-      "Class not found",
-    );
+    const classData = await loadClassForImport(classId);
 
-    const normalizedRows = rows
-      .map((row) => ({
-        fname: row?.fname ? String(row.fname).trim() : "",
-        lname: row?.lname ? String(row.lname).trim() : "",
-        sex: normalizeSex(row?.sex),
-        lrn_number: row?.lrn ? String(row.lrn).trim() : "",
-        syear_start: Number.parseInt(row?.syear_start, 10) || classData.syear_start,
-        syear_end: Number.parseInt(row?.syear_end, 10) || classData.syear_end,
-      }))
-      .filter((row) => row.lrn_number && row.fname && row.lname);
+    const failures = [];
+    const normalizedRows = [];
+    const firstRowByLrn = new Map();
+
+    for (const row of rows) {
+      const rowNumber = row?.rowNumber ?? 0;
+      const fname = row?.fname ? String(row.fname).trim() : "";
+      const lname = row?.lname ? String(row.lname).trim() : "";
+      const lrn = row?.lrn ? String(row.lrn).trim() : "";
+      const identifier = lrn || `${fname} ${lname}`.trim();
+      const fail = (field, reason) =>
+        failures.push(createFailure({ row: rowNumber, identifier, field, reason }));
+
+      if (!lrn) {
+        fail("LRN Number", "LRN Number is required.");
+        continue;
+      }
+      if (!LRN_PATTERN.test(lrn)) {
+        fail("LRN Number", `LRN must be exactly 12 digits (got "${lrn}").`);
+        continue;
+      }
+      if (!fname) {
+        fail("First Name", "First Name is required.");
+        continue;
+      }
+      if (!lname) {
+        fail("Last Name", "Last Name is required.");
+        continue;
+      }
+
+      const sex = parseSex(row?.sex);
+      if (!sex) {
+        fail(
+          "Sex",
+          String(row?.sex ?? "").trim()
+            ? `Invalid Sex "${String(row.sex).trim()}". Use M, F, Male or Female.`
+            : "Sex is required. Use M, F, Male or Female.",
+        );
+        continue;
+      }
+
+      const rawStart = String(row?.syear_start ?? "").trim();
+      const rawEnd = String(row?.syear_end ?? "").trim();
+      const syear_start = rawStart ? Number.parseInt(rawStart, 10) : classData.syear_start;
+      const syear_end = rawEnd ? Number.parseInt(rawEnd, 10) : classData.syear_end;
+      if (!Number.isFinite(syear_start)) {
+        fail("School Year Start", `School Year Start must be a year (got "${rawStart}").`);
+        continue;
+      }
+      if (!Number.isFinite(syear_end)) {
+        fail("School Year End", `School Year End must be a year (got "${rawEnd}").`);
+        continue;
+      }
+      if (syear_end < syear_start) {
+        fail("School Year End", "School Year End cannot be earlier than School Year Start.");
+        continue;
+      }
+
+      if (firstRowByLrn.has(lrn)) {
+        fail("LRN Number", `Duplicate LRN in this file (first used on row ${firstRowByLrn.get(lrn)}).`);
+        continue;
+      }
+      firstRowByLrn.set(lrn, rowNumber);
+
+      normalizedRows.push({ rowNumber, fname, lname, sex, lrn_number: lrn, syear_start, syear_end });
+    }
 
     if (normalizedRows.length === 0) {
-      return [];
+      assertSomethingImportable({ added: 0, replaced: 0, unchanged: 0 }, failures);
     }
 
     const existingStudents = await prisma.student.findMany({
       where: {
         lrn_number: {
-          in: [...new Set(normalizedRows.map((row) => row.lrn_number))],
+          in: normalizedRows.map((row) => row.lrn_number),
         },
       },
       select: {
@@ -1857,10 +2028,6 @@ const classesService = {
       existingStudents.map((student) => [student.lrn_number, student]),
     );
 
-    existingStudents.forEach((student) =>
-      ensureStudentMatchesClassGrade(student, classData),
-    );
-
     const classSubjects = await prisma.classListSubjectRecord.findMany({
       where: { clist_id: classId },
       select: { srecord_id: true },
@@ -1869,16 +2036,15 @@ const classesService = {
     const existingEnrollments = await prisma.classListStudent.findMany({
       where: {
         clist_id: classId,
-        student_id: {
-          in: existingStudents.map((student) => student.student_id),
-        },
+        student_id: { in: existingStudents.map((student) => student.student_id) },
       },
       select: { student_id: true },
     });
-
     const alreadyEnrolledIds = new Set(
       existingEnrollments.map((enrollment) => enrollment.student_id),
     );
+
+    const gradeLevelName = classData.grade_level?.grade_level ?? "this class's grade level";
 
     return prisma.$transaction(async (tx) => {
       const enrolledStudents = [];
@@ -1900,6 +2066,18 @@ const classesService = {
         };
 
         if (existingStudent) {
+          if (existingStudent.gl_id !== classData.gl_id) {
+            failures.push(
+              createFailure({
+                row: row.rowNumber,
+                identifier: row.lrn_number,
+                field: "LRN Number",
+                reason: `This student is already registered under a different grade level than ${gradeLevelName}. Change the student's grade level first or import them into the matching class.`,
+              }),
+            );
+            continue;
+          }
+
           const alreadyEnrolled = alreadyEnrolledIds.has(existingStudent.student_id);
           const unchangedRecord = isClassImportStudentUnchanged(existingStudent, payload);
 
@@ -1934,44 +2112,18 @@ const classesService = {
           continue;
         }
 
-        const createdStudent = await tx.student.create({
-          data: {
-            fname: row.fname,
-            lname: row.lname,
-            sex: row.sex,
-            lrn_number: row.lrn_number,
-            gl_id: classData.gl_id,
-            syear_start: row.syear_start,
-            syear_end: row.syear_end,
-            status: "ENROLLED",
-          },
-        });
+        const createdStudent = await tx.student.create({ data: payload });
         existingStudentByKey.set(row.lrn_number, createdStudent);
         enrolledStudents.push(createdStudent);
         added += 1;
       }
 
-      if (enrolledStudents.length === 0) {
-        return {
-          students: [],
-          summary: {
-            added: 0,
-            replaced: 0,
-            unchanged: 0,
-            failed: 0,
-            totalProcessed: 0,
-            failures: [],
-          },
-        };
-      }
+      assertSomethingImportable({ added, replaced, unchanged }, failures);
 
       const studentIds = enrolledStudents.map((student) => student.student_id);
 
       await tx.classListStudent.createMany({
-        data: studentIds.map((student_id) => ({
-          clist_id: classId,
-          student_id,
-        })),
+        data: studentIds.map((student_id) => ({ clist_id: classId, student_id })),
         skipDuplicates: true,
       });
 
@@ -1989,16 +2141,11 @@ const classesService = {
 
       return {
         students: enrolledStudents,
-        summary: {
-          added,
-          replaced,
-          unchanged,
-          failed: 0,
-          totalProcessed: normalizedRows.length,
-          failures: [],
-        },
+        counts: { added, replaced, unchanged },
+        failures,
+        warnings: [],
       };
-    });
+    }, GRADE_IMPORT_TX_OPTIONS);
   },
 
   async exportAllQuartersGrades(classId) {
