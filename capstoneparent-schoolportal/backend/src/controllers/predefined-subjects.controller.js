@@ -63,7 +63,6 @@ const predefinedSubjectsController = {
   },
 
   async getArchivedSubjects(req, res, next) {
-    console.log("GET /archived route hit");
     try {
       const subjects = await predefinedSubjectsService.getArchivedSubjects();
       res.status(200).json({ data: subjects });
