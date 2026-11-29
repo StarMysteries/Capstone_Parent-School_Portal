@@ -5,12 +5,12 @@ const {
   createZipBuffer,
   sanitizeFileName,
 } = require("../utils/gradeExport");
-const { generateReportCard } = require("../utils/gradeConfig");
+const { generateReportCard, isSelfContainedGrade } = require("../utils/gradeConfig");
 const {
   ImportError,
   createFailure,
   assertSomethingImportable,
-  parseSex,
+  validateStudentFields,
   LRN_PATTERN,
 } = require("../utils/importResult");
 
@@ -119,6 +119,51 @@ const DEFAULT_SUBJECT_TIME_END = "08:00";
 
 const createSubjectRecordTime = (time, fallback) =>
   new Date(`1970-01-01T${time || fallback}:00`);
+
+const assertActiveUser = async (db, userId, label) => {
+  const user = await findOrThrow(
+    () => db.user.findUnique({ where: { user_id: userId } }),
+    `${label} not found`,
+  );
+  if (user.account_status !== "Active") {
+    throw new Error(`${label} account is inactive and cannot be assigned`);
+  }
+  return user;
+};
+
+// One adviser class per school year; the error names the class that blocks it.
+const assertAdviserFree = async (db, adviserId, syearStart, excludeClassId) => {
+  const existing = await db.classList.findFirst({
+    where: {
+      class_adviser: adviserId,
+      syear_start: syearStart,
+      ...(excludeClassId ? { NOT: { clist_id: excludeClassId } } : {}),
+    },
+    include: {
+      grade_level: true,
+      section: true,
+      adviser: { select: { fname: true, lname: true } },
+    },
+  });
+  if (existing) {
+    throw new Error(
+      `${existing.adviser.fname} ${existing.adviser.lname} is already class adviser of ${existing.grade_level.grade_level} - ${existing.section.section_name} for SY ${existing.syear_start}-${existing.syear_end}`,
+    );
+  }
+};
+
+// Advisers of self-contained grades teach every subject of their class.
+const setAdviserAsSubjectTeacher = async (db, classId, adviserId) => {
+  const links = await db.classListSubjectRecord.findMany({
+    where: { clist_id: classId },
+    select: { srecord_id: true },
+  });
+  if (links.length === 0) return;
+  await db.subjectRecord.updateMany({
+    where: { srecord_id: { in: links.map((l) => l.srecord_id) } },
+    data: { subject_teacher: adviserId },
+  });
+};
 
 const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId) => {
   const predefinedSubjects = await db.gradeLevelSubject.findMany({
@@ -1315,7 +1360,7 @@ const classesService = {
         ? classData.class_adviser
         : Number(classData.class_adviser);
 
-    await findOrThrow(
+    const gradeLevel = await findOrThrow(
       () => prisma.gradeLevel.findUnique({ where: { gl_id } }),
       "Grade level not found",
     );
@@ -1330,19 +1375,8 @@ const classesService = {
       throw new Error("Class adviser is required");
     }
 
-    await findOrThrow(
-      () => prisma.user.findUnique({ where: { user_id: class_adviser } }),
-      "Adviser not found",
-    );
-
-    const existingAdviserClass = await prisma.classList.findFirst({
-      where: { class_adviser, syear_start },
-    });
-    if (existingAdviserClass) {
-      throw new Error(
-        "Adviser is already assigned to a class in this school year",
-      );
-    }
+    await assertActiveUser(prisma, class_adviser, "Adviser");
+    await assertAdviserFree(prisma, class_adviser, syear_start);
 
     const existingClass = await prisma.classList.findFirst({
       where: { gl_id, section_id, syear_start },
@@ -1373,6 +1407,9 @@ const classesService = {
         });
 
         await seedPredefinedSubjectsForClass(tx, createdClass.clist_id, gl_id);
+        if (isSelfContainedGrade(gradeLevel.grade_level)) {
+          await setAdviserAsSubjectTeacher(tx, createdClass.clist_id, class_adviser);
+        }
 
         return createdClass;
       },
@@ -1443,34 +1480,30 @@ const classesService = {
     }
 
     if (data.class_adviser !== undefined || data.syear_start !== undefined) {
-      if (data.class_adviser !== undefined) {
-        await findOrThrow(
-          () => prisma.user.findUnique({ where: { user_id: nextAdviser } }),
-          "Adviser not found",
-        );
+      if (data.class_adviser !== undefined && data.class_adviser !== current.class_adviser) {
+        await assertActiveUser(prisma, nextAdviser, "Adviser");
       }
-      const adviserClass = await prisma.classList.findFirst({
-        where: {
-          class_adviser: nextAdviser,
-          syear_start: nextYearStart,
-          NOT: { clist_id: classId },
-        },
-      });
-      if (adviserClass) {
-        throw new Error(
-          "Adviser is already assigned to a class in this school year",
-        );
-      }
+      await assertAdviserFree(prisma, nextAdviser, nextYearStart, classId);
     }
 
-    return prisma.classList.update({
-      where: { clist_id: classId },
-      data,
-      include: {
-        grade_level: true,
-        section: true,
-        adviser: { select: { user_id: true, fname: true, lname: true } },
-      },
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.classList.update({
+        where: { clist_id: classId },
+        data,
+        include: {
+          grade_level: true,
+          section: true,
+          adviser: { select: { user_id: true, fname: true, lname: true } },
+        },
+      });
+      if (
+        data.class_adviser !== undefined &&
+        data.class_adviser !== current.class_adviser &&
+        isSelfContainedGrade(updated.grade_level.grade_level)
+      ) {
+        await setAdviserAsSubjectTeacher(tx, classId, data.class_adviser);
+      }
+      return updated;
     });
   },
 
@@ -1522,11 +1555,15 @@ const classesService = {
     );
 
     if (subject_teacher !== undefined && subject_teacher !== null) {
-      await findOrThrow(
-        () => prisma.user.findUnique({ where: { user_id: subject_teacher } }),
-        "Teacher not found",
-      );
+      await assertActiveUser(prisma, subject_teacher, "Teacher");
     }
+
+    const classGrade = await prisma.gradeLevel.findUnique({
+      where: { gl_id: classData.gl_id },
+    });
+    const defaultTeacher = isSelfContainedGrade(classGrade?.grade_level)
+      ? classData.class_adviser
+      : null;
 
     return prisma.$transaction(async (tx) => {
       const subjectRecord = await tx.subjectRecord.create({
@@ -1534,7 +1571,7 @@ const classesService = {
           subject_name,
           time_start: createSubjectRecordTime(time_start, DEFAULT_SUBJECT_TIME_START),
           time_end: createSubjectRecordTime(time_end, DEFAULT_SUBJECT_TIME_END),
-          subject_teacher: subject_teacher ?? null,
+          subject_teacher: subject_teacher ?? defaultTeacher,
         },
       });
 
@@ -1596,10 +1633,7 @@ const classesService = {
       "Subject record not found",
     );
 
-    await findOrThrow(
-      () => prisma.user.findUnique({ where: { user_id: teacherId } }),
-      "Teacher not found",
-    );
+    await assertActiveUser(prisma, teacherId, "Teacher");
 
     return prisma.subjectRecord.update({
       where: { srecord_id: subjectId },
@@ -2195,33 +2229,21 @@ const classesService = {
         continue;
       }
 
-      const sex = parseSex(row?.sex);
-      if (!sex) {
-        fail(
-          "Sex",
-          String(row?.sex ?? "").trim()
-            ? `Invalid Sex "${String(row.sex).trim()}". Use M, F, Male or Female.`
-            : "Sex is required. Use M, F, Male or Female.",
-        );
+      const checked = validateStudentFields(
+        {
+          fname,
+          lname,
+          sex: row?.sex,
+          syear_start: row?.syear_start,
+          syear_end: row?.syear_end,
+        },
+        { syear_start: classData.syear_start, syear_end: classData.syear_end },
+      );
+      if (checked.error) {
+        fail(checked.error.field, checked.error.reason);
         continue;
       }
-
-      const rawStart = String(row?.syear_start ?? "").trim();
-      const rawEnd = String(row?.syear_end ?? "").trim();
-      const syear_start = rawStart ? Number.parseInt(rawStart, 10) : classData.syear_start;
-      const syear_end = rawEnd ? Number.parseInt(rawEnd, 10) : classData.syear_end;
-      if (!Number.isFinite(syear_start)) {
-        fail("School Year Start", `School Year Start must be a year (got "${rawStart}").`);
-        continue;
-      }
-      if (!Number.isFinite(syear_end)) {
-        fail("School Year End", `School Year End must be a year (got "${rawEnd}").`);
-        continue;
-      }
-      if (syear_end < syear_start) {
-        fail("School Year End", "School Year End cannot be earlier than School Year Start.");
-        continue;
-      }
+      const { sex, syear_start, syear_end } = checked;
 
       if (firstRowByLrn.has(lrn)) {
         fail("LRN Number", `Duplicate LRN in this file (first used on row ${firstRowByLrn.get(lrn)}).`);

@@ -17,7 +17,7 @@ export const RecordsDropdown = () => {
         href="/managestaffaccounts"
         className="block px-4 py-2 text-gray-800 hover:bg-gray-100"
       >
-        Manage Employee Accounts
+        Manage Faculty Accounts
       </a>
       <a
         href="/managestudents"

@@ -95,7 +95,13 @@ router.post(
 router.patch(
   "/registrations/:id/resubmit",
   upload.array("attachments", 10),
-  [param("id").isInt()],
+  [
+    param("id").isInt(),
+    body("fname").optional({ values: "falsy" }).trim().matches(/^[\p{L}][\p{L}\s.'-]*$/u).withMessage("First name must contain letters only"),
+    body("lname").optional({ values: "falsy" }).trim().matches(/^[\p{L}][\p{L}\s.'-]*$/u).withMessage("Last name must contain letters only"),
+    body("contact_num").optional({ values: "falsy" }).isNumeric().withMessage("Contact number must be numeric"),
+    body("address").optional({ values: "falsy" }).trim(),
+  ],
   validate,
   parentsController.resubmitRegistration,
 );
@@ -135,6 +141,15 @@ router.patch(
   ],
   validate,
   parentsController.verifyRegistration,
+);
+
+// Revoke a verified registration (Admin, Teacher, Principal)
+router.patch(
+  "/registrations/:id/revoke",
+  authorize("Admin", "Teacher", "Principal"),
+  [param("id").isInt(), body("remarks").isString().notEmpty()],
+  validate,
+  parentsController.revokeRegistration,
 );
 
 // Get my children (for parents)

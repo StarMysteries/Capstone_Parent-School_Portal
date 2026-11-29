@@ -33,6 +33,7 @@ import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 type FormErrors = Partial<Record<keyof StudentFormData, string>>;
 
 const ITEMS_PER_PAGE = 10;
+const NAME_PATTERN = /^[\p{L}][\p{L}\s.'-]*$/u;
 
 const emptyForm = (): StudentFormData => ({
   firstName: "",
@@ -40,7 +41,7 @@ const emptyForm = (): StudentFormData => ({
   sex: "",
   lrn: "",
   gradeLevelId: "",
-  status: "",
+  status: "ENROLLED",
   schoolYearStart: "",
   schoolYearEnd: "",
 });
@@ -200,7 +201,11 @@ export const ManageStudents = () => {
     const errors: FormErrors = {};
 
     if (!formData.firstName.trim()) errors.firstName = "First name is required";
+    else if (!NAME_PATTERN.test(formData.firstName.trim()))
+      errors.firstName = "First name must contain letters only";
     if (!formData.lastName.trim()) errors.lastName = "Last name is required";
+    else if (!NAME_PATTERN.test(formData.lastName.trim()))
+      errors.lastName = "Last name must contain letters only";
     if (!formData.sex) errors.sex = "Sex is required";
 
     if (!formData.lrn.trim()) {
@@ -233,9 +238,9 @@ export const ManageStudents = () => {
       if (
         !Number.isNaN(yearStart) &&
         !Number.isNaN(yearEnd) &&
-        yearEnd < yearStart
+        yearEnd !== yearStart + 1
       ) {
-        errors.schoolYearEnd = "End year must be >= start year";
+        errors.schoolYearEnd = "School year end must be 1 year after school year start";
       }
     }
 

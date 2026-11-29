@@ -15,7 +15,7 @@ export const StaffDeleteModal = ({
   staffName,
 }: StaffDeleteModalProps) => {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Delete Employee">
+    <Modal isOpen={isOpen} onClose={onClose} title="Delete Faculty">
       <div className="space-y-4">
         <p className="text-lg">
           Are you sure you want to delete <strong>{staffName}</strong>? This action cannot be undone.

@@ -241,7 +241,7 @@ const authService = {
 
     if (resolvedRoles.length === 0) {
       cleanupTempFiles({ filePaths: files.map((f) => ({ path: f.path })) });
-      throw new Error("Employee must have at least one valid role");
+      throw new Error("Faculty must have at least one valid role");
     }
 
     const existingUser = await prisma.user.findUnique({ where: { email } });

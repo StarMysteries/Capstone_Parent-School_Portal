@@ -27,7 +27,7 @@ const pageTitles: Record<string, string> = {
     "Manage Parent Verification | Parent-School Portal",
   "/managestudents": "Manage Students | Parent-School Portal",
   "/managesections": "Manage Sections | Parent-School Portal",
-  "/managestaffaccounts": "Manage Employee Accounts | Parent-School Portal",
+  "/managestaffaccounts": "Manage Faculty Accounts | Parent-School Portal",
 
   "/teacherview": "Teacher Dashboard | Parent-School Portal",
   "/classlist": "Class List | Parent-School Portal",

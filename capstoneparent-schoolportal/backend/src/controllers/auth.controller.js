@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const authService = require("../services/auth.service");
 const parentsService = require("../services/parents.service");
 const fs = require("fs");
@@ -23,12 +24,24 @@ const DEVICE_COOKIE_OPTIONS = {
   path: "/",
 };
 
+// One trusted-device cookie per account so several accounts can share a browser
+// without overwriting each other's token. Falls back to the legacy shared cookie.
+const deviceCookieName = (email) =>
+  `deviceToken_${crypto
+    .createHash("sha256")
+    .update(String(email ?? "").trim().toLowerCase())
+    .digest("hex")
+    .slice(0, 16)}`;
+
+const readDeviceCookie = (req, email) =>
+  req.cookies?.[deviceCookieName(email)] || req.cookies?.deviceToken;
+
 // Expected validation failures thrown as plain Errors by the service layer.
 function isBadRequestMessage(message = "") {
   return (
     message.startsWith("Password must be at least") ||
     message === "Parents must upload at least two supporting documents" ||
-    message === "Employee must have at least one valid role"
+    message === "Faculty must have at least one valid role"
   );
 }
 
@@ -119,7 +132,7 @@ const authController = {
         parentsService,
       );
 
-      res.cookie("deviceToken", result.deviceToken, DEVICE_COOKIE_OPTIONS);
+      res.cookie(deviceCookieName(email), result.deviceToken, DEVICE_COOKIE_OPTIONS);
       res.status(201).json({
         message: result.message,
         data: {
@@ -173,7 +186,7 @@ const authController = {
   async login(req, res, next) {
     try {
       const { email, password, deviceToken: bodyToken } = req.body;
-      const cookieToken = req.cookies?.deviceToken;
+      const cookieToken = readDeviceCookie(req, email);
       const deviceToken = cookieToken || bodyToken;
       const result = await authService.login(email, password, deviceToken);
 
@@ -181,7 +194,7 @@ const authController = {
       res.cookie("token", result.token, COOKIE_OPTIONS);
       // Legacy clients still send the token in the body. Promote it to the cookie.
       if (!cookieToken && bodyToken) {
-        res.cookie("deviceToken", bodyToken, DEVICE_COOKIE_OPTIONS);
+        res.cookie(deviceCookieName(email), bodyToken, DEVICE_COOKIE_OPTIONS);
       }
 
       // Also return it in the body so Postman / mobile clients can use it
@@ -230,7 +243,7 @@ const authController = {
       const result = await authService.verifyOTP(email, otpCode);
 
       res.cookie("token", result.token, COOKIE_OPTIONS);
-      res.cookie("deviceToken", result.deviceToken, DEVICE_COOKIE_OPTIONS);
+      res.cookie(deviceCookieName(email), result.deviceToken, DEVICE_COOKIE_OPTIONS);
       res.status(200).json({
         message: "OTP verified successfully",
         data: {

@@ -157,7 +157,7 @@ export const fetchGradeLevels = async (): Promise<GradeLevelItem[]> => {
 export const fetchTeachers = async (): Promise<TeacherItem[]> => {
   try {
     const result = await apiFetch<{ data: any[] }>(
-      '/users?role=Teacher&limit=1000',
+      '/users?role=Teacher&status=Active&limit=1000',
       { headers: bearerHeaders() }
     );
     return result.data.map((item: any) => ({

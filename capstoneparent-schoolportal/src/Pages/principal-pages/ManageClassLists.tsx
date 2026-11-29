@@ -357,9 +357,8 @@ export const ManageClassLists = () => {
   };
 
   // Handler functions for subjects and students
-  const handleAssignTeacher = (subject: SubjectItem, teacherId: number) => {
+  const handleAssignTeacher = (subject: SubjectItem, teacherId: number) =>
     handleAssignSubjectTeacher(subject, teacherId);
-  };
 
   const handleRemoveStudent = (student: Student) => {
     if (!selectedClass) return;
@@ -368,9 +367,9 @@ export const ManageClassLists = () => {
   };
 
   const handleRemoveStudentConfirm = async () => {
-    setIsRemoveStudentConfirmOpen(false);
     if (!selectedClass || !studentToRemove) return;
 
+    setIsSubmitting(true);
     try {
       await removeStudentFromClass(selectedClass.id, studentToRemove.id);
       await Promise.all([
@@ -380,6 +379,8 @@ export const ManageClassLists = () => {
     } catch (error) {
       console.error('Failed to remove student:', error);
     } finally {
+      setIsRemoveStudentConfirmOpen(false);
+      setIsSubmitting(false);
       setStudentToRemove(null);
     }
   };
@@ -410,23 +411,31 @@ export const ManageClassLists = () => {
   // Dynamically change color of dropdown fields in modals
   const getSelectColor = (value: string) => value ? "text-gray-900" : "border-gray-300 text-gray-500";
 
-  const handleAssignAdviser = async (teacherId: number) => {
-    if (!selectedClass) return;
-    
+  // Return true on success so the assign modal closes only when the request worked.
+  const handleAssignAdviser = async (teacherId: number): Promise<boolean> => {
+    if (!selectedClass) return false;
+
     try {
       await assignClassAdviser(selectedClass.id, teacherId);
       await reloadClasses();
+      return true;
     } catch (error) {
       console.error('Failed to assign class adviser:', error);
+      return false;
     }
   };
 
-  const handleAssignSubjectTeacher = async (subject: SubjectItem, teacherId: number) => {
+  const handleAssignSubjectTeacher = async (
+    subject: SubjectItem,
+    teacherId: number
+  ): Promise<boolean> => {
     try {
       await assignTeacherToSubject(subject.id, teacherId);
       await reloadSubjects();
+      return true;
     } catch (error) {
       console.error('Failed to assign teacher:', error);
+      return false;
     }
   };
 

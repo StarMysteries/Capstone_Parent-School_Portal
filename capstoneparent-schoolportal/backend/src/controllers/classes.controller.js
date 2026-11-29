@@ -21,95 +21,32 @@ const sendTemplateFile = (res, filename) => {
   return res.download(filePath, filename);
 };
 
-const parseCsvLine = (line) => {
-  const values = [];
-  let current = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-
-    if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-      continue;
-    }
-
-    if (char === "," && !inQuotes) {
-      values.push(current.trim());
-      current = "";
-      continue;
-    }
-
-    current += char;
-  }
-
-  values.push(current.trim());
-  return values;
-};
-
-const parseCsvContent = (content, keepBlankRows = false) => {
-  const rows = [];
-  let currentRow = [];
-  let currentValue = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < content.length; i += 1) {
-    const char = content[i];
-    const nextChar = content[i + 1];
-
-    if (char === '"') {
-      if (inQuotes && nextChar === '"') {
-        currentValue += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-      continue;
-    }
-
-    if (char === "," && !inQuotes) {
-      currentRow.push(currentValue.trim());
-      currentValue = "";
-      continue;
-    }
-
-    if ((char === "\n" || char === "\r") && !inQuotes) {
-      if (char === "\r" && nextChar === "\n") {
-        i += 1;
-      }
-
-      currentRow.push(currentValue.trim());
-      currentValue = "";
-
-      if (keepBlankRows || currentRow.some((cell) => cell !== "")) {
-        rows.push(currentRow);
-      }
-
-      currentRow = [];
-      continue;
-    }
-
-    currentValue += char;
-  }
-
-  if (currentValue.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentValue.trim());
-    if (currentRow.some((cell) => cell !== "")) {
-      rows.push(currentRow);
-    }
-  }
-
-  return rows;
-};
-
+// Same reader as the admin student import so both screens accept the same CSV
+// files (XLSX detects the encoding and delimiter).
 const readCsvRows = (buffer) => {
-  const content = buffer.toString("utf8").replace(/^\uFEFF/, "");
-  return parseCsvContent(content, true);
+  let workbook;
+  try {
+    workbook = XLSX.read(buffer, { type: "buffer", raw: true });
+  } catch {
+    throw new ImportError(
+      "The CSV file is corrupt or unreadable. Re-export the student list as .csv and upload it again.",
+    );
+  }
+
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) {
+    throw new ImportError(
+      "The CSV file could not be read: no data found. Upload a valid .csv student list.",
+    );
+  }
+
+  return XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
+    header: 1,
+    defval: "",
+    raw: true,
+    blankrows: true,
+    range: 0,
+  });
 };
 
 const normalizeHeader = (value) =>
@@ -171,23 +108,30 @@ const findHeaderIndex = (headers, aliases) =>
 const isBlankRow = (cols) => !cols.some((cell) => toCellValue(cell));
 
 // Maps data rows (skipping blank ones) and tags each with its Excel row number (header = row 1).
-const mapDataRows = (worksheetRows, startIndex, mapper) => {
+// Grade sheets are read from row 3 and attendance sheets from row 4 (1-based);
+// rows above that hold the template title and instructions.
+const GRADES_START_ROW = 3;
+const ATTENDANCE_START_ROW = 4;
+
+const mapDataRows = (worksheetRows, startIndex, mapper, rowOffset = 0) => {
   const mapped = [];
   for (let index = startIndex; index < worksheetRows.length; index += 1) {
     const cols = worksheetRows[index];
     if (isBlankRow(cols)) continue;
     const result = mapper(cols);
-    if (result) mapped.push({ rowNumber: index + 1, ...result });
+    if (result) mapped.push({ rowNumber: index + 1 + rowOffset, ...result });
   }
   return mapped;
 };
 
 const SUBJECT_GRADE_EXPECTED_COLUMNS = ["LRN Number", "Subject Title (optional)", "Q1", "Q2", "Q3", "Q4"];
 
-const parseSubjectGradeWorksheetRows = (worksheetRows) => {
+const parseSubjectGradeWorksheetRows = (allWorksheetRows) => {
+  const rowOffset = GRADES_START_ROW - 1;
+  const worksheetRows = allWorksheetRows.slice(rowOffset);
   if (!worksheetRows.length || worksheetRows.every(isBlankRow)) {
     throw new ImportError(
-      "The worksheet is empty. Add the header row (LRN Number, Q1, Q2, Q3, Q4) and the student grades, then upload it again.",
+      `The worksheet has no data from row ${GRADES_START_ROW}. Put the header row (LRN Number, Q1, Q2, Q3, Q4) on row ${GRADES_START_ROW} and the student grades below it, then upload it again.`,
     );
   }
 
@@ -226,15 +170,20 @@ const parseSubjectGradeWorksheetRows = (worksheetRows) => {
       );
     }
 
-    return mapDataRows(worksheetRows, 1, (cols) => ({
-      subject_title: subjectTitleIdx === -1 ? "" : toCellValue(cols[subjectTitleIdx]),
-      lrn: toLrnCellValue(cols[lrnIdx]),
-      name: "",
-      q1: toCellValue(cols[q1Idx]),
-      q2: toCellValue(cols[q2Idx]),
-      q3: toCellValue(cols[q3Idx]),
-      q4: toCellValue(cols[q4Idx]),
-    }));
+    return mapDataRows(
+      worksheetRows,
+      1,
+      (cols) => ({
+        subject_title: subjectTitleIdx === -1 ? "" : toCellValue(cols[subjectTitleIdx]),
+        lrn: toLrnCellValue(cols[lrnIdx]),
+        name: "",
+        q1: toCellValue(cols[q1Idx]),
+        q2: toCellValue(cols[q2Idx]),
+        q3: toCellValue(cols[q3Idx]),
+        q4: toCellValue(cols[q4Idx]),
+      }),
+      rowOffset,
+    );
   }
 
   if (worksheetRows.length < 2) {
@@ -290,7 +239,10 @@ const parseSubjectGradeWorksheetRows = (worksheetRows) => {
               ),
           ) || "";
 
-  return mapDataRows(worksheetRows, 2, (cols) => ({
+  return mapDataRows(
+    worksheetRows,
+    2,
+    (cols) => ({
     subject_title:
       subjectTitleIdx !== -1 && !subjectTitle ? toCellValue(cols[subjectTitleIdx]) : subjectTitle,
     lrn: toLrnCellValue(cols[lrnIdx]),
@@ -299,13 +251,17 @@ const parseSubjectGradeWorksheetRows = (worksheetRows) => {
     q2: toCellValue(cols[templateQ2Idx]),
     q3: toCellValue(cols[templateQ3Idx]),
     q4: toCellValue(cols[templateQ4Idx]),
-  }));
+  }),
+    rowOffset,
+  );
 };
 
 const createSubjectTeacherTemplateDataUrl = () => {
   const workbook = XLSX.utils.book_new();
 
   const gradesSheet = XLSX.utils.aoa_to_sheet([
+    ["Subject Teacher Grades Template"],
+    ["Enter the header row on row 3 and the student grades from row 5."],
     ["LRN Number", "Student Name", "Subject Name", "", "", ""],
     ["", "", "Q1", "Q2", "Q3", "Q4"],
   ]);
@@ -320,6 +276,8 @@ const createClassAdviserTemplateDataUrl = () => {
   const workbook = XLSX.utils.book_new();
 
   const gradesSheet = XLSX.utils.aoa_to_sheet([
+    ["Class Adviser Grades Template"],
+    ["Enter the header row on row 3: subject names, with Q1-Q4 in the row below."],
     [
       "LRN Number",
       "Subject 1",
@@ -337,6 +295,9 @@ const createClassAdviserTemplateDataUrl = () => {
     ],
   ]);
   const attendanceSheet = XLSX.utils.aoa_to_sheet([
+    ["Class Adviser Attendance Template"],
+    ["Enter the school days per month and attendance in the rows below the header."],
+    [""],
     [
       "LRN Number",
       "Jun",
@@ -632,14 +593,23 @@ const MONTH_HEADER_TO_ENUM = {
   april: "Apr",
 };
 
-const extractWorksheetHeaderRow = (worksheetRows, requiredHeaderAlias, sheetLabel, expectedColumns) => {
-  const headerRowIndex = worksheetRows.findIndex((row) =>
-    row.some((cell) => normalizeHeader(cell) === requiredHeaderAlias),
+// Looks for the header only from startRow (1-based) down; rows above are ignored.
+const extractWorksheetHeaderRow = (
+  worksheetRows,
+  requiredHeaderAlias,
+  sheetLabel,
+  expectedColumns,
+  startRow,
+) => {
+  const headerRowIndex = worksheetRows.findIndex(
+    (row, index) =>
+      index >= startRow - 1 &&
+      row.some((cell) => normalizeHeader(cell) === requiredHeaderAlias),
   );
 
   if (headerRowIndex === -1) {
     throw new ImportError(
-      `The ${sheetLabel} sheet has no "LRN Number" column header. ${describeMissingColumns(["LRN Number"], expectedColumns)}`,
+      `The ${sheetLabel} sheet has no "LRN Number" column header from row ${startRow}. Put the header row on row ${startRow} or below. ${describeMissingColumns(["LRN Number"], expectedColumns)}`,
     );
   }
 
@@ -680,6 +650,7 @@ const parseClassAdviserGradeWorksheetRows = (worksheetRows) => {
     "lrn number",
     "Grades",
     GRADE_SHEET_EXPECTED_COLUMNS,
+    GRADES_START_ROW,
   );
   const secondaryHeaders = worksheetRows[headerRowIndex + 1] ?? [];
   const normalizedHeaders = headers.map(normalizeHeader);
@@ -786,6 +757,7 @@ const parseClassAdviserAttendanceWorksheetRows = (worksheetRows) => {
     "lrn number",
     "Attendance",
     ATTENDANCE_SHEET_EXPECTED_COLUMNS,
+    ATTENDANCE_START_ROW,
   );
   const secondaryHeaders = worksheetRows[headerRowIndex + 1] ?? [];
   const normalizedHeaders = headers.map(normalizeHeader);

@@ -30,10 +30,14 @@ interface StaffFormModalProps {
   temporaryPassword?: string;
   showStatusField?: boolean;
   isSubmitting?: boolean;
+  submittingLabel?: string;
   useEditDisplayStyle?: boolean;
   isEditingSelf?: boolean;
   errors?: Partial<Record<keyof StaffFormData, string>>;
 }
+
+// Names accept letters, spaces, hyphens, apostrophes and periods only.
+const stripNonLetters = (value: string) => value.replace(/[^\p{L}\s.'-]/gu, "");
 
 export const StaffFormModal = ({
   isOpen,
@@ -49,6 +53,7 @@ export const StaffFormModal = ({
   temporaryPassword,
   showStatusField = true,
   isSubmitting = false,
+  submittingLabel = "Adding...",
   useEditDisplayStyle = false,
   isEditingSelf = false,
   errors = {},
@@ -100,7 +105,7 @@ export const StaffFormModal = ({
             <input
               type="text"
               value={formData.firstName}
-              onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, firstName: stripNonLetters(e.target.value) })}
               readOnly={isProfileReadOnly}
               className={getFieldClassName("firstName", inputClassName)}
             />
@@ -113,7 +118,7 @@ export const StaffFormModal = ({
             <input
               type="text"
               value={formData.lastName}
-              onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, lastName: stripNonLetters(e.target.value) })}
               readOnly={isProfileReadOnly}
               className={getFieldClassName("lastName", inputClassName)}
             />
@@ -278,7 +283,7 @@ export const StaffFormModal = ({
             {isSubmitting ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                Adding...
+                {submittingLabel}
               </>
             ) : (
               submitLabel

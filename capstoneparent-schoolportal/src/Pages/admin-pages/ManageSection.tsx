@@ -21,6 +21,7 @@ export const ManageSection = () => {
   const { showError } = useApiFeedbackStore();
   const [sections, setSections] = useState<Section[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -207,8 +208,9 @@ export const ManageSection = () => {
   };
 
   const handleDeleteSection = async () => {
-    if (!deletingSection) return;
+    if (!deletingSection || isDeleting) return;
 
+    setIsDeleting(true);
     try {
       await classesApi.deleteSection(deletingSection.section_id);
       setDeletingSection(null);
@@ -216,6 +218,8 @@ export const ManageSection = () => {
       fetchSections();
     } catch (err) {
       showError(err instanceof Error ? err.message : "Failed to delete section");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -422,6 +426,7 @@ export const ManageSection = () => {
         }}
         onConfirm={handleDeleteSection}
         sectionName={deletingSection?.section_name}
+        isDeleting={isDeleting}
       />
 
       <ActionConfirmationModal

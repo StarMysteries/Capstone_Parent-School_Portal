@@ -85,8 +85,16 @@ router.post(
   "/",
   authorize("Admin", "Principal", "Teacher"),
   [
-    body("fname").notEmpty().trim(),
-    body("lname").notEmpty().trim(),
+    body("fname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("First name must contain letters only"),
+    body("lname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("Last name must contain letters only"),
     body("sex").isIn(["Male", "Female", "M", "F"]),
     body("lrn_number")
       .notEmpty()
@@ -97,7 +105,10 @@ router.post(
       .withMessage("LRN must be exactly 12 digits"),
     body("gl_id").isInt(),
     body("syear_start").isInt({ min: 2000, max: 2100 }),
-    body("syear_end").isInt({ min: 2000, max: 2100 }),
+    body("syear_end")
+      .isInt({ min: 2000, max: 2100 })
+      .custom((value, { req }) => Number(value) === Number(req.body.syear_start) + 1)
+      .withMessage("School year end must be 1 year after school year start"),
     body("status")
       .optional()
       .isIn(["ENROLLED", "GRADUATED", "TRANSFERRED", "DROPPED", "SUSPENDED"]),
