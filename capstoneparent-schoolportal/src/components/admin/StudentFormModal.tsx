@@ -29,6 +29,9 @@ interface StudentFormModalProps {
   errors?: Partial<Record<keyof StudentFormData, string>>;
 }
 
+// Names accept letters, spaces, hyphens, apostrophes and periods only.
+const stripNonLetters = (value: string) => value.replace(/[^\p{L}\s.'-]/gu, "");
+
 export const StudentFormModal = ({
   isOpen,
   onClose,
@@ -71,7 +74,7 @@ export const StudentFormModal = ({
             placeholder="First Name"
             value={formData.firstName}
             onChange={(e) =>
-              setFormData({ ...formData, firstName: e.target.value })
+              setFormData({ ...formData, firstName: stripNonLetters(e.target.value) })
             }
             className={getFieldClassName("firstName")}
           />
@@ -83,7 +86,7 @@ export const StudentFormModal = ({
             placeholder="Last Name"
             value={formData.lastName}
             onChange={(e) =>
-              setFormData({ ...formData, lastName: e.target.value })
+              setFormData({ ...formData, lastName: stripNonLetters(e.target.value) })
             }
             className={getFieldClassName("lastName")}
           />

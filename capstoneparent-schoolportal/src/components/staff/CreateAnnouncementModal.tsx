@@ -245,7 +245,7 @@ export const CreateAnnouncementModal = ({
               </SelectTrigger>
               <SelectContent className="bg-white">
                 <SelectItem value="general">General</SelectItem>
-                <SelectItem value="staffs">Employee</SelectItem>
+                <SelectItem value="staffs">Faculty</SelectItem>
                 <SelectItem value="memorandum">Memorandum</SelectItem>
               </SelectContent>
             </Select>

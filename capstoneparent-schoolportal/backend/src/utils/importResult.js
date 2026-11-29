@@ -83,8 +83,11 @@ const buildImportBody = ({ counts, failures = [], warnings = [], extra = {} }) =
 const describeFirstFailures = (failures, limit = 3) =>
   sortFailures(failures)
     .slice(0, limit)
-    .map((f) => `row ${f.row}${f.sheet ? ` (${f.sheet})` : ""}: ${f.reason}`)
-    .join("; ");
+    .map(
+      (f) =>
+        `Row ${f.row}${f.sheet ? ` (${f.sheet})` : ""}${f.field ? `, ${f.field} column` : ""}: ${f.reason}`,
+    )
+    .join(" | ");
 
 /** Throws when nothing in the file could be imported. */
 const assertSomethingImportable = ({ added, replaced, unchanged }, failures, warnings = []) => {
@@ -97,7 +100,7 @@ const assertSomethingImportable = ({ added, replaced, unchanged }, failures, war
     );
   }
   throw new ImportError(
-    `No valid rows to import: all ${failures.length} row(s) failed. First issues - ${describeFirstFailures(failures)}. Fix these rows and upload the file again.`,
+    `None of the ${failures.length} row(s) could be imported. First problems: ${describeFirstFailures(failures)}. Fix these rows in your file and upload it again.`,
     400,
     { failures: sortFailures(failures), warnings },
   );
@@ -129,8 +132,71 @@ const parseSex = (value) => {
   return null;
 };
 
+const NAME_PATTERN = /^[\p{L}][\p{L}\s.'-]*$/u;
+const YEAR_PATTERN = /^\d{4}$/;
+const MIN_SCHOOL_YEAR = 2000;
+const MAX_SCHOOL_YEAR = 2100;
+
+/**
+ * Validates the name, sex and school-year cells of one student row.
+ * Returns { error: { field, reason } } or the normalised { sex, syear_start, syear_end }.
+ * `defaults` supplies years when the cells are blank (class import); without
+ * defaults the years are required (admin import).
+ */
+const validateStudentFields = ({ fname, lname, sex, syear_start, syear_end }, defaults = {}) => {
+  const fieldError = (field, reason) => ({ error: { field, reason } });
+
+  for (const [label, value] of [["First Name", fname], ["Last Name", lname]]) {
+    if (!NAME_PATTERN.test(value)) {
+      return fieldError(
+        label,
+        `${label} "${value}" can only contain letters, spaces, hyphens, apostrophes and periods (no numbers or symbols).`,
+      );
+    }
+  }
+
+  const rawSex = String(sex ?? "").trim();
+  if (!rawSex) return fieldError("Sex", "Sex is required. Enter F (female) or M (male).");
+  if (!/^[fm]$/i.test(rawSex)) {
+    return fieldError("Sex", `Sex must be F or M (found "${rawSex}").`);
+  }
+
+  const years = {};
+  for (const [label, key, raw, fallback, example] of [
+    ["School Year Start", "syear_start", syear_start, defaults.syear_start, "2025"],
+    ["School Year End", "syear_end", syear_end, defaults.syear_end, "2026"],
+  ]) {
+    const trimmed = String(raw ?? "").trim();
+    if (!trimmed && fallback === undefined) {
+      return fieldError(label, `${label} is required. Enter a 4-digit year such as ${example}.`);
+    }
+    const value = trimmed ? Number(trimmed) : fallback;
+    const isValidYear =
+      (trimmed ? YEAR_PATTERN.test(trimmed) : true) &&
+      Number.isInteger(value) &&
+      value >= MIN_SCHOOL_YEAR &&
+      value <= MAX_SCHOOL_YEAR;
+    if (!isValidYear) {
+      return fieldError(
+        label,
+        `${label} must be a valid 4-digit year such as ${example} (found "${trimmed}").`,
+      );
+    }
+    years[key] = value;
+  }
+
+  if (years.syear_end !== years.syear_start + 1) {
+    return fieldError(
+      "School Year End",
+      `School Year End must be 1 year after School Year Start (Start ${years.syear_start} needs End ${years.syear_start + 1}, found ${years.syear_end}).`,
+    );
+  }
+
+  return { sex: rawSex.toUpperCase(), ...years };
+};
+
 const describeMissingColumns = (missing, expected) =>
-  `Missing required column(s): ${missing.join(", ")}. Expected columns: ${expected.join(", ")}. Add the missing column header(s) to the first row and upload the file again.`;
+  `Missing required column(s): ${missing.join(", ")}. The header row must contain: ${expected.join(", ")}. Add the missing header(s) and upload the file again.`;
 
 module.exports = {
   ImportError,
@@ -142,5 +208,6 @@ module.exports = {
   fileError,
   parseSex,
   describeMissingColumns,
+  validateStudentFields,
   LRN_PATTERN,
 };

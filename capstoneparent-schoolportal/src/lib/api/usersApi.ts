@@ -5,6 +5,12 @@ import { apiFetch, bearerHeaders } from "./base";
 import type { ApiData, ApiList, ApiMessage, AuthUser } from "./types";
 
 export const usersApi = {
+  getById(userId: number) {
+    return apiFetch<ApiData<AuthUser>>(`/users/${userId}`, {
+      headers: bearerHeaders(),
+    });
+  },
+
   list(params?: { role?: string; limit?: number; page?: number }) {
     const query = new URLSearchParams();
     if (params?.role) query.set("role", params.role);
@@ -16,10 +22,11 @@ export const usersApi = {
     });
   },
 
-  updateProfile(userId: number, data: any) {
+  updateProfile(userId: number, data: any, options: { skipSuccessFeedback?: boolean } = {}) {
     return apiFetch<ApiData<AuthUser>>(`/users/${userId}`, {
       method: "PUT",
       successMessage: "Profile updated successfully.",
+      skipSuccessFeedback: options.skipSuccessFeedback,
       skipErrorFeedback: true,
       headers: { 
         ...bearerHeaders(),
@@ -35,7 +42,7 @@ export const usersApi = {
   ) {
     return apiFetch<ApiData<AuthUser>>(`/users/${userId}/account`, {
       method: "PATCH",
-      successMessage: "Account settings updated successfully.",
+      successMessage: "Account settings successfully updated.",
       headers: { 
         ...bearerHeaders(),
         "Content-Type": "application/json" 
@@ -47,7 +54,7 @@ export const usersApi = {
   delete(userId: number) {
     return apiFetch<ApiMessage>(`/users/${userId}`, {
       method: "DELETE",
-      successMessage: "Employee account deleted successfully.",
+      successMessage: "Faculty account deleted successfully.",
       headers: bearerHeaders(),
     });
   },

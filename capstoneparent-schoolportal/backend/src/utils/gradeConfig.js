@@ -10,6 +10,10 @@ const GRADE_GENERATORS = {
   'Grade 6':      generateElementaryReportCard,
 };
 
+// Grades where the class adviser teaches every subject.
+const SELF_CONTAINED_GRADES = ['Kindergarten', 'Grade 1', 'Grade 2'];
+const isSelfContainedGrade = (gradeLevel) => SELF_CONTAINED_GRADES.includes(gradeLevel);
+
 const generateReportCard = (gradeLevel) => GRADE_GENERATORS[gradeLevel] ?? null;
 
-module.exports = { generateReportCard };
+module.exports = { generateReportCard, isSelfContainedGrade };

@@ -25,6 +25,8 @@ interface Staff {
 
 const ROLE_DISPLAY_ORDER = ["Admin", "Principal", "Teacher", "Librarian"] as const;
 
+const NAME_PATTERN = /^[\p{L}][\p{L}\s.'-]*$/u;
+
 export const ManageStaffAccounts = () => {
   const currentUserId = useAuthStore((s) => s.user?.userId);
   const [staffList, setStaffList] = useState<Staff[]>([]);
@@ -272,7 +274,9 @@ export const ManageStaffAccounts = () => {
     const errors: Partial<Record<keyof typeof emptyFormState, string>> = {};
     
     if (!formData.firstName.trim()) errors.firstName = "First name is required";
+    else if (!NAME_PATTERN.test(formData.firstName.trim())) errors.firstName = "First name must contain letters only";
     if (!formData.lastName.trim()) errors.lastName = "Last name is required";
+    else if (!NAME_PATTERN.test(formData.lastName.trim())) errors.lastName = "Last name must contain letters only";
     if (!formData.contactNo.trim()) errors.contactNo = "Contact number is required";
     if (!formData.dateOfBirth.trim()) errors.dateOfBirth = "Date of birth is required";
     if (!formData.address.trim()) errors.address = "Address is required";
@@ -281,7 +285,7 @@ export const ManageStaffAccounts = () => {
     if (!email) {
       errors.email = "Email is required";
     } else if (!email.endsWith("@deped.gov.ph")) {
-      errors.email = "Employee email must be a @deped.gov.ph address";
+      errors.email = "Faculty email must be a @deped.gov.ph address";
     }
     
     if (selectedRoles.length === 0) {
@@ -351,7 +355,9 @@ export const ManageStaffAccounts = () => {
   const handleUpdateStaff = () => {
     const errors: Partial<Record<keyof typeof emptyFormState, string>> = {};
     if (!formData.firstName.trim()) errors.firstName = "First name is required";
+    else if (!NAME_PATTERN.test(formData.firstName.trim())) errors.firstName = "First name must contain letters only";
     if (!formData.lastName.trim()) errors.lastName = "Last name is required";
+    else if (!NAME_PATTERN.test(formData.lastName.trim())) errors.lastName = "Last name must contain letters only";
     if (!formData.contactNo.trim()) errors.contactNo = "Contact number is required";
 
 
@@ -374,7 +380,7 @@ export const ManageStaffAccounts = () => {
         date_of_birth: formData.dateOfBirth.trim(),
         contact_num: formData.contactNo.trim(),
         address: formData.address.trim(),
-      });
+      }, { skipSuccessFeedback: true });
       await usersApi.updateAccountSettings(editingStaff!.id, {
         account_status: formData.status === "ACTIVE" ? "Active" : "Inactive",
         roles: selectedRoles.map(toApiRole),
@@ -406,7 +412,7 @@ export const ManageStaffAccounts = () => {
       <div className="max-w-6xl mx-auto py-12 px-4">
         <div className="bg-white rounded-lg shadow-md p-8">
           <div className="flex justify-between items-center mb-8">
-            <h1 className="text-3xl font-bold">Employee Accounts</h1>
+            <h1 className="text-3xl font-bold">Faculty Accounts</h1>
             <Button
               className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-6 py-2"
               onClick={() => {
@@ -416,7 +422,7 @@ export const ManageStaffAccounts = () => {
                 setIsAddModalOpen(true);
               }}
             >
-              Add Employee
+              Add Faculty
             </Button>
           </div>
 
@@ -424,7 +430,7 @@ export const ManageStaffAccounts = () => {
           <div className="flex gap-4 mb-6">
             <input
               type="text"
-              placeholder="Search employee name..."
+              placeholder="Search faculty name..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="flex-1 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -473,7 +479,7 @@ export const ManageStaffAccounts = () => {
 
           {/* Table */}
           {isLoading && (
-            <p className="mb-4 text-sm text-gray-500">Loading employee accounts...</p>
+            <p className="mb-4 text-sm text-gray-500">Loading faculty accounts...</p>
           )}
           {filteredStaff.length > 0 && (
             <div className="overflow-x-auto">
@@ -500,7 +506,7 @@ export const ManageStaffAccounts = () => {
                         <button
                           onClick={() => handleEditClick(staff)}
                           className="text-(--button-green) hover:text-(--button-hover-green) transition-colors"
-                          aria-label="Edit employee"
+                          aria-label="Edit faculty"
                         >
                           <Pencil className="h-5 w-5" />
                         </button>
@@ -512,7 +518,7 @@ export const ManageStaffAccounts = () => {
             </div>
           )}
           {!isLoading && filteredStaff.length === 0 && (
-            <p className="text-sm text-gray-500">No employee accounts found.</p>
+            <p className="text-sm text-gray-500">No faculty accounts found.</p>
           )}
         </div>
       </div>
@@ -561,6 +567,7 @@ export const ManageStaffAccounts = () => {
         useEditDisplayStyle
         isEditingSelf={editingStaff?.id === currentUserId}
         isSubmitting={isAddingStaff}
+        submittingLabel="Saving changes..."
         errors={formErrors}
       />
 
@@ -568,9 +575,9 @@ export const ManageStaffAccounts = () => {
         isOpen={isAddConfirmOpen}
         onClose={() => setIsAddConfirmOpen(false)}
         onConfirm={handleAddStaffConfirm}
-        title="Confirm Add Employee"
-        message={`Are you sure you want to add ${formData.firstName} ${formData.lastName} as an employee?`}
-        confirmLabel="Add Employee"
+        title="Confirm Add Faculty"
+        message={`Are you sure you want to add ${formData.firstName} ${formData.lastName} as a faculty member?`}
+        confirmLabel="Add Faculty"
         isLoading={isAddingStaff}
       />
 
@@ -578,9 +585,9 @@ export const ManageStaffAccounts = () => {
         isOpen={isEditConfirmOpen}
         onClose={() => setIsEditConfirmOpen(false)}
         onConfirm={handleUpdateStaffConfirm}
-        title="Confirm Update Employee"
+        title="Confirm Update Faculty"
         message={`Are you sure you want to update the account for ${formData.firstName} ${formData.lastName}?`}
-        confirmLabel="Update Employee"
+        confirmLabel="Update Faculty"
         isLoading={isAddingStaff}
       />
     </div>

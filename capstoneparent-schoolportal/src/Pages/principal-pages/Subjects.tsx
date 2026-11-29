@@ -18,8 +18,8 @@ interface SubjectsProps {
   teachers: TeacherItem[];
   isLoadingTeachers: boolean;
   onBack: () => void;
-  onAssignTeacher: (subject: SubjectItem, teacherId: number) => void;
-  onAssignAdviser: (teacherId: number) => void;
+  onAssignTeacher: (subject: SubjectItem, teacherId: number) => Promise<boolean>;
+  onAssignAdviser: (teacherId: number) => Promise<boolean>;
 }
 
 export const Subjects = ({
@@ -43,6 +43,8 @@ export const Subjects = ({
   const [adviserSearchQuery, setAdviserSearchQuery] = useState('');
   const [selectedAdviser, setSelectedAdviser] = useState<TeacherItem | null>(null);
 
+  const [isAssigning, setIsAssigning] = useState(false);
+
   const [teacherSearchQuery, setTeacherSearchQuery] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherItem | null>(null);
 
@@ -58,22 +60,34 @@ export const Subjects = ({
     teacher.name.toLowerCase().includes(teacherSearchQuery.toLowerCase())
   );
 
-  const handleSubmitAssignAdviser = () => {
-    if (selectedAdviser) {
-      onAssignAdviser(selectedAdviser.id);
-      setSelectedAdviser(null);
-      setAdviserSearchQuery('');
-      setIsAssignAdviserModalOpen(false);
+  const handleSubmitAssignAdviser = async () => {
+    if (!selectedAdviser || isAssigning) return;
+    setIsAssigning(true);
+    try {
+      const assigned = await onAssignAdviser(selectedAdviser.id);
+      if (assigned) {
+        setSelectedAdviser(null);
+        setAdviserSearchQuery('');
+        setIsAssignAdviserModalOpen(false);
+      }
+    } finally {
+      setIsAssigning(false);
     }
   };
 
-  const handleSubmitAssignTeacher = () => {
-    if (selectedTeacher && selectedSubjectForTeacher) {
-      onAssignTeacher(selectedSubjectForTeacher, selectedTeacher.id);
-      setSelectedTeacher(null);
-      setTeacherSearchQuery('');
-      setSelectedSubjectForTeacher(null);
-      setIsAssignTeacherModalOpen(false);
+  const handleSubmitAssignTeacher = async () => {
+    if (!selectedTeacher || !selectedSubjectForTeacher || isAssigning) return;
+    setIsAssigning(true);
+    try {
+      const assigned = await onAssignTeacher(selectedSubjectForTeacher, selectedTeacher.id);
+      if (assigned) {
+        setSelectedTeacher(null);
+        setTeacherSearchQuery('');
+        setSelectedSubjectForTeacher(null);
+        setIsAssignTeacherModalOpen(false);
+      }
+    } finally {
+      setIsAssigning(false);
     }
   };
 
@@ -190,12 +204,13 @@ export const Subjects = ({
         </div>
       </div>
 
-      <Dialog open={isAssignAdviserModalOpen} onOpenChange={setIsAssignAdviserModalOpen}>
+      <Dialog open={isAssignAdviserModalOpen} onOpenChange={(open) => { if (!isAssigning) setIsAssignAdviserModalOpen(open); }}>
         <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
               <DialogTitle className="text-2xl font-bold text-gray-900">Assign Class Adviser</DialogTitle>
               <button
+                disabled={isAssigning}
                 onClick={() => {
                   setIsAssignAdviserModalOpen(false);
                   setSelectedAdviser(null);
@@ -265,16 +280,16 @@ export const Subjects = ({
 
             <Button
               onClick={handleSubmitAssignAdviser}
-              disabled={!selectedAdviser}
+              disabled={!selectedAdviser || isAssigning}
               className="h-12 w-full bg-(--button-green) text-lg font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Assign
+              {isAssigning ? 'Assigning...' : 'Assign'}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isAssignTeacherModalOpen} onOpenChange={setIsAssignTeacherModalOpen}>
+      <Dialog open={isAssignTeacherModalOpen} onOpenChange={(open) => { if (!isAssigning) setIsAssignTeacherModalOpen(open); }}>
         <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
@@ -287,6 +302,7 @@ export const Subjects = ({
                 )}
               </DialogTitle>
               <button
+                disabled={isAssigning}
                 onClick={() => {
                   setIsAssignTeacherModalOpen(false);
                   setSelectedTeacher(null);
@@ -357,10 +373,10 @@ export const Subjects = ({
 
             <Button
               onClick={handleSubmitAssignTeacher}
-              disabled={!selectedTeacher}
+              disabled={!selectedTeacher || isAssigning}
               className="h-12 w-full bg-(--button-green) text-lg font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Assign
+              {isAssigning ? 'Assigning...' : 'Assign'}
             </Button>
           </div>
         </DialogContent>

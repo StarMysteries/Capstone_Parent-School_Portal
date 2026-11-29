@@ -163,6 +163,18 @@ export const parentsApi = {
     });
   },
 
+  revokeRegistration(id: number, remarks: string) {
+    return apiFetch<ApiData<BackendParentRegistration>>(`/parents/registrations/${id}/revoke`, {
+      method: "PATCH",
+      skipSuccessFeedback: true,
+      headers: {
+        ...bearerHeaders(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ remarks }),
+    });
+  },
+
   verifyRegistration(
     id: number,
     payload: VerifyRegistrationPayload,
