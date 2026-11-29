@@ -79,6 +79,12 @@ const parentsController = {
         pr_id: parseInt(id),
         parent_id,
         file_ids,
+        profile: {
+          fname: req.body.fname,
+          lname: req.body.lname,
+          contact_num: req.body.contact_num,
+          address: req.body.address,
+        },
       });
 
       res.status(200).json({
@@ -177,6 +183,38 @@ const parentsController = {
       }
       if (error.message === "Verifier not found") {
         return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
+  async revokeRegistration(req, res, next) {
+    try {
+      const { id } = req.params;
+      const { remarks } = req.body;
+
+      if (!remarks || !remarks.trim()) {
+        return res.status(400).json({
+          message: "Remarks are required when revoking a verification",
+        });
+      }
+
+      const registration = await parentsService.revokeRegistration({
+        pr_id: parseInt(id),
+        remarks: remarks.trim(),
+        revoked_by: req.user.user_id,
+      });
+
+      res.status(200).json({
+        message: "Verification revoked successfully",
+        data: registration,
+      });
+    } catch (error) {
+      if (error.message === "Registration not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      if (error.message === "Only verified registrations can be revoked") {
+        return res.status(409).json({ message: error.message });
       }
       next(error);
     }

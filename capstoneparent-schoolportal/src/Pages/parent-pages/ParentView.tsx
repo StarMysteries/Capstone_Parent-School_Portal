@@ -1,13 +1,15 @@
 import { NavbarParent } from "@/components/parent/NavbarParent";
 import { ApplyRegistrationModal } from "@/components/parent/RegistrationModal";
 import { PendingDetailsModal } from "@/components/parent/PendingDetailsModal";
-import { DeniedDetailsModal } from "@/components/parent/DeniedDetailsModal";
+import { DeniedDetailsModal, type DeniedProfileForm } from "@/components/parent/DeniedDetailsModal";
 import type { PendingUploads, UploadedDoc } from "@/components/parent/parentModalTypes";
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { useParentStore } from "@/lib/store/parentStore";
+import { useAuthStore } from "@/lib/store/authStore";
+import { usersApi } from "@/lib/api/usersApi";
 import type { ParentRegistrationEntry } from "@/lib/api/parentsApi";
 import { validateFiles } from "@/lib/fileValidation";
 import { resolveMediaUrl, wasFeedbackShown } from "@/lib/api/base";
@@ -52,6 +54,13 @@ export const ParentView = () => {
   });
 
   const [deniedUploads, setDeniedUploads] = useState<File[]>([]);
+  const userId = useAuthStore((s) => s.user?.userId);
+  const [deniedProfile, setDeniedProfile] = useState<DeniedProfileForm>({
+    fname: "",
+    lname: "",
+    contact_num: "",
+    address: "",
+  });
 
   const [selectedPreviewName, setSelectedPreviewName] = useState("");
   const [selectedPreviewUrl, setSelectedPreviewUrl] = useState("");
@@ -121,7 +130,31 @@ export const ParentView = () => {
       (pendingUploads.parentBirthCertificate || pendingUploads.governmentId)
   );
 
-  const isDeniedFormValid = deniedUploads.length >= 2;
+  // Files are optional on resubmission (the parent may only be fixing profile details),
+  // but a name and contact number are still required.
+  const isDeniedFormValid = Boolean(
+    deniedProfile.fname.trim() &&
+      deniedProfile.lname.trim() &&
+      deniedProfile.contact_num.trim() &&
+      deniedProfile.address.trim()
+  );
+
+  // Prefill the editable profile fields whenever the denied modal opens.
+  useEffect(() => {
+    if (!isDeniedModalOpen || !userId) return;
+    usersApi
+      .getById(userId)
+      .then((res) => {
+        const u = res.data;
+        setDeniedProfile({
+          fname: u.fname ?? "",
+          lname: u.lname ?? "",
+          contact_num: u.contact_num ?? "",
+          address: u.address ?? "",
+        });
+      })
+      .catch(() => undefined);
+  }, [isDeniedModalOpen, userId]);
 
   const resetPreview = () => {
     setSelectedPreviewName("");
@@ -235,7 +268,11 @@ export const ParentView = () => {
     try {
       const formData = new FormData();
       formData.append("student_ids", JSON.stringify([activeLocalChild.student_id]));
-      
+      formData.append("fname", deniedProfile.fname.trim());
+      formData.append("lname", deniedProfile.lname.trim());
+      formData.append("contact_num", deniedProfile.contact_num.trim());
+      formData.append("address", deniedProfile.address.trim());
+
       deniedUploads.forEach((file) => {
         formData.append("attachments", file);
       });
@@ -469,6 +506,8 @@ export const ParentView = () => {
         onResubmit={handleResubmitDenied}
         onClose={() => setIsDeniedModalOpen(false)}
         isSubmitting={isResubmitting}
+        profile={deniedProfile}
+        onProfileChange={setDeniedProfile}
       />
     </div>
   );

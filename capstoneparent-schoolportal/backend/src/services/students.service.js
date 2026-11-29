@@ -4,7 +4,7 @@ const prisma = require("../config/database");
 const {
   createFailure,
   assertSomethingImportable,
-  parseSex,
+  validateStudentFields,
   LRN_PATTERN,
 } = require("../utils/importResult");
 const {
@@ -452,16 +452,18 @@ const studentsService = {
         continue;
       }
 
-      const sex = parseSex(row?.sex);
-      if (!sex) {
-        fail(
-          "Sex",
-          String(row?.sex ?? "").trim()
-            ? `Invalid Sex "${String(row.sex).trim()}". Use M, F, Male or Female.`
-            : "Sex is required. Use M, F, Male or Female.",
-        );
+      const checked = validateStudentFields({
+        fname,
+        lname,
+        sex: row?.sex,
+        syear_start: row?.syear_start,
+        syear_end: row?.syear_end,
+      });
+      if (checked.error) {
+        fail(checked.error.field, checked.error.reason);
         continue;
       }
+      const { sex, syear_start, syear_end } = checked;
 
       const rawGradeLevel = String(row?.grade_level ?? "").trim();
       if (!rawGradeLevel) {
@@ -477,21 +479,6 @@ const studentsService = {
           "Grade Level",
           `Unknown grade level "${rawGradeLevel}". Use one of: ${validGradeLevelNames.join(", ")}.`,
         );
-        continue;
-      }
-
-      const syear_start = Number.parseInt(row?.syear_start, 10);
-      const syear_end = Number.parseInt(row?.syear_end, 10);
-      if (!String(row?.syear_start ?? "").trim() || !Number.isFinite(syear_start)) {
-        fail("School Year Start", "School Year Start is required and must be a year (e.g. 2025).");
-        continue;
-      }
-      if (!String(row?.syear_end ?? "").trim() || !Number.isFinite(syear_end)) {
-        fail("School Year End", "School Year End is required and must be a year (e.g. 2026).");
-        continue;
-      }
-      if (syear_end < syear_start) {
-        fail("School Year End", "School Year End cannot be earlier than School Year Start.");
         continue;
       }
 

@@ -271,10 +271,48 @@ const sendParentDeniedEmail = async (email, parentName, remarks) => {
   }
 };
 
+/**
+ * Send email when an admin revokes a previously verified parent-child verification
+ */
+const sendParentRevokedEmail = async (email, parentName, remarks) => {
+  try {
+    const safeName = parentName?.trim() || "Parent";
+    const reasonText = remarks?.trim() || "No specific reason provided.";
+
+    const { error } = await resend.emails.send({
+      from: FROM_ADDRESS,
+      to: email,
+      subject: "Your Parent-Child Verification Was Revoked",
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; color: #374151;">
+          <h2 style="color: #dc2626; margin-top: 0;">Verification Revoked</h2>
+          <p>Hello ${safeName},</p>
+          <p>Your parent-child verification has been <strong>revoked</strong>. You can no longer view the student's records in the Parent-School Portal.</p>
+          <div style="margin-top: 16px; padding: 16px; background: #fef2f2; border: 1px solid #fee2e2; border-radius: 8px;">
+            <h3 style="margin: 0 0 8px 0; font-size: 16px; color: #991b1b;">Remarks from Administrator:</h3>
+            <p style="margin: 0; color: #b91c1c;">${reasonText}</p>
+          </div>
+          <p style="margin-top: 20px;">If you believe this was an error, log in to the portal to submit a new verification request.</p>
+        </div>
+      `,
+    });
+
+    if (error) {
+      console.error("[emailUtil] Resend email error:", error);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("[emailUtil] Email sending error:", error);
+    return false;
+  }
+};
+
 module.exports = {
   sendOTPEmail,
   sendPasswordResetEmail,
   sendStaffAccountCreatedEmail,
   sendParentVerifiedEmail,
   sendParentDeniedEmail,
+  sendParentRevokedEmail,
 };

@@ -109,20 +109,27 @@ const normalizeWarnings = (value: unknown): string[] => {
 };
 
 /**
- * Formats a failure as "Row 9 · Math · LRN 123 · Q2: reason". Falls back to
+ * Formats a failure as "Row 9, Q2 column (Math, LRN 123): reason" so the row, the
+ * affected field and the entry are named before the explanation. Falls back to
  * "input: reason" for older failure shapes without structured fields.
  */
 export const formatImportFailure = (failure: ImportFailure): string => {
-  const parts: string[] = [];
+  const where: string[] = [];
   if (failure.row !== undefined) {
-    parts.push(/^\d+$/.test(String(failure.row)) ? `Row ${failure.row}` : String(failure.row));
+    where.push(/^\d+$/.test(String(failure.row)) ? `Row ${failure.row}` : String(failure.row));
   }
-  if (failure.sheet) parts.push(failure.sheet);
-  if (failure.identifier) parts.push(failure.identifier);
-  else if (failure.row === undefined && failure.input) parts.push(failure.input);
-  if (failure.field) parts.push(failure.field);
+  if (failure.field) where.push(`${failure.field} column`);
 
-  return parts.length > 0 ? `${parts.join(' \u00b7 ')}: ${failure.message}` : failure.message;
+  const context: string[] = [];
+  if (failure.sheet) context.push(failure.sheet);
+  if (failure.identifier) context.push(failure.identifier);
+  else if (failure.row === undefined && failure.input) context.push(failure.input);
+
+  if (where.length === 0 && context.length === 0) return failure.message;
+
+  const location = where.join(', ');
+  const entry = context.length > 0 ? ` (${context.join(', ')})` : '';
+  return `${location}${entry}: ${failure.message}`;
 };
 
 const COUNT_KEYS = ['replaced', 'added', 'unchanged', 'failed', 'total', 'totalProcessed'];

@@ -1,7 +1,11 @@
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { deleteFileQuietly, deleteOrphanedFiles, refreshSignedUrl } = require("../utils/supabaseStorage");
-const { sendParentVerifiedEmail, sendParentDeniedEmail } = require("../utils/emailUtil");
+const {
+  sendParentVerifiedEmail,
+  sendParentDeniedEmail,
+  sendParentRevokedEmail,
+} = require("../utils/emailUtil");
 // Pending registrations are kept for 7 days so admins and parents
 // can review the submitted files before the record is auto-purged.
 const PENDING_REGISTRATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -287,7 +291,7 @@ const parentsService = {
     return parentsService.refreshRegistrationFileUrls(registration);
   },
 
-  async resubmitRegistration({ pr_id, parent_id, file_ids }) {
+  async resubmitRegistration({ pr_id, parent_id, file_ids, profile = {} }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
     const registration = await prisma.parentRegistration.findUnique({
@@ -305,25 +309,90 @@ const parentsService = {
       throw new Error("Only denied registrations can be resubmitted");
     }
 
+    // Only the profile fields the parent is allowed to correct on resubmission.
+    const profileData = {};
+    for (const field of ["fname", "lname", "contact_num", "address"]) {
+      if (typeof profile[field] === "string" && profile[field].trim()) {
+        profileData[field] = profile[field].trim();
+      }
+    }
+
     // Update registration status and remove links to old files (records were already deleted upon denial)
-    return prisma.parentRegistration.update({
-      where: { pr_id },
-      data: {
-        status: "PENDING",
-        remarks: null,
-        submitted_at: new Date(),
-        files: {
-          deleteMany: {}, // Remove any remaining links
-          create: (file_ids || []).map((fileId) => ({
-            file_id: fileId,
-          })),
+    return prisma.$transaction(async (tx) => {
+      if (Object.keys(profileData).length > 0) {
+        await tx.user.update({ where: { user_id: parent_id }, data: profileData });
+      }
+
+      return tx.parentRegistration.update({
+        where: { pr_id },
+        data: {
+          status: "PENDING",
+          remarks: null,
+          submitted_at: new Date(),
+          files: {
+            deleteMany: {}, // Remove any remaining links
+            create: (file_ids || []).map((fileId) => ({
+              file_id: fileId,
+            })),
+          },
         },
-      },
-      include: {
-        students: { include: { student: true } },
-        files: { include: { file: true } },
+        include: {
+          students: { include: { student: true } },
+          files: { include: { file: true } },
+        },
+      });
+    });
+  },
+
+  // Turn a VERIFIED registration back into DENIED. Parent access checks require
+  // status VERIFIED, so access to the students' records stops immediately.
+  async revokeRegistration({ pr_id, remarks, revoked_by }) {
+    const existing = await prisma.parentRegistration.findUnique({
+      where: { pr_id },
+      select: { status: true },
+    });
+    if (!existing) throw new Error("Registration not found");
+    if (existing.status !== "VERIFIED") {
+      throw new Error("Only verified registrations can be revoked");
+    }
+
+    const claimed = await prisma.parentRegistration.updateMany({
+      where: { pr_id, status: "VERIFIED" },
+      data: {
+        status: "DENIED",
+        remarks,
+        verified_by: revoked_by,
+        verified_at: new Date(),
       },
     });
+    if (claimed.count === 0) {
+      throw new Error("Only verified registrations can be revoked");
+    }
+
+    const registration = await prisma.parentRegistration.findUnique({
+      where: { pr_id },
+      include: {
+        parent: {
+          select: { user_id: true, fname: true, lname: true, email: true },
+        },
+        students: { include: { student: true } },
+      },
+    });
+
+    // Email is best-effort: the status change has already committed.
+    try {
+      if (registration.parent?.email) {
+        const parentName =
+          `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
+        await sendParentRevokedEmail(registration.parent.email, parentName, remarks);
+      }
+    } catch (error) {
+      console.error(
+        `[revokeRegistration] Failed sending revoke email for PR_ID ${pr_id}: ${error.message}`,
+      );
+    }
+
+    return registration;
   },
 
   async verifyRegistration({ pr_id, status, remarks, verified_by }) {

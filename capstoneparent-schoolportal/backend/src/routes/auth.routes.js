@@ -84,8 +84,16 @@ router.post(
     body("password")
       .isLength({ min: 8, max: 72 })
       .withMessage("Password must be between 8 and 72 characters"),
-    body("fname").notEmpty().trim(),
-    body("lname").notEmpty().trim(),
+    body("fname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("First name must contain letters only"),
+    body("lname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("Last name must contain letters only"),
     body("contact_num").notEmpty().isNumeric(),
     body("address").notEmpty(),
     body("date_of_birth")
@@ -106,7 +114,7 @@ router.post(
         return [];
       })
       .isArray({ min: 1 })
-      .withMessage("Employee must have at least one role"),
+      .withMessage("Faculty must have at least one role"),
     body("roles.*")
       .isIn(["Librarian", "Teacher", "Admin", "Principal"])
       .withMessage(
