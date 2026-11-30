@@ -1,5 +1,6 @@
 const studentsService = require("../services/students.service");
 const XLSX = require("xlsx");
+const { readCsvWorkbook } = require("../utils/csvReader");
 const {
   buildImportBody,
   sendImportError,
@@ -62,8 +63,8 @@ const studentsController = {
 
   async lookupStudents(req, res, next) {
     try {
-      const { q } = req.query;
-      const results = await studentsService.lookupStudents(q, req.user);
+      const { q, clist_id } = req.query;
+      const results = await studentsService.lookupStudents(q, req.user, clist_id);
       res.status(200).json({ data: results });
     } catch (error) {
       next(error);
@@ -133,7 +134,7 @@ const studentsController = {
       if (error.message === "Grade level not found") {
         return res.status(404).json({ message: error.message });
       }
-      if (error.message === "A student with this LRN already exists") {
+      if (error.message === "A student with this LRN already exists for this school year") {
         return res.status(409).json({ message: error.message });
       }
       next(error);
@@ -159,7 +160,7 @@ const studentsController = {
 
       let worksheetRows = [];
       try {
-        const workbook = XLSX.read(req.file.buffer, { type: "buffer", raw: true });
+        const workbook = readCsvWorkbook(req.file.buffer);
         const firstSheetName = workbook.SheetNames[0];
         if (!firstSheetName) {
           return fileError(
@@ -295,7 +296,7 @@ const studentsController = {
       if (error.message === "Grade level not found") {
         return res.status(404).json({ message: error.message });
       }
-      if (error.message === "A student with this LRN already exists") {
+      if (error.message === "A student with this LRN already exists for this school year") {
         return res.status(409).json({ message: error.message });
       }
       next(error);

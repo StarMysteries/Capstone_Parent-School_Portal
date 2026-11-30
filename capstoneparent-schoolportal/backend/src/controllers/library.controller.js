@@ -122,6 +122,28 @@ const libraryController = {
     }
   },
 
+  async addCopies(req, res, next) {
+    try {
+      const result = await libraryService.addCopies({
+        item_id: parseInt(req.params.id),
+        copy_codes: req.body.copy_codes,
+      });
+
+      res.status(201).json({
+        message: "Copies added successfully",
+        data: result,
+      });
+    } catch (error) {
+      if (error.message === "Material not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      if (error.message === "Copy code already exists for this material") {
+        return res.status(409).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
   async addCopy(req, res, next) {
     try {
       const { id } = req.params;

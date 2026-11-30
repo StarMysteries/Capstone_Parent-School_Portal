@@ -101,10 +101,10 @@ export const fetchStudents = async (page = 1, limit = 100, classId?: number): Pr
   }
 };
 
-export const lookupStudents = async (query: string): Promise<StudentLookupResult[]> => {
+export const lookupStudents = async (query: string, classId?: number): Promise<StudentLookupResult[]> => {
   try {
     const result = await apiFetch<{ data: any[] }>(
-      `/students/lookup?q=${encodeURIComponent(query)}`,
+      `/students/lookup?q=${encodeURIComponent(query)}${classId ? `&clist_id=${classId}` : ''}`,
       { headers: bearerHeaders() }
     );
 

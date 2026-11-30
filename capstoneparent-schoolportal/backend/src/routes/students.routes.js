@@ -41,6 +41,7 @@ router.get(
       .withMessage("Search query is required")
       .isLength({ min: 1, max: 100 })
       .withMessage("Search query must be between 1 and 100 characters"),
+    query("clist_id").optional().isInt({ min: 1 }),
   ],
   validate,
   studentsController.lookupStudents,
@@ -120,7 +121,7 @@ router.post(
 // Import students via CSV
 router.post(
   "/import",
-  authorize("Admin", "Principal"),
+  authorize("Admin", "Principal", "Teacher"),
   upload.single("file"),
   validate,
   studentsController.importStudents,

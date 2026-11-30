@@ -195,7 +195,7 @@ export const EditPartnershipAndEventsModal = ({
       isOpen={isOpen}
       onClose={onClose}
       title=""
-      contentClassName="max-w-4xl overflow-hidden p-0"
+      contentClassName="max-h-[92vh] max-w-4xl overflow-y-auto p-0"
     >
       <div className="bg-[#fff6bf] px-7 py-6 md:px-8 md:py-7">
         <div className="mb-6 flex items-start justify-between">
@@ -240,8 +240,8 @@ export const EditPartnershipAndEventsModal = ({
             <FormInputError message={errors.description} />
           </div>
 
-          <div className="relative min-h-72">
-            <div className="max-w-60 space-y-2">
+          <div className="flex min-h-80 items-end justify-between gap-4">
+            <div className="max-w-60 space-y-2 self-start">
               <p className="text-sm font-medium text-gray-700">File upload is required</p>
               <p className="text-sm text-gray-500">One file can be uploaded here</p>
               <p className="text-xs text-gray-400">Accepted: JPEG, PNG · Max 10 MB</p>
@@ -291,7 +291,7 @@ export const EditPartnershipAndEventsModal = ({
               )}
             </div>
 
-            <div className="absolute bottom-0 right-0">
+            <div className="shrink-0">
               <Button
                 onClick={handleSave}
                 disabled={

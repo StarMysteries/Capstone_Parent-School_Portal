@@ -91,6 +91,9 @@ const normalizeSex = (sex) => {
   return "M";
 };
 
+// A student record is unique per LRN and school year.
+const studentYearKey = (lrn, syearStart, syearEnd) => `${lrn}|${syearStart}|${syearEnd}`;
+
 const isClassImportStudentUnchanged = (existingStudent, payload) =>
   existingStudent &&
   existingStudent.fname === payload.fname &&
@@ -336,7 +339,7 @@ const pickQuarters = (record) => ({
 const quartersChanged = (oldValues, newValues) =>
   GRADE_QUARTERS.some((key) => (oldValues[key] ?? null) !== (newValues[key] ?? null));
 
-const GRADE_IMPORT_TX_OPTIONS = { timeout: 60000, maxWait: 10000 };
+const GRADE_IMPORT_TX_OPTIONS = { timeout: 120000, maxWait: 10000 };
 
 const isPrivilegedImporter = (user) =>
   (user?.roles ?? []).some((entry) => ["Admin", "Principal"].includes(entry.role));
@@ -455,10 +458,17 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
   const students = await prisma.student.findMany({
     where: { lrn_number: { in: candidates.map((row) => row.lrn) } },
     select: { student_id: true, lrn_number: true },
+    orderBy: { syear_start: "asc" },
   });
-  const studentIdByLrn = new Map(
-    students.map((student) => [String(student.lrn_number), student.student_id]),
-  );
+  // The same LRN can exist for several school years: prefer the record in scope, else the latest year.
+  const studentIdByLrn = new Map();
+  for (const student of students) {
+    const key = String(student.lrn_number);
+    if (allowedStudentIds && studentIdByLrn.has(key) && !allowedStudentIds.has(student.student_id)) {
+      continue;
+    }
+    studentIdByLrn.set(key, student.student_id);
+  }
 
   const existingRecords = await prisma.subjectRecordStudent.findMany({
     where: {
@@ -1782,8 +1792,12 @@ const classesService = {
           throw new Error("First name, last name, and LRN are required");
         }
 
-        const existingStudent = await tx.student.findUnique({
-          where: { lrn_number: String(lrn_number).trim() },
+        const existingStudent = await tx.student.findFirst({
+          where: {
+            lrn_number: String(lrn_number).trim(),
+            syear_start: targetStartYear,
+            syear_end: targetEndYear,
+          },
         });
 
         if (existingStudent) {
@@ -2379,7 +2393,10 @@ const classesService = {
     });
 
     const existingStudentByKey = new Map(
-      existingStudents.map((student) => [student.lrn_number, student]),
+      existingStudents.map((student) => [
+        studentYearKey(student.lrn_number, student.syear_start, student.syear_end),
+        student,
+      ]),
     );
 
     const classSubjects = await prisma.classListSubjectRecord.findMany({
@@ -2407,7 +2424,8 @@ const classesService = {
       let unchanged = 0;
 
       for (const row of normalizedRows) {
-        const existingStudent = existingStudentByKey.get(row.lrn_number);
+        const rowKey = studentYearKey(row.lrn_number, row.syear_start, row.syear_end);
+        const existingStudent = existingStudentByKey.get(rowKey);
         const payload = {
           fname: row.fname,
           lname: row.lname,
@@ -2456,7 +2474,7 @@ const classesService = {
               });
 
           enrolledStudents.push(updatedStudent);
-          existingStudentByKey.set(row.lrn_number, updatedStudent);
+          existingStudentByKey.set(rowKey, updatedStudent);
 
           if (alreadyEnrolled) {
             replaced += 1;
@@ -2467,7 +2485,7 @@ const classesService = {
         }
 
         const createdStudent = await tx.student.create({ data: payload });
-        existingStudentByKey.set(row.lrn_number, createdStudent);
+        existingStudentByKey.set(rowKey, createdStudent);
         enrolledStudents.push(createdStudent);
         added += 1;
       }

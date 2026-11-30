@@ -118,7 +118,6 @@ export const classesApi = {
       `/classes/${classId}/import-students`,
       {
         method: "POST",
-        successMessage: "Student list uploaded successfully.",
         skipErrorFeedback: true,
         headers: bearerHeaders(),
         body: formData,

@@ -62,6 +62,7 @@ export const ParentView = () => {
     address: "",
   });
 
+  const [schoolYearFilter, setSchoolYearFilter] = useState("");
   const [selectedPreviewName, setSelectedPreviewName] = useState("");
   const [selectedPreviewUrl, setSelectedPreviewUrl] = useState("");
 
@@ -89,6 +90,8 @@ export const ParentView = () => {
         lname: student.lname,
         lrn_number: student.lrn_number,
         grade_level: student.grade_level ?? undefined,
+        syear_start: student.syear_start,
+        syear_end: student.syear_end,
         status: reg.status,
         date_submitted: reg.submitted_at,
         remarks: reg.remarks,
@@ -109,6 +112,17 @@ export const ParentView = () => {
 
   // Final merged list: verified first (they come from getMyChildren), then pending/denied
   const allCards: ChildCard[] = [...verifiedCards, ...registrationCards];
+
+  const schoolYearOptions = Array.from(
+    new Set(
+      allCards
+        .filter((c) => c.syear_start && c.syear_end)
+        .map((c) => `${c.syear_start}-${c.syear_end}`),
+    ),
+  ).sort((a, b) => b.localeCompare(a));
+  const visibleCards = schoolYearFilter
+    ? allCards.filter((c) => `${c.syear_start}-${c.syear_end}` === schoolYearFilter)
+    : allCards;
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
   const getStatusBadgeColor = (status: string) => {
@@ -250,7 +264,7 @@ export const ParentView = () => {
       await submitRegistration(formData);
       setIsApplyModalOpen(false);
       resetApplyForm();
-      showSuccess("Registration submitted successfully.");
+      showSuccess("Application sent successfully.");
     } catch (err: unknown) {
       // apiFetch already shows API errors; only cover failures it did not report.
       if (!wasFeedbackShown(err)) {
@@ -350,6 +364,25 @@ export const ParentView = () => {
             </ul>
           </div>
 
+          <div className="mb-6 flex items-center gap-3">
+            <label htmlFor="school-year-filter" className="font-semibold text-black">
+              School Year:
+            </label>
+            <select
+              id="school-year-filter"
+              value={schoolYearFilter}
+              onChange={(e) => setSchoolYearFilter(e.target.value)}
+              className="border border-black bg-white px-3 py-2 text-black"
+            >
+              <option value="">All school years</option>
+              {schoolYearOptions.map((sy) => (
+                <option key={sy} value={sy}>
+                  {sy}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Child Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {loading ? (
@@ -357,11 +390,11 @@ export const ParentView = () => {
                 <div className="animate-spin rounded-full h-12 w-12 border-4 border-gray-200 border-t-[#4eb862]"></div>
                 <p className="mt-4 text-gray-600 font-medium">Fetching student data...</p>
               </div>
-            ) : allCards.length === 0 ? (
+            ) : visibleCards.length === 0 ? (
               <div className="col-span-full text-center p-8 text-gray-500 italic border-2 border-dashed border-gray-300 rounded-lg">
                 No child data found. Please apply for registration.
               </div>
-            ) : allCards.map((card) => {
+            ) : visibleCards.map((card) => {
               const fullName = `${card.fname} ${card.lname}`;
               const status = card.status;
               

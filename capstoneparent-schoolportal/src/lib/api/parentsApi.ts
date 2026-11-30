@@ -92,6 +92,8 @@ export interface ParentRegistrationEntry {
       fname: string;
       lname: string;
       lrn_number: string;
+      syear_start?: number;
+      syear_end?: number;
       grade_level?: { grade_level: string } | null;
     };
   }[];

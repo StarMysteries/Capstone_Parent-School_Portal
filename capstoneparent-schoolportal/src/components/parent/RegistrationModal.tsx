@@ -139,8 +139,8 @@ export const ApplyRegistrationModal = ({
   ].filter(Boolean).length;
 
   const getValidationError = (): string => {
-    if (uploadedCount === 0) {
-      return "Error: Please upload at least 2 files, including the child's birth certificate.";
+    if (uploadedCount < 2) {
+      return "Error: Please upload at least 2 files.";
     }
     if (!pendingUploads.childBirthCertificate) {
       return "Error: The child's birth certificate is required.";
@@ -175,7 +175,7 @@ export const ApplyRegistrationModal = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
       <div className="w-full max-w-3xl max-h-[90vh] rounded-xl p-6 sm:p-10 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
         <div className="flex items-start justify-between mb-8">
-          <h2 className="text-3xl sm:text-4xl font-bold text-black font-sans leading-tight">Apply for Registration</h2>
+          <h2 className="text-3xl sm:text-4xl font-bold text-black font-sans leading-tight">Apply for child records</h2>
           <button
             type="button"
             onClick={() => {

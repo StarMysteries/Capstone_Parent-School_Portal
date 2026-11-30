@@ -134,7 +134,7 @@ export const StudentAddModal = ({
     setLookupMessage('');
 
     try {
-      const results = await lookupStudents(query);
+      const results = await lookupStudents(query, selectedClass?.id);
       setLookupResults(results);
       setSelectedStudentId(null);
 

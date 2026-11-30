@@ -43,7 +43,7 @@ export const DeniedDetailsModal = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
-      <div className="w-full max-w-3xl rounded-xl p-8 sm:p-10 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
+      <div className="w-full max-w-5xl max-h-[90vh] rounded-xl p-6 sm:p-8 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
         {/* Header */}
         <div className="flex items-start justify-between mb-6">
           <h2 className="text-4xl font-bold text-black font-sans">Details</h2>

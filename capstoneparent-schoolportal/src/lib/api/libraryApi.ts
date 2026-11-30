@@ -87,6 +87,14 @@ export const libraryApi = {
       successMessage: "Copy added successfully",
     }),
 
+  addCopies: (id: number, copy_codes: number[]) =>
+    apiFetch<ApiData<{ added: number }>>(`/library/materials/${id}/copies/bulk`, {
+      method: "POST",
+      headers: { ...bearerHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ copy_codes }),
+      successMessage: "Copies added successfully",
+    }),
+
   updateCopyStatus: (
     copyId: number,
     data: { status: MaterialStatus; condition?: string }

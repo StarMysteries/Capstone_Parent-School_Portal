@@ -2,6 +2,7 @@ const classesService = require("../services/classes.service");
 const path = require("path");
 const fs = require("fs");
 const XLSX = require("xlsx");
+const { readCsvWorkbook } = require("../utils/csvReader");
 const {
   ImportError,
   buildImportBody,
@@ -26,7 +27,7 @@ const sendTemplateFile = (res, filename) => {
 const readCsvRows = (buffer) => {
   let workbook;
   try {
-    workbook = XLSX.read(buffer, { type: "buffer", raw: true });
+    workbook = readCsvWorkbook(buffer);
   } catch {
     throw new ImportError(
       "The CSV file is corrupt or unreadable. Re-export the student list as .csv and upload it again.",
@@ -108,10 +109,9 @@ const findHeaderIndex = (headers, aliases) =>
 const isBlankRow = (cols) => !cols.some((cell) => toCellValue(cell));
 
 // Maps data rows (skipping blank ones) and tags each with its Excel row number (header = row 1).
-// Grade sheets are read from row 3 and attendance sheets from row 4 (1-based);
-// rows above that hold the template title and instructions.
-const GRADES_START_ROW = 3;
-const ATTENDANCE_START_ROW = 4;
+// Grade and attendance sheets are both read from row 1 (1-based).
+const GRADES_START_ROW = 1;
+const ATTENDANCE_START_ROW = 1;
 
 const mapDataRows = (worksheetRows, startIndex, mapper, rowOffset = 0) => {
   const mapped = [];
@@ -260,8 +260,6 @@ const createSubjectTeacherTemplateDataUrl = () => {
   const workbook = XLSX.utils.book_new();
 
   const gradesSheet = XLSX.utils.aoa_to_sheet([
-    ["Subject Teacher Grades Template"],
-    ["Enter the header row on row 3 and the student grades from row 5."],
     ["LRN Number", "Student Name", "Subject Name", "", "", ""],
     ["", "", "Q1", "Q2", "Q3", "Q4"],
   ]);
@@ -276,8 +274,6 @@ const createClassAdviserTemplateDataUrl = () => {
   const workbook = XLSX.utils.book_new();
 
   const gradesSheet = XLSX.utils.aoa_to_sheet([
-    ["Class Adviser Grades Template"],
-    ["Enter the header row on row 3: subject names, with Q1-Q4 in the row below."],
     [
       "LRN Number",
       "Subject 1",
@@ -295,9 +291,6 @@ const createClassAdviserTemplateDataUrl = () => {
     ],
   ]);
   const attendanceSheet = XLSX.utils.aoa_to_sheet([
-    ["Class Adviser Attendance Template"],
-    ["Enter the school days per month and attendance in the rows below the header."],
-    [""],
     [
       "LRN Number",
       "Jun",
