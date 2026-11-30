@@ -183,3 +183,22 @@ export const resolveImportSummary = (response: unknown): ImportSummaryData | nul
 
   return resolved;
 };
+
+const MAX_ERROR_ROWS = 50;
+
+/**
+ * Builds the file-level import error text. When the backend sent per-row
+ * failures, lists them (up to 50) as "intro First problems: a | b | c" so the
+ * error modal shows one bullet per row instead of the server's 3-row sample.
+ */
+export const describeImportError = (error: unknown, fallback: string): string => {
+  const message = error instanceof Error && error.message ? error.message : fallback;
+  const failures = normalizeFailures((error as { failures?: unknown })?.failures);
+  if (failures.length === 0) return message;
+
+  const intro = message.split('First problems:')[0].trim();
+  const shown = failures.slice(0, MAX_ERROR_ROWS).map(formatImportFailure);
+  const more =
+    failures.length > MAX_ERROR_ROWS ? [`...and ${failures.length - MAX_ERROR_ROWS} more row(s)`] : [];
+  return `${intro} First problems: ${[...shown, ...more].join(' | ')}`;
+};

@@ -7,6 +7,7 @@ import { validateFiles } from "@/lib/fileValidation";
 import { ActionConfirmationModal } from "../general/ActionConfirmationModal";
 import { ImportResultModal } from "../general/ImportResultModal";
 import {
+  describeImportError,
   emptyImportSummary,
   resolveImportSummary,
   type ImportSummaryData,
@@ -101,9 +102,7 @@ export const StudentBatchUploadModal = ({
         fileInputRef.current.value = "";
       }
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error && err.message ? err.message : "Failed to upload student CSV.",
-      );
+      setErrorMessage(describeImportError(err, "Failed to upload student CSV."));
     }
   };
 
