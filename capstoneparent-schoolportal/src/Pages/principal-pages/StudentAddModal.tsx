@@ -13,6 +13,7 @@ import { ImportResultModal } from '@/components/general/ImportResultModal';
 import { validateFiles } from '@/lib/fileValidation';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 import {
+  describeImportError,
   emptyImportSummary,
   resolveImportSummary,
   type ImportSummaryData,
@@ -229,9 +230,7 @@ export const StudentAddModal = ({
         fileInputRef.current.value = '';
       }
     } catch (error) {
-      setBatchError(
-        error instanceof Error && error.message ? error.message : 'Failed to upload student CSV.',
-      );
+      setBatchError(describeImportError(error, 'Failed to upload student CSV.'));
     } finally {
       setIsSubmitting(false);
     }

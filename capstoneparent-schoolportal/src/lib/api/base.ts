@@ -61,11 +61,14 @@ interface ApiFetchOptions extends RequestInit {
  */
 export class ApiError extends Error {
   feedbackShown: boolean;
+  /** Structured per-row import failures from the backend, when present. */
+  failures?: unknown[];
 
-  constructor(message: string, feedbackShown = false) {
+  constructor(message: string, feedbackShown = false, failures?: unknown[]) {
     super(message);
     this.name = "ApiError";
     this.feedbackShown = feedbackShown;
+    this.failures = failures;
   }
 }
 
@@ -145,7 +148,11 @@ export async function apiFetch<T>(
       useApiFeedbackStore.getState().showError(errorMessage || msg);
     }
 
-    throw new ApiError(msg, showFeedback);
+    throw new ApiError(
+      msg,
+      showFeedback,
+      Array.isArray(data?.failures) ? data.failures : undefined,
+    );
   }
 
   if (isMutation && !skipSuccessFeedback) {
