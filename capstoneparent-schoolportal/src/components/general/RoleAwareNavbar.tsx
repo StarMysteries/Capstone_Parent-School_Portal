@@ -112,7 +112,7 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     announcementActivePaths: ["/announcements"],
     // Parent uses a plain link instead of a Records dropdown
     customNavLink: {
-      label: "Apply for child records",
+      label: "Learn about your child",
       to: "/parentview",
       activePaths: [
         "/parentview",
