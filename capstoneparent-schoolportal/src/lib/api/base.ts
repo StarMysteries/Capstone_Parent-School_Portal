@@ -123,6 +123,8 @@ export async function apiFetch<T>(
           ? `Server error (${res.status}). Please try again.`
           : `Request failed: ${res.status}`;
     const msg =
+      (res.status === 429 &&
+        "Too many requests. Please wait a moment and try again.") ||
       (typeof data?.message === "string" && data.message) ||
       (typeof data?.error === "string" && data.error) ||
       fallbackMsg;
@@ -136,7 +138,9 @@ export async function apiFetch<T>(
       throw new ApiError("Session expired", true);
     }
 
-    const showFeedback = isMutation && !skipErrorFeedback;
+    // Rate-limit errors are shown for every request type, GETs included.
+    const showFeedback =
+      (isMutation || res.status === 429) && !skipErrorFeedback;
     if (showFeedback) {
       useApiFeedbackStore.getState().showError(errorMessage || msg);
     }

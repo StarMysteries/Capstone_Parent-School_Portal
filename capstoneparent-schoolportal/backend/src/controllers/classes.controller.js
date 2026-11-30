@@ -1168,6 +1168,9 @@ const classesController = {
         data: subject,
       });
     } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
       if (error.message === "Class not found") {
         return res.status(404).json({ message: error.message });
       }
@@ -1209,6 +1212,9 @@ const classesController = {
         data: subject,
       });
     } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
       if (
         error.message === "Subject record not found" ||
         error.message === "Teacher not found"
@@ -1232,6 +1238,9 @@ const classesController = {
         data: student,
       });
     } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
       if (error.message === "Class not found") {
         return res.status(404).json({ message: error.message });
       }

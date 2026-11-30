@@ -240,7 +240,7 @@ export const EditPartnershipAndEventsModal = ({
             <FormInputError message={errors.description} />
           </div>
 
-          <div className="relative min-h-45">
+          <div className="relative min-h-72">
             <div className="max-w-60 space-y-2">
               <p className="text-sm font-medium text-gray-700">File upload is required</p>
               <p className="text-sm text-gray-500">One file can be uploaded here</p>
