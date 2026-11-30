@@ -156,9 +156,10 @@ const validateStudentFields = ({ fname, lname, sex, syear_start, syear_end }, de
   }
 
   const rawSex = String(sex ?? "").trim();
-  if (!rawSex) return fieldError("Sex", "Sex is required. Enter F (female) or M (male).");
-  if (!/^[fm]$/i.test(rawSex)) {
-    return fieldError("Sex", `Sex must be F or M (found "${rawSex}").`);
+  if (!rawSex) return fieldError("Sex", "Sex is required. Enter Male or Female (or M or F).");
+  const normalizedSex = parseSex(rawSex);
+  if (!normalizedSex) {
+    return fieldError("Sex", `Sex must be Male, Female, M or F (found "${rawSex}").`);
   }
 
   const years = {};
@@ -192,7 +193,7 @@ const validateStudentFields = ({ fname, lname, sex, syear_start, syear_end }, de
     );
   }
 
-  return { sex: rawSex.toUpperCase(), ...years };
+  return { sex: normalizedSex, ...years };
 };
 
 const describeMissingColumns = (missing, expected) =>

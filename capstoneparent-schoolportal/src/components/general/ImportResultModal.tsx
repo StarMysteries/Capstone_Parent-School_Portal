@@ -65,6 +65,13 @@ export const ImportResultModal = ({
     return null;
   }
 
+  // "Intro. First problems: Row 3 ... | Row 4 ..." -> intro + one bullet per problem.
+  const errorLines = (errorMessage ?? '')
+    .replace(/(First problems?:)\s*/, '$1|')
+    .split('|')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
   const status: ImportStatus = errorMessage || !summary ? 'failed' : getStatus(summary);
   const { title, icon: StatusIcon, className: statusClass } = statusConfig[status];
   const warnings = summary?.warnings ?? [];
@@ -86,9 +93,20 @@ export const ImportResultModal = ({
           {errorMessage || !summary ? (
             <>
               <DialogDescription className="sr-only">The file could not be imported.</DialogDescription>
-              <p className="mt-5 break-words rounded-md border border-red-200 bg-red-50 p-4 text-base text-red-700">
-                {errorMessage}
-              </p>
+              <div className="mt-5 break-words rounded-md border border-red-200 bg-red-50 p-4 text-base text-red-700">
+                {errorLines.length > 1 ? (
+                  <>
+                    <p className="font-semibold">{errorLines[0]}</p>
+                    <ul className="mt-2 list-disc space-y-1 pl-6 text-sm">
+                      {errorLines.slice(1).map((line, index) => (
+                        <li key={`${line}-${index}`}>{line}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p>{errorMessage}</p>
+                )}
+              </div>
             </>
           ) : (
             <>

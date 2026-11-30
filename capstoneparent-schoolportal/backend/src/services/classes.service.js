@@ -146,8 +146,57 @@ const assertAdviserFree = async (db, adviserId, syearStart, excludeClassId) => {
     },
   });
   if (existing) {
-    throw new Error(
+    throw conflict(
       `${existing.adviser.fname} ${existing.adviser.lname} is already class adviser of ${existing.grade_level.grade_level} - ${existing.section.section_name} for SY ${existing.syear_start}-${existing.syear_end}`,
+    );
+  }
+};
+
+const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
+
+const conflict = (message) => Object.assign(new Error(message), { status: 409 });
+
+const describeClass = (c) =>
+  `${c.grade_level.grade_level} - ${c.section.section_name} for SY ${c.syear_start}-${c.syear_end}`;
+
+// An adviser of a self-contained grade (K-2) teaches every subject of that class,
+// so they cannot teach in any other class during the same school year.
+const assertNotSelfContainedAdviserElsewhere = async (db, teacherId, syearStart, ownClassId) => {
+  const advised = await db.classList.findMany({
+    where: {
+      class_adviser: teacherId,
+      syear_start: syearStart,
+      ...(ownClassId ? { NOT: { clist_id: ownClassId } } : {}),
+    },
+    include: { grade_level: true, section: true, adviser: { select: { fname: true, lname: true } } },
+  });
+  const blocking = advised.find((c) => isSelfContainedGrade(c.grade_level.grade_level));
+  if (blocking) {
+    throw conflict(
+      `${blocking.adviser.fname} ${blocking.adviser.lname} is class adviser of ${describeClass(blocking)} and handles all its subjects, so they cannot be assigned as subject teacher of another class in the same school year`,
+    );
+  }
+};
+
+// Reverse check: a teacher already teaching subjects elsewhere cannot become a K-2 adviser.
+const assertNotSubjectTeacherElsewhere = async (db, teacherId, syearStart, ownClassId) => {
+  const link = await db.classListSubjectRecord.findFirst({
+    where: {
+      subject_record: { subject_teacher: teacherId },
+      class_list: {
+        syear_start: syearStart,
+        ...(ownClassId ? { NOT: { clist_id: ownClassId } } : {}),
+      },
+    },
+    include: {
+      class_list: { include: { grade_level: true, section: true } },
+      subject_record: { include: { teacher: { select: { fname: true, lname: true } } } },
+    },
+  });
+  if (link) {
+    const t = link.subject_record.teacher;
+    throw conflict(
+      `${t.fname} ${t.lname} is already subject teacher of ${describeClass(link.class_list)} and cannot be class adviser of a class that handles all subjects in the same school year`,
     );
   }
 };
@@ -1377,6 +1426,9 @@ const classesService = {
 
     await assertActiveUser(prisma, class_adviser, "Adviser");
     await assertAdviserFree(prisma, class_adviser, syear_start);
+    if (isSelfContainedGrade(gradeLevel.grade_level)) {
+      await assertNotSubjectTeacherElsewhere(prisma, class_adviser, syear_start);
+    }
 
     const existingClass = await prisma.classList.findFirst({
       where: { gl_id, section_id, syear_start },
@@ -1484,6 +1536,10 @@ const classesService = {
         await assertActiveUser(prisma, nextAdviser, "Adviser");
       }
       await assertAdviserFree(prisma, nextAdviser, nextYearStart, classId);
+      const nextGrade = await prisma.gradeLevel.findUnique({ where: { gl_id: nextGlId } });
+      if (isSelfContainedGrade(nextGrade?.grade_level)) {
+        await assertNotSubjectTeacherElsewhere(prisma, nextAdviser, nextYearStart, classId);
+      }
     }
 
     return prisma.$transaction(async (tx) => {
@@ -1554,16 +1610,26 @@ const classesService = {
       "Class not found",
     );
 
-    if (subject_teacher !== undefined && subject_teacher !== null) {
-      await assertActiveUser(prisma, subject_teacher, "Teacher");
-    }
-
     const classGrade = await prisma.gradeLevel.findUnique({
       where: { gl_id: classData.gl_id },
     });
-    const defaultTeacher = isSelfContainedGrade(classGrade?.grade_level)
-      ? classData.class_adviser
-      : null;
+    const selfContained = isSelfContainedGrade(classGrade?.grade_level);
+    const defaultTeacher = selfContained ? classData.class_adviser : null;
+
+    if (subject_teacher !== undefined && subject_teacher !== null) {
+      if (selfContained && subject_teacher !== classData.class_adviser) {
+        throw conflict(
+          `Subjects of ${classGrade.grade_level} are taught by the class adviser and cannot be assigned to another teacher`,
+        );
+      }
+      await assertActiveUser(prisma, subject_teacher, "Teacher");
+      await assertNotSelfContainedAdviserElsewhere(
+        prisma,
+        subject_teacher,
+        classData.syear_start,
+        classId,
+      );
+    }
 
     return prisma.$transaction(async (tx) => {
       const subjectRecord = await tx.subjectRecord.create({
@@ -1628,12 +1694,30 @@ const classesService = {
   },
 
   async assignTeacherToSubject(subjectId, teacherId) {
-    await findOrThrow(
-      () => prisma.subjectRecord.findUnique({ where: { srecord_id: subjectId } }),
+    const subject = await findOrThrow(
+      () =>
+        prisma.subjectRecord.findUnique({
+          where: { srecord_id: subjectId },
+          include: {
+            class_lists: {
+              include: { class_list: { include: { grade_level: true } } },
+            },
+          },
+        }),
       "Subject record not found",
     );
 
     await assertActiveUser(prisma, teacherId, "Teacher");
+
+    for (const link of subject.class_lists) {
+      const cls = link.class_list;
+      if (isSelfContainedGrade(cls.grade_level.grade_level) && cls.class_adviser !== teacherId) {
+        throw conflict(
+          `Subjects of ${cls.grade_level.grade_level} are taught by the class adviser and cannot be assigned to another teacher`,
+        );
+      }
+      await assertNotSelfContainedAdviserElsewhere(prisma, teacherId, cls.syear_start, cls.clist_id);
+    }
 
     return prisma.subjectRecord.update({
       where: { srecord_id: subjectId },
@@ -1664,6 +1748,15 @@ const classesService = {
       studentData;
     const targetStartYear = parseInt(syear_start) || classData.syear_start;
     const targetEndYear = parseInt(syear_end) || classData.syear_end;
+
+    if (targetEndYear !== targetStartYear + 1) {
+      throw badRequest("School Year End must be 1 year after School Year Start");
+    }
+    if (targetStartYear !== classData.syear_start || targetEndYear !== classData.syear_end) {
+      throw badRequest(
+        `School year ${targetStartYear}-${targetEndYear} does not match this class list (SY ${classData.syear_start}-${classData.syear_end})`,
+      );
+    }
 
     return prisma.$transaction(async (tx) => {
       let student;
@@ -2244,6 +2337,14 @@ const classesService = {
         continue;
       }
       const { sex, syear_start, syear_end } = checked;
+
+      if (syear_start !== classData.syear_start || syear_end !== classData.syear_end) {
+        fail(
+          "School Year Start",
+          `School year ${syear_start}-${syear_end} does not match this class list (SY ${classData.syear_start}-${classData.syear_end}).`,
+        );
+        continue;
+      }
 
       if (firstRowByLrn.has(lrn)) {
         fail("LRN Number", `Duplicate LRN in this file (first used on row ${firstRowByLrn.get(lrn)}).`);

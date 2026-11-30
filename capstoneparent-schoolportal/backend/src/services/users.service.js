@@ -219,13 +219,17 @@ const usersService = {
       throw new Error("User not found");
     }
 
-    if (account_status && existingUser.account_status === account_status) {
+    // Same status is only an error for a status-only request; a role change on
+    // an already-active/inactive account must go through.
+    const statusUnchanged =
+      account_status && existingUser.account_status === account_status;
+    if (statusUnchanged && !roles) {
       throw new Error(`User account is already ${account_status}`);
     }
 
     return prisma.$transaction(async (tx) => {
       // Update account_status when provided
-      if (account_status) {
+      if (account_status && !statusUnchanged) {
         await tx.user.update({
           where: { user_id: userId },
           data: { account_status },

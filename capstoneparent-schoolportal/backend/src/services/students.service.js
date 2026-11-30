@@ -581,7 +581,7 @@ const studentsService = {
       }
 
       return { ids, added, replaced, unchanged };
-    });
+    }, { timeout: 60000, maxWait: 10000 });
 
     const students = await prisma.student.findMany({
       where: { student_id: { in: importSummary.ids } },
