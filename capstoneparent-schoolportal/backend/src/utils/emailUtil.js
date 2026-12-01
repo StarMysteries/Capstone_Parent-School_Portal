@@ -192,7 +192,12 @@ const sendStaffAccountCreatedEmail = async (
 /**
  * Send parent verification approval email
  */
-const sendParentVerifiedEmail = async (email, parentName, studentNames = []) => {
+const sendParentVerifiedEmail = async (
+  email,
+  parentName,
+  studentNames = [],
+  { wasAlreadyActive = false } = {},
+) => {
   try {
     const safeName = parentName?.trim() || "Parent";
     const studentsList =
@@ -201,13 +206,15 @@ const sendParentVerifiedEmail = async (email, parentName, studentNames = []) => 
     const { error } = await resend.emails.send({
       from: FROM_ADDRESS,
       to: email,
-      subject: "Your Parent Account Has Been Verified",
+      subject: wasAlreadyActive
+        ? "Access Granted"
+        : "Your Parent Account Has Been Verified",
       html: `
         <div style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; color: #374151;">
-          <h2 style="color: #111827; margin-top: 0;">Account Verified</h2>
+          <h2 style="color: #111827; margin-top: 0;">${wasAlreadyActive ? "Access Granted" : "Account Verified"}</h2>
           <p>Hello ${safeName},</p>
-          <p>Your parent account has been verified and is now active.</p>
-          <p>You now have access to the <strong>class schedule, grades, and library records</strong> of ${studentsList}, the student(s) you applied registration for.</p>
+          ${wasAlreadyActive ? "" : "<p>Your parent account has been verified and is now active.</p>"}
+          <p>You now have access to the <strong>class schedule, grades, and library records</strong> of ${studentsList}${wasAlreadyActive ? "" : ", the student(s) you applied registration for"}.</p>
           <div style="margin: 24px 0;">
             <a href="${LOGIN_URL}" style="display: inline-block; padding: 12px 24px; background-color: #10b981; color: white; text-decoration: none; border-radius: 5px; font-weight: bold;">Login to Portal</a>
           </div>

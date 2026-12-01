@@ -81,8 +81,7 @@ export const ManageStudents = () => {
   const canManageStudents =
     role === "admin" || role === "teacher" || role === "principal";
   const canCreateStudents = canManageStudents;
-  // Backend restricts student updates to Admin and Principal; imports also allow Teacher.
-  const canEditStudents = role === "admin" || role === "principal";
+  const canEditStudents = canManageStudents;
   const canBatchAddStudents = canManageStudents;
 
   const [students, setStudents] = useState<StudentRecord[]>([]);

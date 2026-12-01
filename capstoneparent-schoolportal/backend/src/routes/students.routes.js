@@ -130,7 +130,7 @@ router.post(
 // Update student
 router.put(
   "/:id",
-  authorize("Admin", "Principal"),
+  authorize("Admin", "Principal", "Teacher"),
   [
     param("id").isInt(),
     body("fname").optional().trim(),

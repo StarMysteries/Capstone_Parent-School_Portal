@@ -346,7 +346,7 @@ export const ParentView = () => {
             onClick={openApplyModal}
           >
             <span>APPLY FOR</span>
-            <span>REGISTRATION</span>
+            <span>CHILD RECORDS</span>
           </Button>
         </div>
 

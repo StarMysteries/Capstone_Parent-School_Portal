@@ -30,6 +30,28 @@ const PENDING_REGISTRATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  */
 
 const parentsService = {
+  // A VERIFIED registration grants access to every Student record sharing the
+  // registered child's lrn_number (one record per school year).
+  async getAccessibleLrns(parent_id) {
+    const registered = await prisma.parentRegistrationStudent.findMany({
+      where: { registration: { parent_id, status: "VERIFIED" } },
+      select: { student: { select: { lrn_number: true } } },
+    });
+    return [...new Set(registered.map((r) => r.student.lrn_number))];
+  },
+
+  async assertChildAccess(parent_id, student_id) {
+    const lrns = await parentsService.getAccessibleLrns(parent_id);
+    const student =
+      lrns.length > 0
+        ? await prisma.student.findFirst({
+            where: { student_id, lrn_number: { in: lrns } },
+            select: { student_id: true },
+          })
+        : null;
+    if (!student) throw new Error("Access denied to this student record");
+  },
+
   async purgeExpiredPendingRegistrations() {
     const cutoff = new Date(Date.now() - PENDING_REGISTRATION_TTL_MS);
     const expiredRegistrations = await prisma.parentRegistration.findMany({
@@ -453,6 +475,8 @@ const parentsService = {
       },
     });
 
+    const wasAlreadyActive = existingRegistration.parent?.account_status === "Active";
+
     if (status === "VERIFIED" && registration.parent) {
       await prisma.user.update({
         where: { user_id: registration.parent.user_id },
@@ -482,6 +506,7 @@ const parentsService = {
           registration.parent.email,
           parentName,
           studentNames,
+          { wasAlreadyActive },
         );
       }
 
@@ -507,65 +532,51 @@ const parentsService = {
       "Parent not found",
     );
 
-    const verifiedRegistrations = await prisma.parentRegistration.findMany({
-      where: { parent_id: parentId, status: "VERIFIED" },
+    const lrns = await parentsService.getAccessibleLrns(parentId);
+    if (lrns.length === 0) return [];
+
+    const students = await prisma.student.findMany({
+      where: { lrn_number: { in: lrns } },
       include: {
-        students: {
+        grade_level: true,
+        // Section & adviser come from ClassList, not directly on Student
+        class_lists: {
+          take: 1,
+          orderBy: { class_list: { syear_start: "desc" } },
           include: {
-            student: {
+            class_list: {
               include: {
-                grade_level: true,
-                // Section & adviser come from ClassList, not directly on Student
-                class_lists: {
-                  take: 1,
-                  orderBy: { class_list: { syear_start: "desc" } },
-                  include: {
-                    class_list: {
-                      include: {
-                        section: true,
-                        adviser: {
-                          select: { user_id: true, fname: true, lname: true },
-                        },
-                      },
-                    },
-                  },
+                section: true,
+                adviser: {
+                  select: { user_id: true, fname: true, lname: true },
                 },
               },
             },
           },
         },
       },
+      orderBy: [{ lrn_number: "asc" }, { syear_start: "desc" }],
     });
 
-    return verifiedRegistrations.flatMap((reg) =>
-      reg.students.map((s) => {
-        const student = s.student;
-        // Lift section & adviser from the most recent ClassList entry
-        const latestClassList = student.class_lists?.[0]?.class_list ?? null;
-        return {
-          ...student,
-          section: latestClassList
-            ? {
-                section_name: latestClassList.section?.section_name ?? null,
-                adviser: latestClassList.adviser ?? null,
-              }
-            : null,
-        };
-      }),
-    );
+    return students.map((student) => {
+      // Lift section & adviser from the most recent ClassList entry
+      const latestClassList = student.class_lists?.[0]?.class_list ?? null;
+      return {
+        ...student,
+        section: latestClassList
+          ? {
+              section_name: latestClassList.section?.section_name ?? null,
+              adviser: latestClassList.adviser ?? null,
+            }
+          : null,
+      };
+    });
   },
 
   async getChildGrades({ parent_id, student_id }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     return prisma.subjectRecordStudent.findMany({
       where: { student_id },
@@ -587,14 +598,7 @@ const parentsService = {
   async getChildAttendance({ parent_id, student_id }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     return prisma.attendanceRecord.findMany({
       where: { student_id },
@@ -605,14 +609,7 @@ const parentsService = {
   async getChildSchedule({ parent_id, student_id }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     // Find the class list the student is currently in
     const studentEnrollment = await prisma.classListStudent.findFirst({
@@ -671,14 +668,7 @@ const parentsService = {
   async getChildLibraryRecords({ parent_id, student_id, page = 1, limit = 10 }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
