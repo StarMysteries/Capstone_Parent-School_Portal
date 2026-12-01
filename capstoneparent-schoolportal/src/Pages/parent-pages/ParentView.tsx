@@ -338,15 +338,15 @@ export const ParentView = () => {
 
       {/* Main Content */}
       <main className="px-6 py-12">
-        {/* Apply for Registration Button */}
+        {/* Apply For Child Records Button */}
         <div className="flex justify-center mb-12 mt-4">
           <Button
             className="text-white px-8 py-6 rounded-md text-lg font-bold shadow hover:bg-green-600 flex flex-col items-center justify-center leading-tight tracking-wider"
             style={{ backgroundColor: "#4eb862" }}
             onClick={openApplyModal}
           >
-            <span>APPLY FOR</span>
-            <span>CHILD RECORDS</span>
+            <span>Apply For</span>
+            <span>Child Records</span>
           </Button>
         </div>
 
