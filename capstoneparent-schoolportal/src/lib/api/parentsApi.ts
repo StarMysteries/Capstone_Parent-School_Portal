@@ -232,6 +232,7 @@ export function normalizeRegistration(registration: BackendParentRegistration) {
   return {
     id: registration.pr_id,
     parentName,
+    email: registration.parent.email,
     contactNumber: registration.parent.contact_num,
     address: registration.parent.address ?? "",
     studentNames: registration.students.map(({ student }) => {

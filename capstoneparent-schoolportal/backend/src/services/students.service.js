@@ -92,43 +92,22 @@ const studentsService = {
   },
 
   /**
-   * Teacher-only users may read only students in a class they advise or in a
-   * subject record they teach. Admin/Principal are unrestricted.
-   * Returns true when access is allowed.
+   * Admin, Principal and Teacher can see every student (Manage Students is
+   * shared by all three). Returns true when access is allowed.
    */
-  async canAccessStudent(user, studentId) {
+  async canAccessStudent(user, _studentId) {
     const roles = (user?.roles || []).map((r) => r.role);
-    if (roles.includes("Admin") || roles.includes("Principal")) return true;
-    if (!roles.includes("Teacher")) return false;
-
-    const match = await prisma.student.findFirst({
-      where: {
-        student_id: studentId,
-        OR: [
-          { class_lists: { some: { class_list: { class_adviser: user.user_id } } } },
-          { subject_records: { some: { subject_record: { subject_teacher: user.user_id } } } },
-        ],
-      },
-      select: { student_id: true },
-    });
-    return Boolean(match);
+    return ["Admin", "Principal", "Teacher"].some((role) => roles.includes(role));
   },
 
   /**
-   * Prisma where-fragment limiting students to those a Teacher advises or
-   * teaches. Returns null for Admin/Principal (unrestricted); users without
-   * any of those roles match nothing.
+   * Prisma where-fragment restricting student visibility. Returns null for
+   * Admin/Principal/Teacher (unrestricted); other users match nothing.
    */
   studentAccessFilter(user) {
     const roles = (user?.roles || []).map((r) => r.role);
-    if (roles.includes("Admin") || roles.includes("Principal")) return null;
-    if (!roles.includes("Teacher")) return { student_id: -1 };
-    return {
-      OR: [
-        { class_lists: { some: { class_list: { class_adviser: user.user_id } } } },
-        { subject_records: { some: { subject_record: { subject_teacher: user.user_id } } } },
-      ],
-    };
+    if (["Admin", "Principal", "Teacher"].some((role) => roles.includes(role))) return null;
+    return { student_id: -1 };
   },
 
   async lookupStudents(queryText, user, clistId) {

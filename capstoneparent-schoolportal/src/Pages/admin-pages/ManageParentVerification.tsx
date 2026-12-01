@@ -90,6 +90,7 @@ export const ManageParentVerification = () => {
 
       return [
         verification.parentName,
+        verification.email,
         verification.contactNumber,
         verification.address,
         verification.studentNames.join(" "),

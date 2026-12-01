@@ -10,6 +10,7 @@ export interface ParentVerificationFile {
 export interface ParentVerificationRecord {
 	id: number;
 	parentName: string;
+	email: string;
 	contactNumber: string;
 	address: string;
 	studentNames: string[];
@@ -99,6 +100,9 @@ export const ParentsVerificationModal = ({
           <div className="grid gap-x-6 gap-y-4 text-lg leading-tight sm:grid-cols-[170px_1fr] sm:text-[18px]">
             <div className="font-bold text-black">Parent&apos;s name:</div>
             <div className="text-black">{verification.parentName}</div>
+
+            <div className="font-bold text-black">Parent&apos;s Email:</div>
+            <div className="break-all text-black">{verification.email}</div>
 
             <div className="font-bold text-black">Parent&apos;s Contact No:</div>
             <div className="text-black">{verification.contactNumber}</div>

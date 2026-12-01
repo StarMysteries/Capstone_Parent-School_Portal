@@ -1,3 +1,4 @@
+const { Prisma } = require("@prisma/client");
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { applyFileReplacement, refreshSignedUrl } = require("../utils/supabaseStorage");
@@ -589,6 +590,8 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
   return prepared;
 };
 
+const GRADE_UPDATE_CHUNK_SIZE = 500;
+
 const applySubjectGradeImport = async (tx, prepared) => {
   if (prepared.createPayloads.length > 0) {
     await tx.subjectRecordStudent.createMany({
@@ -598,14 +601,23 @@ const applySubjectGradeImport = async (tx, prepared) => {
   }
 
   if (prepared.updatePayloads.length > 0) {
-    await Promise.all(
-      prepared.updatePayloads.map((updatePayload) =>
-        tx.subjectRecordStudent.update({
-          where: { srs_id: updatePayload.srs_id },
-          data: updatePayload.data,
-        }),
-      ),
-    );
+    // One UPDATE ... FROM (VALUES ...) per chunk instead of one query per row:
+    // large imports (40+ students x 8 subjects) otherwise outlast the transaction.
+    for (let i = 0; i < prepared.updatePayloads.length; i += GRADE_UPDATE_CHUNK_SIZE) {
+      const chunk = prepared.updatePayloads.slice(i, i + GRADE_UPDATE_CHUNK_SIZE);
+      const values = Prisma.join(
+        chunk.map(
+          ({ srs_id, data }) =>
+            Prisma.sql`(${srs_id}::int, ${data.q1_grade}::int, ${data.q2_grade}::int, ${data.q3_grade}::int, ${data.q4_grade}::int, ${data.avg_grade}::int, ${data.remarks}::"SubjectRemarks")`,
+        ),
+      );
+      await tx.$executeRaw`
+        UPDATE "subject_record_students" AS t
+        SET q1_grade = v.q1, q2_grade = v.q2, q3_grade = v.q3, q4_grade = v.q4,
+            avg_grade = v.avg, remarks = v.remarks
+        FROM (VALUES ${values}) AS v(srs_id, q1, q2, q3, q4, avg, remarks)
+        WHERE t.srs_id = v.srs_id`;
+    }
   }
 
   if (prepared.auditPayloads.length > 0) {
@@ -2484,10 +2496,15 @@ const classesService = {
           continue;
         }
 
-        const createdStudent = await tx.student.create({ data: payload });
-        existingStudentByKey.set(rowKey, createdStudent);
-        enrolledStudents.push(createdStudent);
-        added += 1;
+        // Class list imports only enroll students already in the students table.
+        failures.push(
+          createFailure({
+            row: row.rowNumber,
+            identifier: row.lrn_number,
+            field: "LRN Number",
+            reason: `No student with this LRN exists for SY ${row.syear_start}-${row.syear_end}. Add the student under Manage Students first.`,
+          }),
+        );
       }
 
       assertSomethingImportable({ added, replaced, unchanged }, failures);

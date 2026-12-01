@@ -151,9 +151,9 @@ export const Subjects = ({
         </div>
 
         <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="max-h-[60vh] overflow-auto">
             <table className="w-full min-w-[600px]">
-              <thead className="bg-gray-100">
+              <thead className="sticky top-0 z-10 bg-gray-100">
                 <tr>
                   <th className="px-6 py-3 text-left text-sm font-bold uppercase tracking-wider text-gray-900">
                     Subject Name
