@@ -195,16 +195,32 @@ router.delete('/:id',
 
 // Add subject to class
 router.post('/:id/subjects',
-  authorize('Admin', 'Principal', 'Teacher'),
+  authorize('Admin', 'Principal'),
   [
     param('id').isInt(),
-    body('subject_name').notEmpty(),
+    body('subject_id').isInt(),
     body('time_start').optional().matches(timePattern),
     body('time_end').optional().matches(timePattern),
     body('subject_teacher').optional().isInt()
   ],
   validate,
   classesController.addSubjectToClass
+);
+
+// Subjects the class's grade level allows and the class does not have yet
+router.get('/:id/available-subjects',
+  authorize('Admin', 'Principal'),
+  param('id').isInt(),
+  validate,
+  classesController.getAvailableSubjectsForClass
+);
+
+// Remove subject from class
+router.delete('/:id/subjects/:srecordId',
+  authorize('Admin', 'Principal'),
+  [param('id').isInt(), param('srecordId').isInt()],
+  validate,
+  classesController.removeSubjectFromClass
 );
 
 // Get class subjects

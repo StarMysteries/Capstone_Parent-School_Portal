@@ -23,8 +23,12 @@ import { useClassData } from '@/Pages/principal-pages/hooks/useClassData';
 import {
   addClass,
   assignClassAdviser,
+  addSubjectToClass,
   assignTeacherToSubject,
+  fetchAvailableSubjects,
   removeStudentFromClass,
+  removeSubjectFromClass,
+  type AvailableSubject,
   updateClass,
 } from '@/Pages/principal-pages/services/api';
 import type { ClassItem, SubjectItem, Student } from '@/Pages/principal-pages/types';
@@ -360,6 +364,33 @@ export const ManageClassLists = () => {
   const handleAssignTeacher = (subject: SubjectItem, teacherId: number) =>
     handleAssignSubjectTeacher(subject, teacherId);
 
+  const handleLoadAvailableSubjects = () =>
+    selectedClass ? fetchAvailableSubjects(selectedClass.id) : Promise.resolve([]);
+
+  const handleAddSubject = async (subject: AvailableSubject) => {
+    if (!selectedClass) return false;
+    try {
+      await addSubjectToClass(selectedClass.id, subject);
+      await reloadSubjects();
+      return true;
+    } catch (error) {
+      console.error('Failed to add subject:', error);
+      return false;
+    }
+  };
+
+  const handleRemoveSubject = async (subject: SubjectItem) => {
+    if (!selectedClass) return false;
+    try {
+      await removeSubjectFromClass(selectedClass.id, subject.id);
+      await reloadSubjects();
+      return true;
+    } catch (error) {
+      console.error('Failed to remove subject:', error);
+      return false;
+    }
+  };
+
   const handleRemoveStudent = (student: Student) => {
     if (!selectedClass) return;
     setStudentToRemove(student);
@@ -672,6 +703,9 @@ export const ManageClassLists = () => {
                     onBack={() => setSelectedClass(null)}
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
+                    onLoadAvailableSubjects={handleLoadAvailableSubjects}
+                    onAddSubject={handleAddSubject}
+                    onRemoveSubject={handleRemoveSubject}
                   />
                 </TabsContent>
 

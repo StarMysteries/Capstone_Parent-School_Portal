@@ -1624,13 +1624,49 @@ const classesService = {
     return true;
   },
 
+  // Subjects assigned to this class's grade level in Manage Subjects that the
+  // class does not have yet.
+  async getAvailableSubjectsForClass(classId) {
+    const classData = await findOrThrow(
+      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
+      "Class not found",
+    );
+
+    return prisma.subject.findMany({
+      where: {
+        deleted_at: null,
+        grade_levels: { some: { gl_id: classData.gl_id } },
+        subject_records: { none: { class_lists: { some: { clist_id: classId } } } },
+      },
+      select: { subject_id: true, name: true },
+      orderBy: { name: "asc" },
+    });
+  },
+
   async addSubjectToClass(classId, subjectData) {
-    const { subject_name, time_start, time_end, subject_teacher } = subjectData;
+    const { time_start, time_end, subject_teacher } = subjectData;
+    const subject_id = parseInt(subjectData.subject_id, 10);
 
     const classData = await findOrThrow(
       () => prisma.classList.findUnique({ where: { clist_id: classId } }),
       "Class not found",
     );
+
+    const allowed = await prisma.gradeLevelSubject.findFirst({
+      where: { gl_id: classData.gl_id, subject_id, subject: { deleted_at: null } },
+      include: { subject: { select: { name: true } } },
+    });
+    if (!allowed) {
+      throw badRequest("Subject is not assigned to this class's grade level");
+    }
+    const alreadyInClass = await prisma.classListSubjectRecord.findFirst({
+      where: { clist_id: classId, subject_record: { subject_id } },
+      select: { clsr_id: true },
+    });
+    if (alreadyInClass) {
+      throw conflict("Subject is already in this class");
+    }
+    const subject_name = allowed.subject.name;
 
     const classGrade = await prisma.gradeLevel.findUnique({
       where: { gl_id: classData.gl_id },
@@ -1657,6 +1693,7 @@ const classesService = {
       const subjectRecord = await tx.subjectRecord.create({
         data: {
           subject_name,
+          subject_id,
           time_start: createSubjectRecordTime(time_start, DEFAULT_SUBJECT_TIME_START),
           time_end: createSubjectRecordTime(time_end, DEFAULT_SUBJECT_TIME_END),
           subject_teacher: subject_teacher ?? defaultTeacher,
@@ -1684,6 +1721,17 @@ const classesService = {
 
       return subjectRecord;
     });
+  },
+
+  async removeSubjectFromClass(classId, srecordId) {
+    const link = await prisma.classListSubjectRecord.findFirst({
+      where: { clist_id: classId, srecord_id: srecordId },
+      select: { clsr_id: true },
+    });
+    if (!link) throw new Error("Subject not found in this class");
+
+    // Cascades to the class link and the subject's student grade rows.
+    await prisma.subjectRecord.delete({ where: { srecord_id: srecordId } });
   },
 
   async getClassSubjects(classId) {

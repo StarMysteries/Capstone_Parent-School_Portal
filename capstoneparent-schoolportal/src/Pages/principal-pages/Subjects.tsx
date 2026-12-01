@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Search, UserPlus, X, ArrowLeft } from 'lucide-react';
+import { Search, UserPlus, X, ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { ActionConfirmationModal } from '@/components/general/ActionConfirmationModal';
 import {
   Dialog,
   DialogContent,
@@ -10,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { ClassItem, SubjectItem, TeacherItem } from '@/Pages/principal-pages/types';
+import type { AvailableSubject } from '@/Pages/principal-pages/services/api';
 
 interface SubjectsProps {
   selectedClass: ClassItem;
@@ -20,6 +22,9 @@ interface SubjectsProps {
   onBack: () => void;
   onAssignTeacher: (subject: SubjectItem, teacherId: number) => Promise<boolean>;
   onAssignAdviser: (teacherId: number) => Promise<boolean>;
+  onLoadAvailableSubjects: () => Promise<AvailableSubject[]>;
+  onAddSubject: (subject: AvailableSubject) => Promise<boolean>;
+  onRemoveSubject: (subject: SubjectItem) => Promise<boolean>;
 }
 
 export const Subjects = ({
@@ -31,6 +36,9 @@ export const Subjects = ({
   onBack,
   onAssignTeacher,
   onAssignAdviser,
+  onLoadAvailableSubjects,
+  onAddSubject,
+  onRemoveSubject,
 }: SubjectsProps) => {
   const [searchQuery, setSearchQuery] = useState('');
   const hasActiveFilters = searchQuery.trim() !== '';
@@ -44,6 +52,46 @@ export const Subjects = ({
   const [selectedAdviser, setSelectedAdviser] = useState<TeacherItem | null>(null);
 
   const [isAssigning, setIsAssigning] = useState(false);
+
+  const [isAddSubjectModalOpen, setIsAddSubjectModalOpen] = useState(false);
+  const [availableSubjects, setAvailableSubjects] = useState<AvailableSubject[]>([]);
+  const [isLoadingAvailable, setIsLoadingAvailable] = useState(false);
+  const [subjectToRemove, setSubjectToRemove] = useState<SubjectItem | null>(null);
+
+  const handleOpenAddSubject = async () => {
+    setIsAddSubjectModalOpen(true);
+    setIsLoadingAvailable(true);
+    try {
+      setAvailableSubjects(await onLoadAvailableSubjects());
+    } catch {
+      setAvailableSubjects([]);
+    } finally {
+      setIsLoadingAvailable(false);
+    }
+  };
+
+  const handlePickSubject = async (subject: AvailableSubject) => {
+    if (isAssigning) return;
+    setIsAssigning(true);
+    try {
+      if (await onAddSubject(subject)) {
+        setAvailableSubjects((prev) => prev.filter((s) => s.subject_id !== subject.subject_id));
+      }
+    } finally {
+      setIsAssigning(false);
+    }
+  };
+
+  const handleConfirmRemoveSubject = async () => {
+    if (!subjectToRemove || isAssigning) return;
+    setIsAssigning(true);
+    try {
+      await onRemoveSubject(subjectToRemove);
+    } finally {
+      setIsAssigning(false);
+      setSubjectToRemove(null);
+    }
+  };
 
   const [teacherSearchQuery, setTeacherSearchQuery] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherItem | null>(null);
@@ -147,6 +195,13 @@ export const Subjects = ({
               <UserPlus className="h-5 w-5" />
               Assign Class Adviser
             </Button>
+            <Button
+              className="bg-(--button-green) text-white hover:bg-green-700"
+              onClick={handleOpenAddSubject}
+            >
+              <Plus className="h-5 w-5" />
+              Add Subject
+            </Button>
           </div>
         </div>
 
@@ -187,6 +242,13 @@ export const Subjects = ({
                           >
                             <UserPlus className="h-5 w-5 text-gray-600" />
                           </button>
+                          <button
+                            onClick={() => setSubjectToRemove(subject)}
+                            className="rounded-full p-2 transition-colors hover:bg-gray-100"
+                            title="Remove Subject"
+                          >
+                            <Trash2 className="h-5 w-5 text-red-600" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -203,6 +265,66 @@ export const Subjects = ({
           </div>
         </div>
       </div>
+
+      <Dialog open={isAddSubjectModalOpen} onOpenChange={(open) => { if (!isAssigning) setIsAddSubjectModalOpen(open); }}>
+        <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
+          <DialogHeader className="p-6 pb-4">
+            <div className="flex items-center justify-between">
+              <DialogTitle className="text-2xl font-bold text-gray-900">
+                Add Subject
+                <span className="mt-1 block text-base font-normal text-gray-600">
+                  Subjects assigned to {selectedClass.grade}
+                </span>
+              </DialogTitle>
+              <button
+                disabled={isAssigning}
+                onClick={() => setIsAddSubjectModalOpen(false)}
+                className="text-red-600 hover:text-red-700 transition-colors"
+              >
+                <X className="h-8 w-8 font-bold" strokeWidth={3} />
+              </button>
+            </div>
+            <DialogDescription className="sr-only">
+              Choose a subject assigned to this grade level to add to the class.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="px-6 pb-6">
+            <div className="max-h-[300px] overflow-y-auto rounded-lg border-2 border-gray-300 bg-white">
+              {isLoadingAvailable ? (
+                <div className="p-4 text-center text-gray-500">Loading subjects...</div>
+              ) : availableSubjects.length > 0 ? (
+                <div className="divide-y divide-gray-200">
+                  {availableSubjects.map((subject) => (
+                    <button
+                      key={subject.subject_id}
+                      disabled={isAssigning}
+                      onClick={() => handlePickSubject(subject)}
+                      className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      <span className="text-gray-900">{subject.name}</span>
+                      <Plus className="h-4 w-4 text-gray-600" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-4 text-center text-gray-500">
+                  No more subjects available for this grade level
+                </div>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <ActionConfirmationModal
+        isOpen={subjectToRemove !== null}
+        onClose={() => setSubjectToRemove(null)}
+        onConfirm={handleConfirmRemoveSubject}
+        title="Confirm Remove Subject"
+        message={`Are you sure you want to remove ${subjectToRemove?.name} from this class? Its grades will be deleted.`}
+        confirmLabel="Remove Subject"
+        isLoading={isAssigning}
+      />
 
       <Dialog open={isAssignAdviserModalOpen} onOpenChange={(open) => { if (!isAssigning) setIsAssignAdviserModalOpen(open); }}>
         <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>

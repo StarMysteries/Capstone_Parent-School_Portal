@@ -1174,6 +1174,35 @@ const classesController = {
     }
   },
 
+  async getAvailableSubjectsForClass(req, res, next) {
+    try {
+      const data = await classesService.getAvailableSubjectsForClass(
+        parseInt(req.params.id),
+      );
+      res.status(200).json({ data });
+    } catch (error) {
+      if (error.message === "Class not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
+  async removeSubjectFromClass(req, res, next) {
+    try {
+      await classesService.removeSubjectFromClass(
+        parseInt(req.params.id),
+        parseInt(req.params.srecordId),
+      );
+      res.status(200).json({ message: "Subject removed from class successfully" });
+    } catch (error) {
+      if (error.message === "Subject not found in this class") {
+        return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
   async getClassSubjects(req, res, next) {
     try {
       const { id } = req.params;

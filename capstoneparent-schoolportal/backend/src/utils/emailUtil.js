@@ -149,7 +149,7 @@ const sendStaffAccountCreatedEmail = async (
     const roleText =
       Array.isArray(roles) && roles.length > 0 ? roles.join(", ") : "Staff";
 
-    const { error } = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from: FROM_ADDRESS,
       to: email,
       subject: "Your Staff Account Has Been Created",
@@ -171,7 +171,7 @@ const sendStaffAccountCreatedEmail = async (
             <p style="margin: 0;"><a href="${LOGIN_URL}" style="display: inline-block; padding: 8px 16px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 4px; font-weight: bold;">Login to Portal</a></p>
           </div>
           <div style="margin-top: 24px; font-size: 14px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 16px;">
-            <p>Please change your password after your first successful login.</p>
+            <p><strong>Important:</strong> For your security, please change your password right after you log in for the first time.</p>
           </div>
         </div>
       `,
@@ -182,6 +182,7 @@ const sendStaffAccountCreatedEmail = async (
       return false;
     }
 
+    console.log(`[emailUtil] Staff account email accepted by Resend for ${email} (id: ${data?.id})`);
     return true;
   } catch (error) {
     console.error("Email sending error:", error);

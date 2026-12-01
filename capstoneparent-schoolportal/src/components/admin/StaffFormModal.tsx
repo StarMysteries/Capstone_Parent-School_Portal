@@ -27,7 +27,6 @@ interface StaffFormModalProps {
   selectedRoles: string[];
   availableRoles: string[];
   onToggleRole: (role: string) => void;
-  temporaryPassword?: string;
   showStatusField?: boolean;
   isSubmitting?: boolean;
   submittingLabel?: string;
@@ -50,7 +49,6 @@ export const StaffFormModal = ({
   selectedRoles,
   availableRoles,
   onToggleRole,
-  temporaryPassword,
   showStatusField = true,
   isSubmitting = false,
   submittingLabel = "Adding...",
@@ -191,18 +189,6 @@ export const StaffFormModal = ({
             {renderError("email")}
           </div>
         </div>
-        {temporaryPassword ? (
-          <div className={rowClassName}>
-            <p className={labelClassName}>
-              Temporary
-              <br />
-              Password:
-            </p>
-            <p className="px-1 py-2 font-mono text-[32px] leading-none text-black">
-              {temporaryPassword}
-            </p>
-          </div>
-        ) : null}
         <div className="grid grid-cols-[170px_1fr] gap-3 pt-1">
           <p className={labelClassName}>Role/s:</p>
           <div className="flex flex-col gap-2">

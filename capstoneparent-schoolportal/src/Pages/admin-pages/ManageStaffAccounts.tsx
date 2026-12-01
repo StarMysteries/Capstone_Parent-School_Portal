@@ -540,7 +540,6 @@ export const ManageStaffAccounts = () => {
         selectedRoles={selectedRoles}
         availableRoles={availableRoles}
         onToggleRole={toggleRole}
-        temporaryPassword={generatedTemporaryPassword}
         showStatusField={false}
         isSubmitting={isAddingStaff}
         errors={formErrors}
