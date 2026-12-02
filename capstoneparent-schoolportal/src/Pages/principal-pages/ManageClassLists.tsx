@@ -1048,7 +1048,7 @@ export const ManageClassLists = () => {
                 }
                 setEditFormData({ ...editFormData, schoolYearEnd: value });
               }}
-              disabled={isSubmitting}
+              disabled
             >
               <SelectTrigger className="w-full h-12 bg-white border-gray-300">
                 <SelectValue />

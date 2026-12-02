@@ -16,6 +16,35 @@ const {
 } = require("../utils/emailUtil");
 const usersService = require("./users.service");
 
+// ─── Trusted Devices ────────────────────────────────────────────────────────
+const MAX_TRUSTED_DEVICES = 5;
+
+/** Create a trusted device; evict the oldest ones so at most MAX_TRUSTED_DEVICES remain. */
+async function addTrustedDevice(userId) {
+  const rawToken = generateDeviceToken();
+  await prisma.$transaction(async (tx) => {
+    await tx.userTrustedDevice.create({
+      data: {
+        user_id: userId,
+        device_token: hashDeviceToken(rawToken),
+        last_used_at: new Date(),
+      },
+    });
+    const stale = await tx.userTrustedDevice.findMany({
+      where: { user_id: userId },
+      orderBy: [{ created_at: "desc" }, { td_id: "desc" }],
+      skip: MAX_TRUSTED_DEVICES,
+      select: { td_id: true },
+    });
+    if (stale.length > 0) {
+      await tx.userTrustedDevice.deleteMany({
+        where: { td_id: { in: stale.map((d) => d.td_id) } },
+      });
+    }
+  });
+  return rawToken;
+}
+
 // ─── Pending Registrations Store ────────────────────────────────────────────
 const pendingRegistrations = new Map();
 const PENDING_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -392,14 +421,7 @@ const authService = {
     }
 
     // Issue the first trusted device token
-    const rawToken = generateDeviceToken();
-    await prisma.userTrustedDevice.create({
-      data: {
-        user_id: user.user_id,
-        device_token: hashDeviceToken(rawToken),
-        last_used_at: new Date(),
-      },
-    });
+    const rawToken = await addTrustedDevice(user.user_id);
     const { password: _, ...userWithoutPassword } = user;
 
     return {
@@ -559,14 +581,7 @@ const authService = {
       data: { used: true },
     });
 
-    const rawToken = generateDeviceToken();
-    await prisma.userTrustedDevice.create({
-      data: {
-        user_id: user.user_id,
-        device_token: hashDeviceToken(rawToken),
-        last_used_at: new Date(),
-      },
-    });
+    const rawToken = await addTrustedDevice(user.user_id);
 
     const token = signToken(user);
     const { password: _, ...userWithoutPassword } = user;
