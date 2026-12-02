@@ -2,12 +2,48 @@ const express = require("express");
 const { body, param } = require("express-validator");
 const usersController = require("../controllers/users.controller");
 const validate = require("../middlewares/validation");
-const { authenticate, authorize } = require("../middlewares/auth");
+const { authenticate, authorize, requireSelfOrAdmin } = require("../middlewares/auth");
 
 const multer = require("multer");
 const upload = multer({ dest: "uploads/" });
 
+const prisma = require("../config/database");
+
 const router = express.Router();
+
+const PRIVILEGED_ROLES = ["Admin", "Principal"];
+
+/**
+ * Only an Admin may grant, remove or replace Admin/Principal roles, or change
+ * the roles of a user who already holds one. Principals may manage the rest.
+ */
+const restrictPrivilegedRoleChanges = async (req, res, next) => {
+  try {
+    const callerRoles = (req.user?.roles || []).map((r) => r.role);
+    if (callerRoles.includes("Admin")) return next();
+
+    const deny = () =>
+      res
+        .status(403)
+        .json({ message: "Only an Admin can assign or modify Admin and Principal roles" });
+
+    const requested = [].concat(req.body?.roles || [], req.body?.role || []);
+    if (requested.some((r) => PRIVILEGED_ROLES.includes(r))) return deny();
+
+    const touchesRoles =
+      req.body?.roles !== undefined || req.body?.role !== undefined || req.params.roleId;
+    if (touchesRoles) {
+      const targetId = parseInt(req.params.id);
+      const existing = await prisma.userRole_Model.findMany({
+        where: { user_id: targetId },
+      });
+      if (existing.some((r) => PRIVILEGED_ROLES.includes(r.role))) return deny();
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
 
 // All routes require authentication
 router.use(authenticate);
@@ -16,11 +52,18 @@ router.use(authenticate);
 router.get("/", authorize("Admin", "Principal"), usersController.getAllUsers);
 
 // Get user by ID
-router.get("/:id", param("id").isInt(), validate, usersController.getUserById);
+router.get(
+  "/:id",
+  requireSelfOrAdmin,
+  param("id").isInt(),
+  validate,
+  usersController.getUserById,
+);
 
 // Update user profile fields (fname, lname, contact_num, address, email, date_of_birth)
 router.put(
   "/:id",
+  requireSelfOrAdmin,
   [
     param("id").isInt(),
     body("fname").optional().trim(),
@@ -37,6 +80,7 @@ router.put(
 // Upload user profile picture
 router.post(
   "/:id/photo",
+  requireSelfOrAdmin,
   upload.single("photo"),
   [param("id").isInt()],
   validate,
@@ -73,6 +117,7 @@ router.patch(
       ),
   ],
   validate,
+  restrictPrivilegedRoleChanges,
   usersController.updateAccountSettings,
 );
 
@@ -91,6 +136,7 @@ router.post(
     ]),
   ],
   validate,
+  restrictPrivilegedRoleChanges,
   usersController.assignRole,
 );
 
@@ -100,20 +146,22 @@ router.delete(
   authorize("Admin", "Principal"),
   [param("id").isInt(), param("roleId").isInt()],
   validate,
+  restrictPrivilegedRoleChanges,
   usersController.removeRole,
 );
 
 // Change own password (authenticated user)
 router.patch(
   "/:id/password",
+  requireSelfOrAdmin,
   [
     param("id").isInt(),
     body("currentPassword")
       .notEmpty()
       .withMessage("currentPassword is required"),
     body("newPassword")
-      .isLength({ min: 8 })
-      .withMessage("newPassword must be at least 8 characters"),
+      .isLength({ min: 8, max: 72 })
+      .withMessage("newPassword must be between 8 and 72 characters"),
   ],
   validate,
   usersController.changePassword,

@@ -27,7 +27,7 @@ export const ManageParentVerification = () => {
   const [toDate, setToDate] = useState("");
   const [selectedVerificationId, setSelectedVerificationId] = useState<number | null>(null);
   const [modalRemarks, setModalRemarks] = useState("");
-  const [submittingState, setSubmittingState] = useState<"approving" | "denying" | null>(null);
+  const [submittingState, setSubmittingState] = useState<"approving" | "denying" | "revoking" | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const { showSuccess, showError, clearFeedback } = useApiFeedbackStore();
 
@@ -90,6 +90,7 @@ export const ManageParentVerification = () => {
 
       return [
         verification.parentName,
+        verification.email,
         verification.contactNumber,
         verification.address,
         verification.studentNames.join(" "),
@@ -167,12 +168,32 @@ export const ManageParentVerification = () => {
       if (nextStatus === "VERIFIED") {
         showSuccess("Registration approved. A confirmation email has been sent to the parent.");
       } else {
-        showSuccess("Registration denied successfully.");
+        showSuccess("Registration denied. A notification email has been sent to the parent.");
       }
     } catch (error) {
       showError(
         error instanceof Error ? error.message : "Failed to update verification",
       );
+    } finally {
+      setSubmittingState(null);
+    }
+  };
+
+  const revokeVerification = async () => {
+    if (!selectedVerification) return;
+    if (!modalRemarks.trim()) {
+      showError("Remarks are required when revoking a verification");
+      return;
+    }
+
+    setSubmittingState("revoking");
+    try {
+      await parentsApi.revokeRegistration(selectedVerification.id, modalRemarks.trim());
+      await loadRegistrations(true);
+      closeVerification();
+      showSuccess("Verification revoked. The parent has been notified by email.");
+    } catch (error) {
+      showError(error instanceof Error ? error.message : "Failed to revoke verification");
     } finally {
       setSubmittingState(null);
     }
@@ -321,6 +342,7 @@ export const ManageParentVerification = () => {
         onRemarksChange={setModalRemarks}
         onApprove={() => void updateVerification("VERIFIED")}
         onDeny={() => void updateVerification("DENIED")}
+        onRevoke={() => void revokeVerification()}
         onClose={closeVerification}
       />
     </div>

@@ -14,6 +14,8 @@ const {
   globalLimiter,
   authLimiter,
   otpSendLimiter,
+  otpResendLimiter,
+  otpEmailLimiter,
   registrationLimiter,
   passwordResetLimiter,
   writeLimiter,
@@ -29,7 +31,8 @@ router.use("/auth/register", registrationLimiter);
 router.use("/auth/verify-registration-otp", authLimiter);
 router.use("/auth/verify-otp-code", authLimiter);
 router.use("/auth/login", authLimiter);
-router.use("/auth/send-otp", otpSendLimiter);
+router.use("/auth/send-otp", otpSendLimiter, otpResendLimiter, otpEmailLimiter);
+router.use("/auth/resend-registration-otp", otpResendLimiter, otpEmailLimiter);
 router.use("/auth/verify-otp", authLimiter);
 router.use("/auth/forgot-password", passwordResetLimiter);
 router.use("/auth/reset-password", passwordResetLimiter);

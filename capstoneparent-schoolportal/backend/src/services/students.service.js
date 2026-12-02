@@ -2,6 +2,12 @@ const { generateReportCard } = require("../utils/gradeConfig");
 
 const prisma = require("../config/database");
 const {
+  createFailure,
+  assertSomethingImportable,
+  validateStudentFields,
+  LRN_PATTERN,
+} = require("../utils/importResult");
+const {
   buildStudentGradePdf,
   sanitizeFileName,
 } = require("../utils/gradeExport");
@@ -11,6 +17,9 @@ const normalizeSex = (sex) => {
   if (sex === "Female") return "F";
   return sex;
 };
+
+// A student record is unique per LRN and school year.
+const studentYearKey = (lrn, syearStart, syearEnd) => `${lrn}|${syearStart}|${syearEnd}`;
 
 const normalizeGradeLevelName = (gradeLevel) => {
   const normalized = String(gradeLevel || "")
@@ -45,14 +54,14 @@ const isImportedStudentUnchanged = (existingStudent, payload) =>
 
 const studentsService = {
   /**
-   * Public LRN prefix search used during parent registration.
-   * Returns up to 10 ENROLLED students whose lrn_number starts with `lrn`.
-   * Only exposes safe, non-sensitive fields.
+   * Public exact-LRN lookup used during parent registration.
+   * Returns at most one ENROLLED student matching the full 12-digit LRN.
+   * Only exposes the fields the registration UI displays.
    */
   async searchByLRN(lrn) {
     const students = await prisma.student.findMany({
       where: {
-        lrn_number: { startsWith: lrn },
+        lrn_number: String(lrn),
         status: "ENROLLED",
       },
       select: {
@@ -73,17 +82,35 @@ const studentsService = {
           select: { grade_level: true },
         },
       },
-      orderBy: { lrn_number: "asc" },
-      take: 10,
+      take: 1,
     });
 
-    return students.map((s) => ({
+    return students.map(({ parent_registrations, ...s }) => ({
       ...s,
-      is_verified: s.parent_registrations.length > 0,
+      is_verified: parent_registrations.length > 0,
     }));
   },
 
-  async lookupStudents(queryText) {
+  /**
+   * Admin, Principal and Teacher can see every student (Manage Students is
+   * shared by all three). Returns true when access is allowed.
+   */
+  async canAccessStudent(user, _studentId) {
+    const roles = (user?.roles || []).map((r) => r.role);
+    return ["Admin", "Principal", "Teacher"].some((role) => roles.includes(role));
+  },
+
+  /**
+   * Prisma where-fragment restricting student visibility. Returns null for
+   * Admin/Principal/Teacher (unrestricted); other users match nothing.
+   */
+  studentAccessFilter(user) {
+    const roles = (user?.roles || []).map((r) => r.role);
+    if (["Admin", "Principal", "Teacher"].some((role) => roles.includes(role))) return null;
+    return { student_id: -1 };
+  },
+
+  async lookupStudents(queryText, user, clistId) {
     const normalizedQuery = String(queryText || "").trim();
     if (!normalizedQuery) {
       return [];
@@ -95,21 +122,40 @@ const studentsService = {
       .split(/\s+/)
       .filter(Boolean);
 
-    const students = await prisma.student.findMany({
-      where: isNumericLookup
-        ? {
-            lrn_number: {
-              startsWith: normalizedQuery,
-            },
-          }
-        : {
-            AND: nameTokens.map((token) => ({
-              OR: [
-                { fname: { contains: token, mode: "insensitive" } },
-                { lname: { contains: token, mode: "insensitive" } },
-              ],
-            })),
+    const accessFilter = this.studentAccessFilter(user);
+    const searchWhere = isNumericLookup
+      ? {
+          lrn_number: {
+            startsWith: normalizedQuery,
           },
+        }
+      : {
+          AND: nameTokens.map((token) => ({
+            OR: [
+              { fname: { contains: token, mode: "insensitive" } },
+              { lname: { contains: token, mode: "insensitive" } },
+            ],
+          })),
+        };
+
+    // When adding to a class, only offer students matching its grade level and school year.
+    let classWhere = null;
+    if (clistId) {
+      const classList = await prisma.classList.findUnique({
+        where: { clist_id: parseInt(clistId) },
+        select: { gl_id: true, syear_start: true, syear_end: true },
+      });
+      if (!classList) return [];
+      classWhere = {
+        gl_id: classList.gl_id,
+        syear_start: classList.syear_start,
+        syear_end: classList.syear_end,
+      };
+    }
+
+    const filters = [searchWhere, accessFilter, classWhere].filter(Boolean);
+    const students = await prisma.student.findMany({
+      where: filters.length > 1 ? { AND: filters } : searchWhere,
       select: {
         student_id: true,
         lrn_number: true,
@@ -144,11 +190,14 @@ const studentsService = {
     syear_start,
     clist_id,
     search,
+    user,
   } = {}) {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
     const where = {};
+    const accessFilter = this.studentAccessFilter(user);
+    if (accessFilter) where.AND = [accessFilter];
     if (status) where.status = status;
     if (grade_level) where.gl_id = parseInt(grade_level);
     if (syear_start) where.syear_start = parseInt(syear_start);
@@ -176,12 +225,15 @@ const studentsService = {
           .filter(Boolean);
           
         if (nameTokens.length > 0) {
-          where.AND = nameTokens.map((token) => ({
-            OR: [
-              { fname: { contains: token, mode: "insensitive" } },
-              { lname: { contains: token, mode: "insensitive" } },
-            ],
-          }));
+          where.AND = [
+            ...(where.AND || []),
+            ...nameTokens.map((token) => ({
+              OR: [
+                { fname: { contains: token, mode: "insensitive" } },
+                { lname: { contains: token, mode: "insensitive" } },
+              ],
+            })),
+          ];
         }
       }
     }
@@ -330,10 +382,10 @@ const studentsService = {
 
     // Check if LRN is already in use
     const existingStudent = await prisma.student.findFirst({
-      where: { lrn_number },
+      where: { lrn_number, syear_start, syear_end },
     });
     if (existingStudent) {
-      throw new Error("A student with this LRN already exists");
+      throw new Error("A student with this LRN already exists for this school year");
     }
 
     const student = await prisma.student.create({
@@ -366,60 +418,88 @@ const studentsService = {
         gradeLevel.gl_id,
       ]),
     );
+    const validGradeLevelNames = gradeLevels.map((gradeLevel) => gradeLevel.grade_level);
 
-    const normalizedRows = rows
-      .map((row) => {
-        const normalizedGradeLevel = normalizeGradeLevelName(row?.grade_level);
-        const gl_id = normalizedGradeLevel
-          ? gradeLevelMap.get(normalizedGradeLevel.toLowerCase())
-          : undefined;
+    const failures = [];
+    const normalizedRows = [];
+    const firstRowByLrn = new Map();
 
-        return {
-          fname: row?.fname ? String(row.fname).trim() : "",
-          lname: row?.lname ? String(row.lname).trim() : "",
-          sex: normalizeSex(String(row?.sex || "M").trim()),
-          lrn_number: row?.lrn ? String(row.lrn).trim() : "",
-          gl_id,
-          syear_start: Number.parseInt(row?.syear_start, 10),
-          syear_end: Number.parseInt(row?.syear_end, 10),
-        };
-      })
-      .filter(
-        (row) =>
-          row.fname &&
-          row.lname &&
-          row.lrn_number &&
-          row.gl_id &&
-          Number.isFinite(row.syear_start) &&
-          Number.isFinite(row.syear_end),
-      );
+    for (const row of rows) {
+      const rowNumber = row?.rowNumber ?? 0;
+      const fname = row?.fname ? String(row.fname).trim() : "";
+      const lname = row?.lname ? String(row.lname).trim() : "";
+      const lrn = row?.lrn ? String(row.lrn).trim() : "";
+      const identifier = lrn || `${fname} ${lname}`.trim();
+      const fail = (field, reason) =>
+        failures.push(createFailure({ row: rowNumber, identifier, field, reason }));
 
-    const invalidRow = rows.find((row) => {
-      if (!row?.fname || !row?.lname || !row?.lrn || !row?.grade_level) {
-        return false;
+      if (!lrn) {
+        fail("LRN Number", "LRN Number is required.");
+        continue;
+      }
+      if (!LRN_PATTERN.test(lrn)) {
+        fail("LRN Number", `LRN must be exactly 12 digits (got "${lrn}").`);
+        continue;
+      }
+      if (!fname) {
+        fail("First Name", "First Name is required.");
+        continue;
+      }
+      if (!lname) {
+        fail("Last Name", "Last Name is required.");
+        continue;
       }
 
-      const normalizedGradeLevel = normalizeGradeLevelName(row.grade_level);
-      return !normalizedGradeLevel
-        || !gradeLevelMap.get(normalizedGradeLevel.toLowerCase());
-    });
+      const checked = validateStudentFields({
+        fname,
+        lname,
+        sex: row?.sex,
+        syear_start: row?.syear_start,
+        syear_end: row?.syear_end,
+      });
+      if (checked.error) {
+        fail(checked.error.field, checked.error.reason);
+        continue;
+      }
+      const { sex, syear_start, syear_end } = checked;
 
-    if (invalidRow?.lrn) {
-      throw new Error(`Invalid grade level for LRN ${invalidRow.lrn}`);
+      const rawGradeLevel = String(row?.grade_level ?? "").trim();
+      if (!rawGradeLevel) {
+        fail("Grade Level", "Grade Level is required.");
+        continue;
+      }
+      const normalizedGradeLevel = normalizeGradeLevelName(rawGradeLevel);
+      const gl_id = normalizedGradeLevel
+        ? gradeLevelMap.get(normalizedGradeLevel.toLowerCase())
+        : undefined;
+      if (!gl_id) {
+        fail(
+          "Grade Level",
+          `Unknown grade level "${rawGradeLevel}". Use one of: ${validGradeLevelNames.join(", ")}.`,
+        );
+        continue;
+      }
+
+      const fileKey = studentYearKey(lrn, syear_start, syear_end);
+      if (firstRowByLrn.has(fileKey)) {
+        fail("LRN Number", `Duplicate LRN for the same school year in this file (first used on row ${firstRowByLrn.get(fileKey)}).`);
+        continue;
+      }
+      firstRowByLrn.set(fileKey, rowNumber);
+
+      normalizedRows.push({
+        fname,
+        lname,
+        sex,
+        lrn_number: lrn,
+        gl_id,
+        syear_start,
+        syear_end,
+      });
     }
 
     if (normalizedRows.length === 0) {
-      return {
-        students: [],
-        summary: {
-          added: 0,
-          replaced: 0,
-          unchanged: 0,
-          failed: 0,
-          totalProcessed: 0,
-          failures: [],
-        },
-      };
+      assertSomethingImportable({ added: 0, replaced: 0, unchanged: 0 }, failures);
     }
 
     const existingStudents = await prisma.student.findMany({
@@ -442,7 +522,10 @@ const studentsService = {
     });
 
     const existingStudentByKey = new Map(
-      existingStudents.map((student) => [student.lrn_number, student]),
+      existingStudents.map((student) => [
+        studentYearKey(student.lrn_number, student.syear_start, student.syear_end),
+        student,
+      ]),
     );
 
     const importSummary = await prisma.$transaction(async (tx) => {
@@ -463,7 +546,8 @@ const studentsService = {
           status: "ENROLLED",
         };
 
-        const existingStudent = existingStudentByKey.get(row.lrn_number);
+        const rowKey = studentYearKey(row.lrn_number, row.syear_start, row.syear_end);
+        const existingStudent = existingStudentByKey.get(rowKey);
 
         if (existingStudent) {
           if (isImportedStudentUnchanged(existingStudent, payload)) {
@@ -479,7 +563,7 @@ const studentsService = {
           });
           ids.push(updatedStudent.student_id);
           replaced += 1;
-          existingStudentByKey.set(row.lrn_number, {
+          existingStudentByKey.set(rowKey, {
             ...existingStudent,
             ...payload,
             student_id: updatedStudent.student_id,
@@ -491,7 +575,7 @@ const studentsService = {
           data: payload,
           select: { student_id: true },
         });
-        existingStudentByKey.set(row.lrn_number, {
+        existingStudentByKey.set(rowKey, {
           ...payload,
           student_id: createdStudent.student_id,
         });
@@ -500,7 +584,7 @@ const studentsService = {
       }
 
       return { ids, added, replaced, unchanged };
-    });
+    }, { timeout: 60000, maxWait: 10000 });
 
     const students = await prisma.student.findMany({
       where: { student_id: { in: importSummary.ids } },
@@ -510,18 +594,31 @@ const studentsService = {
 
     return {
       students,
-      summary: {
+      counts: {
         added: importSummary.added,
         replaced: importSummary.replaced,
         unchanged: importSummary.unchanged,
-        failed: 0,
-        totalProcessed: normalizedRows.length,
-        failures: [],
       },
+      failures,
+      warnings: [],
     };
   },
 
-  async updateStudent(studentId, updateData) {
+  async updateStudent(studentId, rawUpdateData = {}) {
+    // Only these fields may be changed through this endpoint.
+    const updateData = {};
+    for (const field of ["fname", "lname", "sex", "lrn_number", "status"]) {
+      if (rawUpdateData[field] !== undefined) updateData[field] = rawUpdateData[field];
+    }
+    for (const field of ["gl_id", "syear_start", "syear_end"]) {
+      if (rawUpdateData[field] !== undefined) updateData[field] = Number(rawUpdateData[field]);
+    }
+    if (typeof updateData.fname === "string") updateData.fname = updateData.fname.trim();
+    if (typeof updateData.lname === "string") updateData.lname = updateData.lname.trim();
+    if (updateData.lrn_number !== undefined) {
+      updateData.lrn_number = String(updateData.lrn_number).trim();
+    }
+
     // Check if student exists
     const existingStudent = await prisma.student.findUnique({
       where: { student_id: studentId },
@@ -531,15 +628,24 @@ const studentsService = {
     }
 
     // Check if new LRN is already taken by another student
+    const targetLrn = updateData.lrn_number ?? existingStudent.lrn_number;
+    const targetStart = updateData.syear_start ?? existingStudent.syear_start;
+    const targetEnd = updateData.syear_end ?? existingStudent.syear_end;
     if (
-      updateData.lrn_number &&
-      updateData.lrn_number !== existingStudent.lrn_number
+      targetLrn !== existingStudent.lrn_number ||
+      targetStart !== existingStudent.syear_start ||
+      targetEnd !== existingStudent.syear_end
     ) {
       const duplicateLRN = await prisma.student.findFirst({
-        where: { lrn_number: updateData.lrn_number },
+        where: {
+          lrn_number: targetLrn,
+          syear_start: targetStart,
+          syear_end: targetEnd,
+          student_id: { not: studentId },
+        },
       });
       if (duplicateLRN) {
-        throw new Error("A student with this LRN already exists");
+        throw new Error("A student with this LRN already exists for this school year");
       }
     }
 

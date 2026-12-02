@@ -35,7 +35,7 @@ export const AboutUsDropdown = ({ isMobile = false }: AboutUsDropdownProps) => {
         href="/transparency"
         className={isMobile ? "block py-2 text-lg font-normal text-gray-900 hover:text-gray-700" : "block px-4 py-2 text-gray-800 hover:bg-gray-100"}
       >
-        Transparency
+        Transparency Board
       </a>
       <a
         href="/visionandmission"

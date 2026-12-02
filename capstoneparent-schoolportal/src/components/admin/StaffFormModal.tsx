@@ -27,13 +27,16 @@ interface StaffFormModalProps {
   selectedRoles: string[];
   availableRoles: string[];
   onToggleRole: (role: string) => void;
-  temporaryPassword?: string;
   showStatusField?: boolean;
   isSubmitting?: boolean;
+  submittingLabel?: string;
   useEditDisplayStyle?: boolean;
   isEditingSelf?: boolean;
   errors?: Partial<Record<keyof StaffFormData, string>>;
 }
+
+// Names accept letters, spaces, hyphens, apostrophes and periods only.
+const stripNonLetters = (value: string) => value.replace(/[^\p{L}\s.'-]/gu, "");
 
 export const StaffFormModal = ({
   isOpen,
@@ -46,9 +49,9 @@ export const StaffFormModal = ({
   selectedRoles,
   availableRoles,
   onToggleRole,
-  temporaryPassword,
   showStatusField = true,
   isSubmitting = false,
+  submittingLabel = "Adding...",
   useEditDisplayStyle = false,
   isEditingSelf = false,
   errors = {},
@@ -100,7 +103,7 @@ export const StaffFormModal = ({
             <input
               type="text"
               value={formData.firstName}
-              onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, firstName: stripNonLetters(e.target.value) })}
               readOnly={isProfileReadOnly}
               className={getFieldClassName("firstName", inputClassName)}
             />
@@ -113,7 +116,7 @@ export const StaffFormModal = ({
             <input
               type="text"
               value={formData.lastName}
-              onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, lastName: stripNonLetters(e.target.value) })}
               readOnly={isProfileReadOnly}
               className={getFieldClassName("lastName", inputClassName)}
             />
@@ -178,21 +181,14 @@ export const StaffFormModal = ({
               readOnly={isProfileReadOnly}
               className={getFieldClassName("email", inputClassName)}
             />
+            {isProfileReadOnly && (
+              <p className="text-[13px] text-gray-500 italic">
+                Email cannot be changed
+              </p>
+            )}
             {renderError("email")}
           </div>
         </div>
-        {temporaryPassword ? (
-          <div className={rowClassName}>
-            <p className={labelClassName}>
-              Temporary
-              <br />
-              Password:
-            </p>
-            <p className="px-1 py-2 font-mono text-[32px] leading-none text-black">
-              {temporaryPassword}
-            </p>
-          </div>
-        ) : null}
         <div className="grid grid-cols-[170px_1fr] gap-3 pt-1">
           <p className={labelClassName}>Role/s:</p>
           <div className="flex flex-col gap-2">
@@ -273,7 +269,7 @@ export const StaffFormModal = ({
             {isSubmitting ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                Adding...
+                {submittingLabel}
               </>
             ) : (
               submitLabel

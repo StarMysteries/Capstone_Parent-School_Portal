@@ -25,8 +25,10 @@ const announcementsController = {
   async getAnnouncementById(req, res, next) {
     try {
       const { id } = req.params;
+      const userRoles = req.user.roles.map((r) => r.role);
       const announcement = await announcementsService.getAnnouncementById(
         parseInt(id),
+        userRoles,
       );
 
       res.status(200).json({
@@ -59,8 +61,8 @@ const announcementsController = {
       if (error.message === "Announcing user not found") {
         return res.status(404).json({ message: error.message });
       }
-      if (error.message === "One or more provided file IDs do not exist") {
-        return res.status(404).json({ message: error.message });
+      if (error.message === "Invalid attachment") {
+        return res.status(400).json({ message: error.message });
       }
       next(error);
     }
@@ -73,6 +75,7 @@ const announcementsController = {
         ...req.body,
         files: req.files || [],
         updated_by: req.user.user_id,
+        updater_roles: req.user.roles.map((r) => r.role),
       };
 
       const announcement = await announcementsService.updateAnnouncement(
@@ -101,7 +104,11 @@ const announcementsController = {
   async deleteAnnouncement(req, res, next) {
     try {
       const { id } = req.params;
-      await announcementsService.deleteAnnouncement(parseInt(id), req.user.user_id);
+      await announcementsService.deleteAnnouncement(
+        parseInt(id),
+        req.user.user_id,
+        req.user.roles.map((r) => r.role),
+      );
 
       res.status(200).json({
         message: "Announcement deleted successfully",

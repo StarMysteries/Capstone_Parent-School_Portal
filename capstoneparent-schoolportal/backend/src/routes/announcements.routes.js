@@ -31,7 +31,7 @@ router.get('/:id',
 
 // Create announcement 
 router.post('/',
-  authorize('Admin', 'Principal', 'Vice_Principal', 'Teacher', 'Librarian'),
+  authorize('Admin', 'Principal', 'Teacher', 'Librarian'),
   upload.array("attachments", 10),
   [
     body('announcement_title').notEmpty().trim(),
@@ -52,7 +52,7 @@ router.post('/',
 
 // Update announcement
 router.put('/:id',
-  authorize('Admin', 'Principal', 'Vice_Principal', 'Teacher', 'Librarian'),
+  authorize('Admin', 'Principal', 'Teacher', 'Librarian'),
   upload.array("attachments", 10),
   [
     param('id').isInt(),
@@ -75,7 +75,7 @@ router.put('/:id',
 
 // Delete announcement
 router.delete('/:id',
-  authorize('Admin', 'Principal', 'Vice_Principal', 'Teacher', 'Librarian'),
+  authorize('Admin', 'Principal', 'Teacher', 'Librarian'),
   param('id').isInt(),
   validate,
   announcementsController.deleteAnnouncement

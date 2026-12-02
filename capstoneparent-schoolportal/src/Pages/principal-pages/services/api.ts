@@ -101,10 +101,10 @@ export const fetchStudents = async (page = 1, limit = 100, classId?: number): Pr
   }
 };
 
-export const lookupStudents = async (query: string): Promise<StudentLookupResult[]> => {
+export const lookupStudents = async (query: string, classId?: number): Promise<StudentLookupResult[]> => {
   try {
     const result = await apiFetch<{ data: any[] }>(
-      `/students/lookup?q=${encodeURIComponent(query)}`,
+      `/students/lookup?q=${encodeURIComponent(query)}${classId ? `&clist_id=${classId}` : ''}`,
       { headers: bearerHeaders() }
     );
 
@@ -129,7 +129,8 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
     );
     return result.data.map((item: any) => ({
       id: item.section_id,
-      name: item.section_name
+      name: item.section_name,
+      glId: item.gl_id ?? null
     }));
   } catch (error) {
     console.error('Error fetching sections:', error);
@@ -156,7 +157,7 @@ export const fetchGradeLevels = async (): Promise<GradeLevelItem[]> => {
 export const fetchTeachers = async (): Promise<TeacherItem[]> => {
   try {
     const result = await apiFetch<{ data: any[] }>(
-      '/users?role=Teacher&limit=1000',
+      '/users?role=Teacher&status=Active&limit=1000',
       { headers: bearerHeaders() }
     );
     return result.data.map((item: any) => ({
@@ -171,31 +172,34 @@ export const fetchTeachers = async (): Promise<TeacherItem[]> => {
   }
 };
 
-export const addSubjects = async (
-  classId: number,
-  subjectNames: string[]
-): Promise<SubjectItem[]> => {
-  try {
-    const results = await Promise.all(
-      subjectNames.map(async (subjectName) => {
-        const result = await apiFetch<{ data: any }>(`/classes/${classId}/subjects`, {
-          method: 'POST',
-          headers: { 
-            ...bearerHeaders(),
-            'Content-Type': 'application/json' 
-          },
-          successMessage: `Subject ${subjectName} added successfully.`,
-          body: JSON.stringify({ subject_name: subjectName }),
-        });
-        return result.data;
-      })
-    );
+export interface AvailableSubject {
+  subject_id: number;
+  name: string;
+}
 
-    return results;
-  } catch (error) {
-    console.error('Error adding subjects:', error);
-    throw error;
-  }
+export const fetchAvailableSubjects = async (classId: number): Promise<AvailableSubject[]> => {
+  const result = await apiFetch<{ data: AvailableSubject[] }>(
+    `/classes/${classId}/available-subjects`,
+    { method: 'GET', headers: bearerHeaders() },
+  );
+  return result.data;
+};
+
+export const addSubjectToClass = async (classId: number, subject: AvailableSubject): Promise<void> => {
+  await apiFetch<{ data: any }>(`/classes/${classId}/subjects`, {
+    method: 'POST',
+    headers: { ...bearerHeaders(), 'Content-Type': 'application/json' },
+    successMessage: `Subject ${subject.name} added successfully.`,
+    body: JSON.stringify({ subject_id: subject.subject_id }),
+  });
+};
+
+export const removeSubjectFromClass = async (classId: number, subjectRecordId: number): Promise<void> => {
+  await apiFetch<void>(`/classes/${classId}/subjects/${subjectRecordId}`, {
+    method: 'DELETE',
+    headers: bearerHeaders(),
+    successMessage: 'Subject removed successfully.',
+  });
 };
 
 // ==================== MUTATIONS ====================

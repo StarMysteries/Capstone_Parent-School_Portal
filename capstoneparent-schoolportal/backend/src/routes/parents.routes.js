@@ -5,8 +5,27 @@ const prisma = require("../config/database");
 const validate = require("../middlewares/validation");
 const { authenticate, authorize } = require("../middlewares/auth");
 
+const path = require("path");
 const multer = require("multer");
-const upload = multer({ dest: "uploads/" });
+const ALLOWED_UPLOAD_MIME_TYPES = ["image/jpeg", "image/png", "image/jpg", "application/pdf"];
+const ALLOWED_UPLOAD_EXTENSIONS = [".jpg", ".jpeg", ".png", ".pdf"];
+
+const upload = multer({
+  dest: "uploads/",
+  limits: { fileSize: 5 * 1024 * 1024, files: 10 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if (
+      ALLOWED_UPLOAD_MIME_TYPES.includes(file.mimetype) &&
+      ALLOWED_UPLOAD_EXTENSIONS.includes(ext)
+    ) {
+      return cb(null, true);
+    }
+    const err = new Error("Only JPG, PNG, and PDF files are allowed");
+    err.status = 400;
+    cb(err);
+  },
+});
 
 const router = express.Router();
 
@@ -76,7 +95,13 @@ router.post(
 router.patch(
   "/registrations/:id/resubmit",
   upload.array("attachments", 10),
-  [param("id").isInt()],
+  [
+    param("id").isInt(),
+    body("fname").optional({ values: "falsy" }).trim().matches(/^[\p{L}][\p{L}\s.'-]*$/u).withMessage("First name must contain letters only"),
+    body("lname").optional({ values: "falsy" }).trim().matches(/^[\p{L}][\p{L}\s.'-]*$/u).withMessage("Last name must contain letters only"),
+    body("contact_num").optional({ values: "falsy" }).isNumeric().withMessage("Contact number must be numeric"),
+    body("address").optional({ values: "falsy" }).trim(),
+  ],
   validate,
   parentsController.resubmitRegistration,
 );
@@ -116,6 +141,15 @@ router.patch(
   ],
   validate,
   parentsController.verifyRegistration,
+);
+
+// Revoke a verified registration (Admin, Teacher, Principal)
+router.patch(
+  "/registrations/:id/revoke",
+  authorize("Admin", "Teacher", "Principal"),
+  [param("id").isInt(), body("remarks").isString().notEmpty()],
+  validate,
+  parentsController.revokeRegistration,
 );
 
 // Get my children (for parents)

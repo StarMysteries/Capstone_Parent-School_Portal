@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authApi } from "@/lib/api";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 
 export const ForgotPasswordCard = () => {
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const { showError, showSuccess, clearFeedback } = useApiFeedbackStore();
@@ -33,6 +35,7 @@ export const ForgotPasswordCard = () => {
           "If that email is registered, a password reset link has been sent. The link expires in 10 minutes.",
       );
       setEmail("");
+      navigate("/login");
     } catch (err) {
       showError(
         err instanceof Error

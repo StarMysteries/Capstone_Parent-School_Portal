@@ -10,6 +10,7 @@ export interface ParentVerificationFile {
 export interface ParentVerificationRecord {
 	id: number;
 	parentName: string;
+	email: string;
 	contactNumber: string;
 	address: string;
 	studentNames: string[];
@@ -23,10 +24,11 @@ interface ParentsVerificationModalProps {
 	isOpen: boolean;
 	verification: ParentVerificationRecord | null;
 	remarks: string;
-	submittingState: "approving" | "denying" | null;
+	submittingState: "approving" | "denying" | "revoking" | null;
 	onRemarksChange: (value: string) => void;
 	onApprove: () => void;
 	onDeny: () => void;
+	onRevoke: () => void;
 	onClose: () => void;
 }
 
@@ -67,6 +69,7 @@ export const ParentsVerificationModal = ({
 	onRemarksChange,
 	onApprove,
 	onDeny,
+	onRevoke,
 	onClose,
 }: ParentsVerificationModalProps) => {
   const uploadedFiles = useMemo(() => verification?.uploadedFiles ?? [], [verification]);
@@ -74,6 +77,7 @@ export const ParentsVerificationModal = ({
   if (!isOpen || !verification) return null;
 
   const isPending = verification.status === "PENDING";
+  const isVerified = verification.status === "VERIFIED";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-3 py-4 sm:px-4 sm:py-6">
@@ -96,6 +100,9 @@ export const ParentsVerificationModal = ({
           <div className="grid gap-x-6 gap-y-4 text-lg leading-tight sm:grid-cols-[170px_1fr] sm:text-[18px]">
             <div className="font-bold text-black">Parent&apos;s name:</div>
             <div className="text-black">{verification.parentName}</div>
+
+            <div className="font-bold text-black">Parent&apos;s Email:</div>
+            <div className="break-all text-black">{verification.email}</div>
 
             <div className="font-bold text-black">Parent&apos;s Contact No:</div>
             <div className="text-black">{verification.contactNumber}</div>
@@ -127,8 +134,8 @@ export const ParentsVerificationModal = ({
               <textarea
                 value={remarks}
                 onChange={(event) => onRemarksChange(event.target.value)}
-                readOnly={!isPending}
-                placeholder={isPending ? "Type here..." : "No remarks provided"}
+                readOnly={!isPending && !isVerified}
+                placeholder={isPending ? "Type here..." : isVerified ? "Reason for revoking (required)..." : "No remarks provided"}
                 className="h-32 w-full rounded-sm border border-black/50 bg-white px-3 py-2 text-base text-black outline-none placeholder:text-neutral-400 focus:border-neutral-700"
               />
             </div>
@@ -177,24 +184,38 @@ export const ParentsVerificationModal = ({
         </div>
 
         <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:justify-between">
-          <button
-            type="button"
-            onClick={onApprove}
-            disabled={!isPending || submittingState !== null}
-            className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
-            style={{ backgroundColor: "#4ea85d" }}
-          >
-            {submittingState === "approving" ? "Approving..." : "Approve Registration"}
-          </button>
-          <button
-            type="button"
-            onClick={onDeny}
-            disabled={!isPending || submittingState !== null}
-            className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
-            style={{ backgroundColor: "#cd301e" }}
-          >
-            {submittingState === "denying" ? "Denying..." : "Deny Registration"}
-          </button>
+          {isVerified ? (
+            <button
+              type="button"
+              onClick={onRevoke}
+              disabled={submittingState !== null}
+              className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
+              style={{ backgroundColor: "#cd301e" }}
+            >
+              {submittingState === "revoking" ? "Revoking..." : "Revoke Verification"}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onApprove}
+                disabled={!isPending || submittingState !== null}
+                className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
+                style={{ backgroundColor: "#4ea85d" }}
+              >
+                {submittingState === "approving" ? "Approving..." : "Approve Registration"}
+              </button>
+              <button
+                type="button"
+                onClick={onDeny}
+                disabled={!isPending || submittingState !== null}
+                className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
+                style={{ backgroundColor: "#cd301e" }}
+              >
+                {submittingState === "denying" ? "Denying..." : "Deny Registration"}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

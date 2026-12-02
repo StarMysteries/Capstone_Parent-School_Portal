@@ -149,7 +149,7 @@ const sendStaffAccountCreatedEmail = async (
     const roleText =
       Array.isArray(roles) && roles.length > 0 ? roles.join(", ") : "Staff";
 
-    const { error } = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from: FROM_ADDRESS,
       to: email,
       subject: "Your Staff Account Has Been Created",
@@ -171,7 +171,7 @@ const sendStaffAccountCreatedEmail = async (
             <p style="margin: 0;"><a href="${LOGIN_URL}" style="display: inline-block; padding: 8px 16px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 4px; font-weight: bold;">Login to Portal</a></p>
           </div>
           <div style="margin-top: 24px; font-size: 14px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 16px;">
-            <p>Please change your password after your first successful login.</p>
+            <p><strong>Important:</strong> For your security, please change your password right after you log in for the first time.</p>
           </div>
         </div>
       `,
@@ -182,6 +182,7 @@ const sendStaffAccountCreatedEmail = async (
       return false;
     }
 
+    console.log(`[emailUtil] Staff account email accepted by Resend for ${email} (id: ${data?.id})`);
     return true;
   } catch (error) {
     console.error("Email sending error:", error);
@@ -192,7 +193,12 @@ const sendStaffAccountCreatedEmail = async (
 /**
  * Send parent verification approval email
  */
-const sendParentVerifiedEmail = async (email, parentName, studentNames = []) => {
+const sendParentVerifiedEmail = async (
+  email,
+  parentName,
+  studentNames = [],
+  { wasAlreadyActive = false } = {},
+) => {
   try {
     const safeName = parentName?.trim() || "Parent";
     const studentsList =
@@ -201,13 +207,15 @@ const sendParentVerifiedEmail = async (email, parentName, studentNames = []) => 
     const { error } = await resend.emails.send({
       from: FROM_ADDRESS,
       to: email,
-      subject: "Your Parent Account Has Been Verified",
+      subject: wasAlreadyActive
+        ? "Access Granted"
+        : "Your Parent Account Has Been Verified",
       html: `
         <div style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; color: #374151;">
-          <h2 style="color: #111827; margin-top: 0;">Account Verified</h2>
+          <h2 style="color: #111827; margin-top: 0;">${wasAlreadyActive ? "Access Granted" : "Account Verified"}</h2>
           <p>Hello ${safeName},</p>
-          <p>Your parent account has been verified and is now active.</p>
-          <p>You now have access to the <strong>class schedule, grades, and library records</strong> of ${studentsList}, the student(s) you applied registration for.</p>
+          ${wasAlreadyActive ? "" : "<p>Your parent account has been verified and is now active.</p>"}
+          <p>You now have access to the <strong>class schedule, grades, and library records</strong> of ${studentsList}${wasAlreadyActive ? "" : ", the student(s) you applied registration for"}.</p>
           <div style="margin: 24px 0;">
             <a href="${LOGIN_URL}" style="display: inline-block; padding: 12px 24px; background-color: #10b981; color: white; text-decoration: none; border-radius: 5px; font-weight: bold;">Login to Portal</a>
           </div>
@@ -271,10 +279,48 @@ const sendParentDeniedEmail = async (email, parentName, remarks) => {
   }
 };
 
+/**
+ * Send email when an admin revokes a previously verified parent-child verification
+ */
+const sendParentRevokedEmail = async (email, parentName, remarks) => {
+  try {
+    const safeName = parentName?.trim() || "Parent";
+    const reasonText = remarks?.trim() || "No specific reason provided.";
+
+    const { error } = await resend.emails.send({
+      from: FROM_ADDRESS,
+      to: email,
+      subject: "Your Parent-Child Verification Was Revoked",
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; color: #374151;">
+          <h2 style="color: #dc2626; margin-top: 0;">Verification Revoked</h2>
+          <p>Hello ${safeName},</p>
+          <p>Your parent-child verification has been <strong>revoked</strong>. You can no longer view the student's records in the Parent-School Portal.</p>
+          <div style="margin-top: 16px; padding: 16px; background: #fef2f2; border: 1px solid #fee2e2; border-radius: 8px;">
+            <h3 style="margin: 0 0 8px 0; font-size: 16px; color: #991b1b;">Remarks from Administrator:</h3>
+            <p style="margin: 0; color: #b91c1c;">${reasonText}</p>
+          </div>
+          <p style="margin-top: 20px;">If you believe this was an error, log in to the portal to submit a new verification request.</p>
+        </div>
+      `,
+    });
+
+    if (error) {
+      console.error("[emailUtil] Resend email error:", error);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("[emailUtil] Email sending error:", error);
+    return false;
+  }
+};
+
 module.exports = {
   sendOTPEmail,
   sendPasswordResetEmail,
   sendStaffAccountCreatedEmail,
   sendParentVerifiedEmail,
   sendParentDeniedEmail,
+  sendParentRevokedEmail,
 };

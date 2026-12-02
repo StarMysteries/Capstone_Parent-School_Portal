@@ -4,6 +4,7 @@ const classesController = require('../controllers/classes.controller');
 const validate = require('../middlewares/validation');
 const { authenticate, authorize } = require('../middlewares/auth');
 const multer = require('multer');
+const path = require('path');
 
 const router = express.Router();
 
@@ -11,7 +12,27 @@ const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 // Configure multer for memory storage
 const storage = multer.memoryStorage();
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+
+// Class schedule images: JPG/PNG only (matches the allowed teacher_files types)
+const SCHEDULE_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
+const SCHEDULE_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
+const scheduleUpload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (SCHEDULE_MIME_TYPES.includes(file.mimetype) && SCHEDULE_EXTENSIONS.includes(ext)) {
+      return cb(null, true);
+    }
+    const err = new Error('Only JPG and PNG images are allowed for the class schedule');
+    err.status = 400;
+    cb(err);
+  },
+});
 
 // All routes require authentication
 router.use(authenticate);
@@ -55,6 +76,8 @@ router.get('/subjects/all',
 // Get all sections
 router.get('/sections/all',
   authorize('Teacher', 'Admin', 'Principal'),
+  [query('gl_id').optional().isInt({ min: 1 })],
+  validate,
   classesController.getAllSections
 );
 
@@ -86,7 +109,9 @@ router.get('/grade-levels/all',
 router.post('/sections',
   authorize('Admin', 'Principal'),
   [
-    body('section_name').notEmpty().withMessage('Section name is required')
+    body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
+    body('section_name').isString().trim().isLength({ min: 1, max: 50 })
+      .withMessage('Section name must be between 1 and 50 characters')
   ],
   validate,
   classesController.createSection
@@ -97,7 +122,9 @@ router.put('/sections/:id',
   authorize('Admin', 'Principal'),
   [
     param('id').isInt(),
-    body('section_name').notEmpty().withMessage('Section name is required')
+    body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
+    body('section_name').isString().trim().isLength({ min: 1, max: 50 })
+      .withMessage('Section name must be between 1 and 50 characters')
   ],
   validate,
   classesController.updateSection
@@ -153,7 +180,7 @@ router.post(
   '/:id/upload-schedule',
   authorize('Teacher', 'Admin', 'Principal'),
   param('id').isInt(),
-  upload.single('file'),
+  scheduleUpload.single('file'),
   validate,
   classesController.uploadClassSchedule
 );
@@ -168,16 +195,32 @@ router.delete('/:id',
 
 // Add subject to class
 router.post('/:id/subjects',
-  authorize('Admin', 'Principal', 'Teacher'),
+  authorize('Admin', 'Principal'),
   [
     param('id').isInt(),
-    body('subject_name').notEmpty(),
+    body('subject_id').isInt(),
     body('time_start').optional().matches(timePattern),
     body('time_end').optional().matches(timePattern),
     body('subject_teacher').optional().isInt()
   ],
   validate,
   classesController.addSubjectToClass
+);
+
+// Subjects the class's grade level allows and the class does not have yet
+router.get('/:id/available-subjects',
+  authorize('Admin', 'Principal'),
+  param('id').isInt(),
+  validate,
+  classesController.getAvailableSubjectsForClass
+);
+
+// Remove subject from class
+router.delete('/:id/subjects/:srecordId',
+  authorize('Admin', 'Principal'),
+  [param('id').isInt(), param('srecordId').isInt()],
+  validate,
+  classesController.removeSubjectFromClass
 );
 
 // Get class subjects
@@ -255,13 +298,25 @@ router.put('/subjects/:subjectId/students/:studentId/grades',
   [
     param('subjectId').isInt(),
     param('studentId').isInt(),
-    body('q1_grade').optional().isInt({ min: 0, max: 100 }),
-    body('q2_grade').optional().isInt({ min: 0, max: 100 }),
-    body('q3_grade').optional().isInt({ min: 0, max: 100 }),
-    body('q4_grade').optional().isInt({ min: 0, max: 100 })
+    body('q1_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('q2_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('q3_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('q4_grade').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+    body('reason').optional({ nullable: true }).isString().isLength({ max: 500 })
   ],
   validate,
   classesController.updateStudentGrades
+);
+
+// Grade change history for a student in a subject
+router.get('/subjects/:subjectId/students/:studentId/grades/history',
+  authorize('Admin', 'Principal', 'Teacher'),
+  [
+    param('subjectId').isInt().toInt(),
+    param('studentId').isInt().toInt()
+  ],
+  validate,
+  classesController.getGradeHistory
 );
 
 // Update attendance
@@ -269,9 +324,9 @@ router.post('/students/:studentId/attendance',
   authorize('Teacher', 'Admin', 'Principal'),
   [
     param('studentId').isInt(),
-    body('school_days').isInt({ min: 0 }),
-    body('days_present').isInt({ min: 0 }),
-    body('days_absent').isInt({ min: 0 }),
+    body('school_days').isInt({ min: 0 }).toInt(),
+    body('days_present').isInt({ min: 0 }).toInt(),
+    body('days_absent').isInt({ min: 0 }).toInt(),
     body('month').isIn(['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr'])
   ],
   validate,
@@ -316,14 +371,6 @@ router.post('/subjects/:id/import-grades',
 router.post('/:id/import-attendance',
   authorize('Teacher', 'Admin', 'Principal'),
   param('id').isInt(),
-  upload.single('file'),
-  validate,
-  classesController.importAttendance
-);
-
-// Backward-compatible import class attendance via XLSX
-router.post('/import-attendance',
-  authorize('Teacher', 'Admin', 'Principal'),
   upload.single('file'),
   validate,
   classesController.importAttendance

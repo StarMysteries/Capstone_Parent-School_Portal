@@ -1,6 +1,19 @@
 const prisma = require('../config/database');
 const usersService = require("./users.service");
-const { deleteFileByUrl } = require("../utils/supabaseStorage");
+const { deleteOrphanedFiles } = require("../utils/supabaseStorage");
+
+const ALL_ANNOUNCEMENT_TYPES = ['General', 'Staff_only', 'Memorandum'];
+const STAFF_ROLES = ['Teacher', 'Admin', 'Principal', 'Librarian'];
+const PARENT_VISIBLE_TYPES = ['General'];
+const MANAGER_ROLES = ['Admin', 'Principal'];
+
+const getVisibleTypes = (userRoles = []) =>
+  userRoles.some((role) => STAFF_ROLES.includes(role))
+    ? ALL_ANNOUNCEMENT_TYPES
+    : PARENT_VISIBLE_TYPES;
+
+const canManageAnyAnnouncement = (userRoles = []) =>
+  userRoles.some((role) => MANAGER_ROLES.includes(role));
 
 const announcementsService = {
   async getAllAnnouncements({ page, limit, type, userRoles }) {
@@ -17,21 +30,19 @@ const announcementsService = {
 
     const where = {};
 
+    const visibleTypes = getVisibleTypes(userRoles);
+
     if (type) {
       // Must match Prisma AnnouncementType enum and route validators
-      const validTypes = ['General', 'Staff_only', 'Memorandum'];
-      if (!validTypes.includes(type)) {
-        throw new Error(`Invalid announcement type. Must be one of: ${validTypes.join(', ')}`);
+      if (!ALL_ANNOUNCEMENT_TYPES.includes(type)) {
+        throw new Error(`Invalid announcement type. Must be one of: ${ALL_ANNOUNCEMENT_TYPES.join(', ')}`);
       }
-      where.announcement_type = type;
+      // Client filter can only narrow within the visible set
+      where.announcement_type = visibleTypes.includes(type)
+        ? type
+        : { in: [] };
     } else {
-      const isStaff = userRoles.some(role =>
-        ['Teacher', 'Admin', 'Principal', 'Librarian'].includes(role)
-      );
-
-      if (!isStaff) {
-        where.announcement_type = 'General';
-      }
+      where.announcement_type = { in: visibleTypes };
     }
 
     const [announcements, total] = await Promise.all([
@@ -77,7 +88,7 @@ const announcementsService = {
     };
   },
 
-  async getAnnouncementById(announcementId) {
+  async getAnnouncementById(announcementId, userRoles = []) {
     if (!announcementId) {
       throw new Error('Announcement ID is required');
     }
@@ -106,7 +117,10 @@ const announcementsService = {
       }
     });
 
-    if (!announcement) {
+    if (
+      !announcement ||
+      !getVisibleTypes(userRoles).includes(announcement.announcement_type)
+    ) {
       throw new Error('Announcement not found');
     }
 
@@ -144,11 +158,18 @@ const announcementsService = {
 
     // Validate that all provided file IDs exist
     if (parsedFileIds.length > 0) {
-      const existingFiles = await prisma.file.findMany({
-        where: { file_id: { in: parsedFileIds } }
+      const uniqueFileIds = [...new Set(parsedFileIds)];
+      // Only the caller's own uploads, never registration documents
+      const attachableFiles = await prisma.file.findMany({
+        where: {
+          file_id: { in: uniqueFileIds },
+          uploaded_by: announced_by,
+          parent_child_files: { none: {} },
+        },
+        select: { file_id: true },
       });
-      if (existingFiles.length !== parsedFileIds.length) {
-        throw new Error('One or more provided file IDs do not exist');
+      if (attachableFiles.length !== uniqueFileIds.length) {
+        throw new Error('Invalid attachment');
       }
     }
 
@@ -221,12 +242,16 @@ const announcementsService = {
       replace_attachments,
       remove_file_ids = [],
       updated_by,
+      updater_roles = [],
       announcement_title,
       announcement_desc,
       announcement_type,
     } = updateData;
 
-    if (existingAnnouncement.announced_by !== updated_by) {
+    if (
+      existingAnnouncement.announced_by !== updated_by &&
+      !canManageAnyAnnouncement(updater_roles)
+    ) {
       throw new Error('You are not authorized to edit this announcement');
     }
 
@@ -326,67 +351,54 @@ const announcementsService = {
       const removedFiles = oldFiles.filter((f) => removedFileIdSet.has(f.file_id));
       const removedFileIds = removedFiles.map((f) => f.file_id);
 
-      const references = await prisma.file.findMany({
-        where: { file_id: { in: removedFileIds } },
-        select: {
-          file_id: true,
-          file_path: true,
-          _count: {
-            select: {
-              announcements: true,
-              parent_child_files: true,
-            },
-          },
-        },
-      });
-
-      const orphanedFiles = references.filter(
-        (fileRef) =>
-          fileRef._count.announcements === 0 &&
-          fileRef._count.parent_child_files === 0,
-      );
-
-      if (orphanedFiles.length > 0) {
-        await prisma.file.deleteMany({
-          where: { file_id: { in: orphanedFiles.map((f) => f.file_id) } },
-        });
-
-        for (const file of orphanedFiles) {
-          try {
-            await deleteFileByUrl(file.file_path);
-          } catch (error) {
-            console.error(
-              `[announcements.service] Failed deleting old announcement file from Supabase: ${file.file_path}`,
-              error,
-            );
-          }
-        }
+      try {
+        await deleteOrphanedFiles(prisma, removedFileIds, "announcements.service");
+      } catch (error) {
+        console.error(
+          `[announcements.service] Failed cleaning up removed attachments: ${error.message}`,
+        );
       }
     }
 
     return announcement;
   },
 
-  async deleteAnnouncement(announcementId, userId) {
+  async deleteAnnouncement(announcementId, userId, userRoles = []) {
     if (!announcementId) {
       throw new Error('Announcement ID is required');
     }
 
     // Check if announcement exists before deleting
     const existingAnnouncement = await prisma.announcement.findUnique({
-      where: { announcement_id: announcementId }
+      where: { announcement_id: announcementId },
+      include: { files: { select: { file_id: true } } },
     });
     if (!existingAnnouncement) {
       throw new Error('Announcement not found');
     }
 
-    if (existingAnnouncement.announced_by !== userId) {
+    if (
+      existingAnnouncement.announced_by !== userId &&
+      !canManageAnyAnnouncement(userRoles)
+    ) {
       throw new Error('You are not authorized to delete this announcement');
     }
 
+    const attachedFileIds = existingAnnouncement.files.map((f) => f.file_id);
+
+    // AnnouncementFile rows cascade with the announcement.
     await prisma.announcement.delete({
       where: { announcement_id: announcementId }
     });
+
+    // Files still referenced by another announcement or registration are kept.
+    try {
+      await deleteOrphanedFiles(prisma, attachedFileIds, "announcements.service");
+    } catch (error) {
+      console.error(
+        `[announcements.service] Failed cleaning up attachments for announcement ${announcementId}: ${error.message}`,
+      );
+    }
 
     return true;
   }

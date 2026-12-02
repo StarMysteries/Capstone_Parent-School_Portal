@@ -39,9 +39,22 @@ const usersController = {
   async updateUser(req, res, next) {
     try {
       const { id } = req.params;
-      const updateData = { ...req.body };
-      delete updateData.email; // Prevent email from being updated
-      
+      // Whitelist editable profile fields; email, password, status, roles and
+      // photo are managed through their own endpoints.
+      const allowedFields = [
+        "fname",
+        "lname",
+        "contact_num",
+        "address",
+        "date_of_birth",
+      ];
+      const updateData = {};
+      for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+          updateData[field] = req.body[field];
+        }
+      }
+
       if (updateData.date_of_birth) {
         updateData.date_of_birth = new Date(updateData.date_of_birth);
       }

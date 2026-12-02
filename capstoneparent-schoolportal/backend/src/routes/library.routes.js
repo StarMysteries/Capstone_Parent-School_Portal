@@ -69,6 +69,18 @@ router.delete('/materials/:id',
   libraryController.deleteMaterial
 );
 
+// Add many copies to a material in one request
+router.post('/materials/:id/copies/bulk',
+  authorize('Librarian', 'Admin'),
+  [
+    param('id').isInt(),
+    body('copy_codes').isArray({ min: 1, max: 500 }),
+    body('copy_codes.*').isInt({ min: 1 })
+  ],
+  validate,
+  libraryController.addCopies
+);
+
 // Add copy to material
 router.post('/materials/:id/copies',
   authorize('Librarian', 'Admin'),

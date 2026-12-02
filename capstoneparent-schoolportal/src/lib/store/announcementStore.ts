@@ -152,8 +152,6 @@ export const useAnnouncementStore = create<AnnouncementStore>((set, get) => ({
       });
 
       await get().fetchPosts(data.category, true);
-
-      useApiFeedbackStore.getState().showSuccess("Announcement posted successfully.");
     } catch (error) {
       useApiFeedbackStore.getState().showError(
         getErrorMessage(error, "Failed to create announcement.")
@@ -183,8 +181,6 @@ export const useAnnouncementStore = create<AnnouncementStore>((set, get) => ({
       if (existingCategory && existingCategory !== data.category) {
         await get().fetchPosts(existingCategory, true);
       }
-
-      useApiFeedbackStore.getState().showSuccess("Announcement updated successfully.");
     } catch (error) {
       useApiFeedbackStore.getState().showError(
         getErrorMessage(error, "Failed to update announcement.")

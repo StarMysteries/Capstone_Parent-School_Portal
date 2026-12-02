@@ -1,10 +1,15 @@
 const rateLimit = require("express-rate-limit");
+const { ipKeyGenerator } = rateLimit;
+// Same normalization express-validator's .normalizeEmail() applies on the
+// auth routes, so aliases of one mailbox share a single limiter bucket.
+const validator = require("validator");
 
 /**
  * Custom handler — returns JSON instead of plain text.
  */
 const rateLimitHandler = (req, res) => {
   res.status(429).json({
+    message: "Too many requests. Please try again later.",
     error: "Too many requests. Please try again later.",
     retryAfter: Math.ceil(res.getHeader("Retry-After")),
   });
@@ -27,6 +32,38 @@ const otpSendLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
+  handler: rateLimitHandler,
+});
+
+/** OTP resend — 3 per hour per IP + email */
+const otpResendLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const raw = String(req.body?.email || "").trim();
+    const email = validator.normalizeEmail(raw) || raw.toLowerCase();
+    return `${ipKeyGenerator(req.ip)}|${email}`;
+  },
+  handler: rateLimitHandler,
+});
+
+/**
+ * OTP sends per mailbox, regardless of source IP — stops one inbox being
+ * flooded from many addresses. 5 sends per hour per normalized email.
+ */
+const otpEmailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const raw = String(req.body?.email || "").trim();
+    const email = validator.normalizeEmail(raw) || raw.toLowerCase();
+    // Requests without an email still share one bucket instead of falling back to the IP.
+    return `email|${email}`;
+  },
   handler: rateLimitHandler,
 });
 
@@ -107,14 +144,36 @@ const readLimiter = rateLimit({
   handler: rateLimitHandler,
 });
 
+/**
+ * Public LRN lookup during parent registration — capped to prevent
+ * enumeration of student records. Limit is per IP and sized for many parents
+ * registering from one school network (shared NAT).
+ */
+const lrnSearchLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    res.status(429).json({
+      message: "Too many searches. Please wait a few minutes and try again.",
+      error: "Too many requests. Please try again later.",
+      retryAfter: Math.ceil(res.getHeader("Retry-After")),
+    });
+  },
+});
+
 module.exports = {
   globalLimiter,
   authLimiter,
   otpSendLimiter,
+  otpResendLimiter,
+  otpEmailLimiter,
   registrationLimiter,
   passwordResetLimiter,
   writeLimiter,
   uploadLimiter,
   gradeLimiter,
   readLimiter,
+  lrnSearchLimiter,
 };

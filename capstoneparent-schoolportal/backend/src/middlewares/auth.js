@@ -30,6 +30,13 @@ const authenticate = async (req, res, next) => {
       return res.status(401).json({ error: "User not found" });
     }
 
+    // Parents stay Inactive while their registration is pending verification
+    // and still need a token; other roles are blocked until activated.
+    const isParent = user.roles.some((r) => r.role === "Parent");
+    if (user.account_status === "Inactive" && !isParent) {
+      return res.status(403).json({ message: "Account is inactive" });
+    }
+
     req.user = user;
     next();
   } catch (error) {
@@ -60,7 +67,19 @@ const authorize = (...roles) => {
   };
 };
 
+/**
+ * Allow only the account owner (matching :id param) or an Admin
+ */
+const requireSelfOrAdmin = (req, res, next) => {
+  const isAdmin = req.user.roles.some((r) => r.role === "Admin");
+  if (isAdmin || req.user.user_id === Number(req.params.id)) {
+    return next();
+  }
+  return res.status(403).json({ message: "Insufficient permissions" });
+};
+
 module.exports = {
   authenticate,
   authorize,
+  requireSelfOrAdmin,
 };

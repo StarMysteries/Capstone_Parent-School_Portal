@@ -34,7 +34,7 @@ const DetailImage = ({ src, alt }: { src: string; alt: string }) => {
 export const EditPartnershipAndEventsDetails = () => {
   const { eventId } = useParams<{ eventId: string }>();
   const navigate = useNavigate();
-  const { events, updateEvent, deleteEvent, isLoading } = usePartnershipEvents();
+  const { events, updateEvent, deleteEvent, isLoading, isDeleting } = usePartnershipEvents();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
@@ -86,6 +86,9 @@ export const EditPartnershipAndEventsDetails = () => {
   };
 
   const handleDeleteEvent = async () => {
+    if (isDeleting) {
+      return;
+    }
     await deleteEvent(event.id);
     navigate("/managepartnershipandevents");
   };
@@ -179,14 +182,19 @@ export const EditPartnershipAndEventsDetails = () => {
               undone.
             </p>
             <div className="flex justify-end gap-3">
-              <Button onClick={() => setIsDeleteModalOpen(false)} variant="outline">
+              <Button
+                onClick={() => setIsDeleteModalOpen(false)}
+                variant="outline"
+                disabled={isDeleting}
+              >
                 Cancel
               </Button>
               <Button
                 onClick={() => void handleDeleteEvent()}
+                disabled={isDeleting}
                 className="bg-red-600 text-white hover:bg-red-700"
               >
-                Delete
+                {isDeleting ? "Deleting..." : "Delete"}
               </Button>
             </div>
           </div>

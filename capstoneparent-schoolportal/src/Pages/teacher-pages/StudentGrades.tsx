@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
+import { Modal } from '@/components/ui/modal';
+import { fetchGradeHistory, type GradeAuditEntry } from '@/lib/api/classesApi';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Download, Loader2 } from 'lucide-react';
+import { ArrowLeft, Download, History, Loader2 } from 'lucide-react';
 import type { StudentGradesProps } from '@/Pages/teacher-pages/types';
 import { exportStudentQuarterlyGrades } from './services/fileService';
 
@@ -15,6 +17,31 @@ export const StudentGrades = ({
   isLoading = false,
 }: StudentGradesComponentProps) => {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyEntries, setHistoryEntries] = useState<GradeAuditEntry[]>([]);
+
+  const handleOpenHistory = async () => {
+    if (!subjectFilter) return;
+
+    setIsHistoryOpen(true);
+    setIsHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      setHistoryEntries(await fetchGradeHistory(subjectFilter.srecord_id, student.student_id));
+    } catch {
+      setHistoryEntries([]);
+      setHistoryError('Unable to load grade history.');
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  };
+
+  const formatHistoryValues = (values: Record<string, number | null>) =>
+    ['q1_grade', 'q2_grade', 'q3_grade', 'q4_grade']
+      .map((key, index) => `Q${index + 1}: ${values?.[key] ?? '-'}`)
+      .join('  ');
 
   const handleExportStudentGrades = async () => {
     const fallbackName = `${student.lname}_${student.fname}_${student.lrn_number}_ReportCard.pdf`
@@ -136,9 +163,52 @@ export const StudentGrades = ({
               )}
               {isExportingPdf ? 'Exporting PDF...' : 'Export Quarterly Grades (.pdf)'}
             </Button>
-          ) : null}
+          ) : (
+            <Button
+              className="bg-(--button-green) hover:bg-green-700 text-white"
+              onClick={handleOpenHistory}
+              disabled={isLoading}
+            >
+              <History className="mr-2 h-4 w-4" />
+              Grade history
+            </Button>
+          )}
         </div>
       </div>
+
+      <Modal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        title="Grade history"
+        contentClassName="max-w-2xl"
+      >
+        <div className="p-4 space-y-3 text-sm">
+          {isHistoryLoading ? (
+            <p className="text-gray-600">Loading history...</p>
+          ) : historyError ? (
+            <p className="text-(--status-denied)">{historyError}</p>
+          ) : historyEntries.length === 0 ? (
+            <p className="text-gray-600">No grade changes recorded.</p>
+          ) : (
+            historyEntries.map((entry) => (
+              <div key={entry.audit_id} className="rounded-md border border-gray-300 bg-white p-3 space-y-1">
+                <div className="flex justify-between gap-2 text-xs text-gray-500">
+                  <span>{new Date(entry.created_at).toLocaleString()}</span>
+                  <span>
+                    {entry.changed_by_user
+                      ? `${entry.changed_by_user.fname} ${entry.changed_by_user.lname}`
+                      : 'Unknown user'}{' '}
+                    ({entry.source})
+                  </span>
+                </div>
+                <div className="font-mono text-xs">From: {formatHistoryValues(entry.old_values)}</div>
+                <div className="font-mono text-xs">To: {formatHistoryValues(entry.new_values)}</div>
+                {entry.reason ? <div className="text-gray-700">Reason: {entry.reason}</div> : null}
+              </div>
+            ))
+          )}
+        </div>
+      </Modal>
 
       {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">

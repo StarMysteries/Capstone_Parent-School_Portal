@@ -14,9 +14,9 @@ const TransparencyPreview = ({ imageUrl }: { imageUrl: string }) => {
     return (
       <div className="flex min-h-130 w-full items-center justify-center rounded-sm bg-white p-8 text-center">
         <div>
-          <p className="text-2xl font-bold text-gray-700">Transparency file not found</p>
+          <p className="text-2xl font-bold text-gray-700">Transparency Board file not found</p>
           <p className="mt-2 text-lg text-gray-600">
-            Add the transparency image by uploading a new one from edit page.
+            Add the transparency board image by uploading a new one from edit page.
           </p>
         </div>
       </div>
@@ -75,8 +75,8 @@ export const Transparency = () => {
           <>
             <h1 className="text-4xl font-bold mb-8">
               {hasContent
-                ? "Transparency & Monthly Budget Proposal"
-                : "No transparency data available."}
+                ? "Transparency Board & Monthly Budget Proposal"
+                : "No transparency board data available."}
             </h1>
 
             {hasContent ? (
@@ -84,14 +84,14 @@ export const Transparency = () => {
                 <TransparencyPreview imageUrl={content.imageUrl} />
               </div>
             ) : (
-              !isAdmin && <p>No transparency data available.</p>
+              !isAdmin && <p>No transparency board data available.</p>
             )}
 
             {isAdmin && (
               <button
                 onClick={() => setIsModalOpen(true)}
                 className="fixed bottom-8 right-8 inline-flex h-20 w-20 items-center justify-center rounded-full bg-(--button-green) text-white shadow-lg transition-transform hover:scale-105"
-                aria-label={hasContent ? "Edit Transparency" : "Add Transparency"}
+                aria-label={hasContent ? "Edit Transparency Board" : "Add Transparency Board"}
               >
                 {hasContent ? (
                   <Pencil className="h-10 w-10" />

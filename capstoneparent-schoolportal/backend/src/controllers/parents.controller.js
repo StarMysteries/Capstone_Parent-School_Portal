@@ -1,3 +1,4 @@
+const fs = require("fs");
 const parentsService = require("../services/parents.service");
 const usersService = require("../services/users.service");
 
@@ -10,9 +11,12 @@ const parentsController = {
       const userRoles = (req.user.roles || []).map((r) => r.role);
       const files = req.files || [];
 
-      if (userRoles.includes("Parent") && files.length === 0) {
+      if (userRoles.includes("Parent") && files.length < 2) {
+        files.forEach((f) => {
+          fs.unlink(f.path, () => {});
+        });
         return res.status(400).json({
-          error: "At least one file must be uploaded with the registration",
+          message: "Parents must upload at least two supporting documents",
         });
       }
 
@@ -59,6 +63,10 @@ const parentsController = {
       const parent_id = req.user.user_id;
       const files = req.files || [];
 
+      if (!Number.isInteger(parseInt(id))) {
+        return res.status(400).json({ message: "Invalid registration id" });
+      }
+
       let file_ids = undefined;
       if (files.length > 0) {
         const createdFiles = await usersService.createFiles(files, parent_id, {
@@ -71,6 +79,12 @@ const parentsController = {
         pr_id: parseInt(id),
         parent_id,
         file_ids,
+        profile: {
+          fname: req.body.fname,
+          lname: req.body.lname,
+          contact_num: req.body.contact_num,
+          address: req.body.address,
+        },
       });
 
       res.status(200).json({
@@ -116,6 +130,15 @@ const parentsController = {
         parseInt(id),
       );
 
+      // Parents may only read their own registration; staff roles may read any.
+      const userRoles = (req.user.roles || []).map((r) => r.role);
+      const isStaff = ["Admin", "Principal", "Teacher"].some((role) =>
+        userRoles.includes(role),
+      );
+      if (!isStaff && registration.parent?.user_id !== req.user.user_id) {
+        return res.status(403).json({ message: "Insufficient permissions" });
+      }
+
       res.status(200).json({
         data: registration,
       });
@@ -160,6 +183,38 @@ const parentsController = {
       }
       if (error.message === "Verifier not found") {
         return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
+  async revokeRegistration(req, res, next) {
+    try {
+      const { id } = req.params;
+      const { remarks } = req.body;
+
+      if (!remarks || !remarks.trim()) {
+        return res.status(400).json({
+          message: "Remarks are required when revoking a verification",
+        });
+      }
+
+      const registration = await parentsService.revokeRegistration({
+        pr_id: parseInt(id),
+        remarks: remarks.trim(),
+        revoked_by: req.user.user_id,
+      });
+
+      res.status(200).json({
+        message: "Verification revoked successfully",
+        data: registration,
+      });
+    } catch (error) {
+      if (error.message === "Registration not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      if (error.message === "Only verified registrations can be revoked") {
+        return res.status(409).json({ message: error.message });
       }
       next(error);
     }

@@ -1,5 +1,5 @@
 const prisma = require("../config/database");
-const { uploadFiles, replaceFile } = require("../utils/supabaseStorage");
+const { uploadFiles, applyFileReplacement } = require("../utils/supabaseStorage");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { hashPassword, comparePassword } = require("../utils/hashUtil");
 const MIN_PASSWORD_LENGTH = 8;
@@ -87,7 +87,10 @@ const usersService = {
           date_of_birth: true,
           roles: true,
         },
-        orderBy: [{ lname: "asc" }, { fname: "asc" }],
+        orderBy:
+          role === "Parent"
+            ? [{ created_at: "desc" }, { user_id: "desc" }]
+            : [{ lname: "asc" }, { fname: "asc" }],
       }),
       prisma.user.count({ where }),
     ]);
@@ -171,26 +174,26 @@ const usersService = {
       throw new Error("User not found");
     }
 
-    const newPhotoPath = await replaceFile(
+    const updatedUser = await applyFileReplacement({
       file,
-      existingUser.photo_path,
-      "profile_photo",
-      "users.service",
-    );
-
-    const updatedUser = await prisma.user.update({
-      where: { user_id: userId },
-      data: { photo_path: newPhotoPath },
-      select: {
-        user_id: true,
-        email: true,
-        fname: true,
-        lname: true,
-        contact_num: true,
-        address: true,
-        account_status: true,
-        updated_at: true,
-      },
+      previousFileUrl: existingUser.photo_path,
+      targetKey: "profile_photo",
+      logContext: "users.service",
+      persist: (newPhotoPath) =>
+        prisma.user.update({
+          where: { user_id: userId },
+          data: { photo_path: newPhotoPath },
+          select: {
+            user_id: true,
+            email: true,
+            fname: true,
+            lname: true,
+            contact_num: true,
+            address: true,
+            account_status: true,
+            updated_at: true,
+          },
+        }),
     });
 
     return updatedUser;
@@ -216,17 +219,24 @@ const usersService = {
       throw new Error("User not found");
     }
 
-    if (account_status && existingUser.account_status === account_status) {
+    // Same status is only an error for a status-only request; a role change on
+    // an already-active/inactive account must go through.
+    const statusUnchanged =
+      account_status && existingUser.account_status === account_status;
+    if (statusUnchanged && !roles) {
       throw new Error(`User account is already ${account_status}`);
     }
 
     return prisma.$transaction(async (tx) => {
       // Update account_status when provided
-      if (account_status) {
+      if (account_status && !statusUnchanged) {
         await tx.user.update({
           where: { user_id: userId },
           data: { account_status },
         });
+        if (account_status === "Inactive") {
+          await tx.userTrustedDevice.deleteMany({ where: { user_id: userId } });
+        }
       }
 
       // Replace roles when provided
@@ -318,10 +328,13 @@ const usersService = {
     }
 
     const hashed = await hashPassword(newPassword);
-    await prisma.user.update({
-      where: { user_id: userId },
-      data: { password: hashed },
-    });
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { user_id: userId },
+        data: { password: hashed },
+      }),
+      prisma.userTrustedDevice.deleteMany({ where: { user_id: userId } }),
+    ]);
 
     return true;
   },

@@ -21,6 +21,7 @@ export const ManageSubjects = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [subjectToArchive, setSubjectToArchive] = useState<ManagedSubject | null>(null);
   const [activeTab, setActiveTab] = useState<"active" | "archived">("active");
+  const [pageTab, setPageTab] = useState<"subjects" | "assign">("subjects");
   const [archivedSubjects, setArchivedSubjects] = useState<ManagedSubject[]>([]);
   const [showAddSubjectConfirm, setShowAddSubjectConfirm] = useState(false);
   const [showAssignSubjectConfirm, setShowAssignSubjectConfirm] = useState(false);
@@ -251,7 +252,33 @@ export const ManageSubjects = () => {
           </p>
         </div>
 
-        <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="mb-6 flex justify-center gap-8 border-b border-gray-300">
+          <button
+            type="button"
+            onClick={() => setPageTab("subjects")}
+            className={`pb-3 text-sm font-semibold uppercase tracking-wide transition-colors ${
+              pageTab === "subjects"
+                ? "border-b-2 border-green-600 text-green-700"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            Subjects
+          </button>
+          <button
+            type="button"
+            onClick={() => setPageTab("assign")}
+            className={`pb-3 text-sm font-semibold uppercase tracking-wide transition-colors ${
+              pageTab === "assign"
+                ? "border-b-2 border-green-600 text-green-700"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            Assign to Grade Level
+          </button>
+        </div>
+
+        <section className="grid gap-6">
+          {pageTab === "subjects" && (
           <div className="rounded-3xl border border-gray-200 bg-white/95 p-5 shadow-xl sm:p-6">
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-3 sm:flex-row">
@@ -398,7 +425,9 @@ export const ManageSubjects = () => {
               </div>
             </div>
           </div>
+          )}
 
+          {pageTab === "assign" && (
           <div className="rounded-3xl border border-gray-200 bg-white/95 p-5 shadow-xl sm:p-6">
             <div className="mb-5">
               <label className="mb-2 block text-sm font-semibold uppercase tracking-wide text-gray-700">
@@ -524,6 +553,7 @@ export const ManageSubjects = () => {
               )}
             </div>
           </div>
+          )}
         </section>
       </main>
 

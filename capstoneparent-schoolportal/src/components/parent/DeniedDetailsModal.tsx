@@ -1,6 +1,17 @@
 import { X, Trash2, Loader2 } from "lucide-react";
 import type { Child } from "./parentModalTypes";
 
+export interface DeniedProfileForm {
+  fname: string;
+  lname: string;
+  contact_num: string;
+  address: string;
+}
+
+// Names accept letters, spaces, hyphens, apostrophes and periods only.
+const stripNonLetters = (value: string) => value.replace(/[^\p{L}\s.'-]/gu, "");
+const stripNonDigits = (value: string) => value.replace(/\D/g, "");
+
 interface DeniedDetailsModalProps {
   isOpen: boolean;
   child: Child | null;
@@ -11,6 +22,8 @@ interface DeniedDetailsModalProps {
   onResubmit: () => void;
   onClose: () => void;
   isSubmitting?: boolean;
+  profile: DeniedProfileForm;
+  onProfileChange: (profile: DeniedProfileForm) => void;
 }
 
 export const DeniedDetailsModal = ({
@@ -23,12 +36,14 @@ export const DeniedDetailsModal = ({
   onResubmit,
   onClose,
   isSubmitting = false,
+  profile,
+  onProfileChange,
 }: DeniedDetailsModalProps) => {
   if (!isOpen || !child) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
-      <div className="w-full max-w-3xl rounded-xl p-8 sm:p-10 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
+      <div className="w-full max-w-5xl max-h-[90vh] rounded-xl p-6 sm:p-8 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
         {/* Header */}
         <div className="flex items-start justify-between mb-6">
           <h2 className="text-4xl font-bold text-black font-sans">Details</h2>
@@ -58,8 +73,28 @@ export const DeniedDetailsModal = ({
           </p>
         </div>
 
+        <div className="text-2xl font-normal mb-4 text-black">Your Information:</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
+          {([
+            ["fname", "First Name", stripNonLetters],
+            ["lname", "Last Name", stripNonLetters],
+            ["contact_num", "Contact Number", stripNonDigits],
+            ["address", "Address", (v: string) => v],
+          ] as const).map(([field, label, clean]) => (
+            <label key={field} className="flex flex-col gap-1 text-lg font-bold text-black">
+              {label}
+              <input
+                type="text"
+                value={profile[field]}
+                onChange={(e) => onProfileChange({ ...profile, [field]: clean(e.target.value) })}
+                className="h-11 bg-white px-3 text-lg font-normal border border-gray-300 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+              />
+            </label>
+          ))}
+        </div>
+
         <div className="text-2xl font-normal mb-6 text-black">
-          Uploaded Files:
+          Uploaded Files (optional):
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-8 mb-8">

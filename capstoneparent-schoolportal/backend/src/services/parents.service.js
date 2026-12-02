@@ -1,7 +1,11 @@
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
-const { deleteFileByUrl, refreshSignedUrl } = require("../utils/supabaseStorage");
-const { sendParentVerifiedEmail, sendParentDeniedEmail } = require("../utils/emailUtil");
+const { deleteFileQuietly, deleteOrphanedFiles, refreshSignedUrl } = require("../utils/supabaseStorage");
+const {
+  sendParentVerifiedEmail,
+  sendParentDeniedEmail,
+  sendParentRevokedEmail,
+} = require("../utils/emailUtil");
 // Pending registrations are kept for 7 days so admins and parents
 // can review the submitted files before the record is auto-purged.
 const PENDING_REGISTRATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -26,6 +30,28 @@ const PENDING_REGISTRATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  */
 
 const parentsService = {
+  // A VERIFIED registration grants access to every Student record sharing the
+  // registered child's lrn_number (one record per school year).
+  async getAccessibleLrns(parent_id) {
+    const registered = await prisma.parentRegistrationStudent.findMany({
+      where: { registration: { parent_id, status: "VERIFIED" } },
+      select: { student: { select: { lrn_number: true } } },
+    });
+    return [...new Set(registered.map((r) => r.student.lrn_number))];
+  },
+
+  async assertChildAccess(parent_id, student_id) {
+    const lrns = await parentsService.getAccessibleLrns(parent_id);
+    const student =
+      lrns.length > 0
+        ? await prisma.student.findFirst({
+            where: { student_id, lrn_number: { in: lrns } },
+            select: { student_id: true },
+          })
+        : null;
+    if (!student) throw new Error("Access denied to this student record");
+  },
+
   async purgeExpiredPendingRegistrations() {
     const cutoff = new Date(Date.now() - PENDING_REGISTRATION_TTL_MS);
     const expiredRegistrations = await prisma.parentRegistration.findMany({
@@ -57,25 +83,45 @@ const parentsService = {
     }
 
     for (const registration of expiredRegistrations) {
-      await parentsService.deleteRegistrationFiles(registration.files || []);
+      try {
+        // Remove file rows first (File.uploaded_by blocks user deletion) but keep
+        // the storage objects until the registration/user delete has committed.
+        const pathsToRemove = await parentsService.deleteRegistrationFiles(
+          registration.files || [],
+          { deferStorage: true },
+        );
 
-      const shouldDeleteParentUser =
-        registration.parent &&
-        registration.parent.account_status === "Inactive" &&
-        registration.parent.roles.length === 1 &&
-        registration.parent.roles[0].role === "Parent" &&
-        registration.parent._count.parent_registrations === 1;
+        const shouldDeleteParentUser =
+          registration.parent &&
+          registration.parent.account_status === "Inactive" &&
+          registration.parent.roles.length === 1 &&
+          registration.parent.roles[0].role === "Parent" &&
+          registration.parent._count.parent_registrations === 1;
 
-      if (shouldDeleteParentUser) {
-        await prisma.user.delete({
-          where: { user_id: registration.parent.user_id },
-        });
-        continue;
+        if (shouldDeleteParentUser) {
+          await prisma.user.delete({
+            where: { user_id: registration.parent.user_id },
+          });
+          if (registration.parent.photo_path) {
+            pathsToRemove.push(registration.parent.photo_path);
+          }
+        } else {
+          await prisma.parentRegistration.delete({
+            where: { pr_id: registration.pr_id },
+          });
+        }
+
+        await Promise.all(
+          pathsToRemove.map((filePath) =>
+            deleteFileQuietly(filePath, "parents.service"),
+          ),
+        );
+      } catch (error) {
+        // One bad registration must not block the rest of the purge.
+        console.error(
+          `[purgeExpiredPendingRegistrations] Failed purging PR_ID ${registration.pr_id}: ${error.message}`,
+        );
       }
-
-      await prisma.parentRegistration.delete({
-        where: { pr_id: registration.pr_id },
-      });
     }
 
     return expiredRegistrations.length;
@@ -98,28 +144,23 @@ const parentsService = {
     };
   },
 
-  async deleteRegistrationFiles(fileRecords = []) {
-    if (!fileRecords.length) return;
+  /**
+   * Unlink the given ParentChildFile entries, then delete File rows (and their
+   * storage objects) no longer referenced elsewhere. Storage deletion is
+   * best-effort. Returns the paths of deleted File rows.
+   */
+  async deleteRegistrationFiles(fileRecords = [], { deferStorage = false } = {}) {
+    if (!fileRecords.length) return [];
 
-    await prisma.file.deleteMany({
-      where: {
-        file_id: {
-          in: fileRecords.map((entry) => entry.file_id),
-        },
-      },
+    await prisma.parentChildFile.deleteMany({
+      where: { pcf_id: { in: fileRecords.map((entry) => entry.pcf_id) } },
     });
 
-    await Promise.all(
-      fileRecords.map(async (entry) => {
-        try {
-          await deleteFileByUrl(entry.file.file_path);
-        } catch (error) {
-          console.error(
-            `[parents.service] Failed deleting parent file from Supabase: ${entry.file.file_path}`,
-            error,
-          );
-        }
-      }),
+    return deleteOrphanedFiles(
+      prisma,
+      fileRecords.map((entry) => entry.file_id),
+      "parents.service",
+      { deferStorage },
     );
   },
 
@@ -222,10 +263,7 @@ const parentsService = {
           files: { include: { file: true } },
           verifier: { select: { user_id: true, fname: true, lname: true } },
         },
-        orderBy: [
-          { parent: { lname: "asc" } },
-          { parent: { fname: "asc" } },
-        ],
+        orderBy: [{ submitted_at: "desc" }, { pr_id: "desc" }],
       }),
       prisma.parentRegistration.count({ where }),
     ]);
@@ -275,7 +313,7 @@ const parentsService = {
     return parentsService.refreshRegistrationFileUrls(registration);
   },
 
-  async resubmitRegistration({ pr_id, parent_id, file_ids }) {
+  async resubmitRegistration({ pr_id, parent_id, file_ids, profile = {} }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
     const registration = await prisma.parentRegistration.findUnique({
@@ -293,25 +331,90 @@ const parentsService = {
       throw new Error("Only denied registrations can be resubmitted");
     }
 
+    // Only the profile fields the parent is allowed to correct on resubmission.
+    const profileData = {};
+    for (const field of ["fname", "lname", "contact_num", "address"]) {
+      if (typeof profile[field] === "string" && profile[field].trim()) {
+        profileData[field] = profile[field].trim();
+      }
+    }
+
     // Update registration status and remove links to old files (records were already deleted upon denial)
-    return prisma.parentRegistration.update({
-      where: { pr_id },
-      data: {
-        status: "PENDING",
-        remarks: null,
-        submitted_at: new Date(),
-        files: {
-          deleteMany: {}, // Remove any remaining links
-          create: (file_ids || []).map((fileId) => ({
-            file_id: fileId,
-          })),
+    return prisma.$transaction(async (tx) => {
+      if (Object.keys(profileData).length > 0) {
+        await tx.user.update({ where: { user_id: parent_id }, data: profileData });
+      }
+
+      return tx.parentRegistration.update({
+        where: { pr_id },
+        data: {
+          status: "PENDING",
+          remarks: null,
+          submitted_at: new Date(),
+          files: {
+            deleteMany: {}, // Remove any remaining links
+            create: (file_ids || []).map((fileId) => ({
+              file_id: fileId,
+            })),
+          },
         },
-      },
-      include: {
-        students: { include: { student: true } },
-        files: { include: { file: true } },
+        include: {
+          students: { include: { student: true } },
+          files: { include: { file: true } },
+        },
+      });
+    });
+  },
+
+  // Turn a VERIFIED registration back into DENIED. Parent access checks require
+  // status VERIFIED, so access to the students' records stops immediately.
+  async revokeRegistration({ pr_id, remarks, revoked_by }) {
+    const existing = await prisma.parentRegistration.findUnique({
+      where: { pr_id },
+      select: { status: true },
+    });
+    if (!existing) throw new Error("Registration not found");
+    if (existing.status !== "VERIFIED") {
+      throw new Error("Only verified registrations can be revoked");
+    }
+
+    const claimed = await prisma.parentRegistration.updateMany({
+      where: { pr_id, status: "VERIFIED" },
+      data: {
+        status: "DENIED",
+        remarks,
+        verified_by: revoked_by,
+        verified_at: new Date(),
       },
     });
+    if (claimed.count === 0) {
+      throw new Error("Only verified registrations can be revoked");
+    }
+
+    const registration = await prisma.parentRegistration.findUnique({
+      where: { pr_id },
+      include: {
+        parent: {
+          select: { user_id: true, fname: true, lname: true, email: true },
+        },
+        students: { include: { student: true } },
+      },
+    });
+
+    // Email is best-effort: the status change has already committed.
+    try {
+      if (registration.parent?.email) {
+        const parentName =
+          `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
+        await sendParentRevokedEmail(registration.parent.email, parentName, remarks);
+      }
+    } catch (error) {
+      console.error(
+        `[revokeRegistration] Failed sending revoke email for PR_ID ${pr_id}: ${error.message}`,
+      );
+    }
+
+    return registration;
   },
 
   async verifyRegistration({ pr_id, status, remarks, verified_by }) {
@@ -346,9 +449,18 @@ const parentsService = {
       "Verifier not found",
     );
 
-    const registration = await prisma.parentRegistration.update({
-      where: { pr_id },
+    // Claim the PENDING -> final transition atomically so concurrent reviews
+    // cannot both succeed.
+    const claimed = await prisma.parentRegistration.updateMany({
+      where: { pr_id, status: "PENDING" },
       data: { status, remarks, verified_by, verified_at: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw new Error("Registration has already been processed");
+    }
+
+    const registration = await prisma.parentRegistration.findUnique({
+      where: { pr_id },
       include: {
         parent: {
           select: {
@@ -363,6 +475,8 @@ const parentsService = {
       },
     });
 
+    const wasAlreadyActive = existingRegistration.parent?.account_status === "Active";
+
     if (status === "VERIFIED" && registration.parent) {
       await prisma.user.update({
         where: { user_id: registration.parent.user_id },
@@ -371,30 +485,40 @@ const parentsService = {
     }
 
     if (status === "VERIFIED" || status === "DENIED") {
-      await parentsService.deleteRegistrationFiles(existingRegistration.files || []);
+      try {
+        await parentsService.deleteRegistrationFiles(existingRegistration.files || []);
+      } catch (error) {
+        console.error(
+          `[verifyRegistration] Failed cleaning up files for PR_ID ${pr_id}: ${error.message}`,
+        );
+      }
     }
 
-    console.log(`[verifyRegistration] Processing PR_ID: ${pr_id}, Status: ${status}, Parent Email: ${registration.parent?.email}`);
+    // Email is best-effort: the status change has already committed.
+    try {
+      if (status === "VERIFIED" && registration.parent?.email) {
+        const parentName =
+          `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
+        const studentNames = registration.students.map(
+          (s) => `${s.student.fname} ${s.student.lname}`,
+        );
+        await sendParentVerifiedEmail(
+          registration.parent.email,
+          parentName,
+          studentNames,
+          { wasAlreadyActive },
+        );
+      }
 
-    if (status === "VERIFIED" && registration.parent?.email) {
-      const parentName =
-        `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
-      const studentNames = registration.students.map(
-        (s) => `${s.student.fname} ${s.student.lname}`,
+      if (status === "DENIED" && registration.parent?.email) {
+        const parentName =
+          `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
+        await sendParentDeniedEmail(registration.parent.email, parentName, remarks);
+      }
+    } catch (error) {
+      console.error(
+        `[verifyRegistration] Failed sending ${status} email for PR_ID ${pr_id}: ${error.message}`,
       );
-      await sendParentVerifiedEmail(
-        registration.parent.email,
-        parentName,
-        studentNames,
-      );
-    }
-
-    if (status === "DENIED" && registration.parent?.email) {
-      const parentName =
-        `${registration.parent.fname || ""} ${registration.parent.lname || ""}`.trim();
-      console.log(`[verifyRegistration] Sending DENIED email to: ${registration.parent.email} with remarks: ${remarks}`);
-      const result = await sendParentDeniedEmail(registration.parent.email, parentName, remarks);
-      console.log(`[verifyRegistration] sendParentDeniedEmail result: ${result}`);
     }
 
     return registration;
@@ -408,65 +532,51 @@ const parentsService = {
       "Parent not found",
     );
 
-    const verifiedRegistrations = await prisma.parentRegistration.findMany({
-      where: { parent_id: parentId, status: "VERIFIED" },
+    const lrns = await parentsService.getAccessibleLrns(parentId);
+    if (lrns.length === 0) return [];
+
+    const students = await prisma.student.findMany({
+      where: { lrn_number: { in: lrns } },
       include: {
-        students: {
+        grade_level: true,
+        // Section & adviser come from ClassList, not directly on Student
+        class_lists: {
+          take: 1,
+          orderBy: { class_list: { syear_start: "desc" } },
           include: {
-            student: {
+            class_list: {
               include: {
-                grade_level: true,
-                // Section & adviser come from ClassList, not directly on Student
-                class_lists: {
-                  take: 1,
-                  orderBy: { class_list: { syear_start: "desc" } },
-                  include: {
-                    class_list: {
-                      include: {
-                        section: true,
-                        adviser: {
-                          select: { user_id: true, fname: true, lname: true },
-                        },
-                      },
-                    },
-                  },
+                section: true,
+                adviser: {
+                  select: { user_id: true, fname: true, lname: true },
                 },
               },
             },
           },
         },
       },
+      orderBy: [{ lrn_number: "asc" }, { syear_start: "desc" }],
     });
 
-    return verifiedRegistrations.flatMap((reg) =>
-      reg.students.map((s) => {
-        const student = s.student;
-        // Lift section & adviser from the most recent ClassList entry
-        const latestClassList = student.class_lists?.[0]?.class_list ?? null;
-        return {
-          ...student,
-          section: latestClassList
-            ? {
-                section_name: latestClassList.section?.section_name ?? null,
-                adviser: latestClassList.adviser ?? null,
-              }
-            : null,
-        };
-      }),
-    );
+    return students.map((student) => {
+      // Lift section & adviser from the most recent ClassList entry
+      const latestClassList = student.class_lists?.[0]?.class_list ?? null;
+      return {
+        ...student,
+        section: latestClassList
+          ? {
+              section_name: latestClassList.section?.section_name ?? null,
+              adviser: latestClassList.adviser ?? null,
+            }
+          : null,
+      };
+    });
   },
 
   async getChildGrades({ parent_id, student_id }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     return prisma.subjectRecordStudent.findMany({
       where: { student_id },
@@ -488,14 +598,7 @@ const parentsService = {
   async getChildAttendance({ parent_id, student_id }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     return prisma.attendanceRecord.findMany({
       where: { student_id },
@@ -506,14 +609,7 @@ const parentsService = {
   async getChildSchedule({ parent_id, student_id }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     // Find the class list the student is currently in
     const studentEnrollment = await prisma.classListStudent.findFirst({
@@ -572,14 +668,7 @@ const parentsService = {
   async getChildLibraryRecords({ parent_id, student_id, page = 1, limit = 10 }) {
     await parentsService.purgeExpiredPendingRegistrations();
 
-    const hasAccess = await prisma.parentRegistration.findFirst({
-      where: {
-        parent_id,
-        status: "VERIFIED",
-        students: { some: { student_id } },
-      },
-    });
-    if (!hasAccess) throw new Error("Access denied to this student record");
+    await parentsService.assertChildAccess(parent_id, student_id);
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);

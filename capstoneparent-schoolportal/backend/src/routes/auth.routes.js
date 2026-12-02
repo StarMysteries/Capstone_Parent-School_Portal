@@ -3,9 +3,28 @@ const { body, param, query } = require("express-validator");
 const authController = require("../controllers/auth.controller");
 const validate = require("../middlewares/validation");
 const { authenticate, authorize } = require("../middlewares/auth");
+const path = require("path");
 const multer = require("multer");
 
-const upload = multer({ dest: process.env.UPLOAD_PATH || "uploads/" });
+const ALLOWED_UPLOAD_MIME_TYPES = ["image/jpeg", "image/png", "image/jpg", "application/pdf"];
+const ALLOWED_UPLOAD_EXTENSIONS = [".jpg", ".jpeg", ".png", ".pdf"];
+
+const upload = multer({
+  dest: process.env.UPLOAD_PATH || "uploads/",
+  limits: { fileSize: 5 * 1024 * 1024, files: 10 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if (
+      ALLOWED_UPLOAD_MIME_TYPES.includes(file.mimetype) &&
+      ALLOWED_UPLOAD_EXTENSIONS.includes(ext)
+    ) {
+      return cb(null, true);
+    }
+    const err = new Error("Only JPG, PNG, and PDF files are allowed");
+    err.status = 400;
+    cb(err);
+  },
+});
 const router = express.Router();
 
 //http://localhost:5000/api/auth/register/parent
@@ -14,7 +33,9 @@ router.post(
   upload.array("attachments", 10),
   [
     body("email").isEmail().normalizeEmail(),
-    body("password").isLength({ min: 8 }),
+    body("password")
+      .isLength({ min: 8, max: 72 })
+      .withMessage("Password must be between 8 and 72 characters"),
     body("fname").notEmpty().trim(),
     body("lname").notEmpty().trim(),
     body("contact_num").notEmpty().isNumeric(),
@@ -47,7 +68,7 @@ router.post(
 router.post(
   "/register/employee",
   authenticate,
-  authorize("Admin", "Principal", "Vice_Principal"),
+  authorize("Admin", "Principal"),
   upload.array("attachments", 10), // Even if they don't upload attachments, multer handles it
   [
     body("email")
@@ -60,9 +81,19 @@ router.post(
         }
         return true;
       }),
-    body("password").isLength({ min: 8 }),
-    body("fname").notEmpty().trim(),
-    body("lname").notEmpty().trim(),
+    body("password")
+      .isLength({ min: 8, max: 72 })
+      .withMessage("Password must be between 8 and 72 characters"),
+    body("fname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("First name must contain letters only"),
+    body("lname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("Last name must contain letters only"),
     body("contact_num").notEmpty().isNumeric(),
     body("address").notEmpty(),
     body("date_of_birth")
@@ -83,11 +114,11 @@ router.post(
         return [];
       })
       .isArray({ min: 1 })
-      .withMessage("Employee must have at least one role"),
+      .withMessage("Faculty must have at least one role"),
     body("roles.*")
-      .isIn(["Librarian", "Teacher", "Admin", "Principal", "Vice_Principal"])
+      .isIn(["Librarian", "Teacher", "Admin", "Principal"])
       .withMessage(
-        "Each role must be one of: Librarian, Teacher, Admin, Principal, Vice_Principal",
+        "Each role must be one of: Librarian, Teacher, Admin, Principal",
       ),
   ],
   validate,
@@ -99,7 +130,7 @@ router.post(
   "/verify-registration-otp",
   [
     body("email").isEmail().normalizeEmail(),
-    body("otpCode").isLength({ min: 6, max: 6 }),
+    body("otpCode").isNumeric().isLength({ min: 6, max: 6 }),
   ],
   validate,
   authController.verifyRegistrationOTP,
@@ -160,6 +191,7 @@ router.post(
       .withMessage("A valid email address is required")
       .normalizeEmail(),
     body("otpCode")
+      .isNumeric()
       .isLength({ min: 6, max: 6 })
       .withMessage("OTP must be exactly 6 digits"),
   ],
@@ -192,8 +224,8 @@ router.post(
       .isLength({ min: 64, max: 64 })
       .withMessage("Invalid reset token length"),
     body("newPassword")
-      .isLength({ min: 8 })
-      .withMessage("New password must be at least 8 characters"),
+      .isLength({ min: 8, max: 72 })
+      .withMessage("New password must be between 8 and 72 characters"),
   ],
   validate,
   authController.resetPassword,

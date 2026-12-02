@@ -23,12 +23,12 @@ const SCHOOL_STAFF_ROLES: UserRole[] = [
 
 const VIEW_OPTIONS: { id: AnnouncementCategory; label: string }[] = [
   { id: "general", label: "GENERAL" },
-  { id: "staffs", label: "STAFFS" },
+  { id: "staffs", label: "FACULTY" },
   { id: "memorandum", label: "MEMORANDUM" },
 ];
 const CATEGORY_LABELS: Record<AnnouncementCategory, string> = {
   general: "General",
-  staffs: "Staffs",
+  staffs: "Faculty",
   memorandum: "Memorandum",
 };
 

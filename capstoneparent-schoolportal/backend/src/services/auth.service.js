@@ -16,10 +16,80 @@ const {
 } = require("../utils/emailUtil");
 const usersService = require("./users.service");
 
+// ─── Trusted Devices ────────────────────────────────────────────────────────
+const MAX_TRUSTED_DEVICES = 5;
+
+/** Create a trusted device; evict the oldest ones so at most MAX_TRUSTED_DEVICES remain. */
+async function addTrustedDevice(userId) {
+  const rawToken = generateDeviceToken();
+  await prisma.$transaction(async (tx) => {
+    await tx.userTrustedDevice.create({
+      data: {
+        user_id: userId,
+        device_token: hashDeviceToken(rawToken),
+        last_used_at: new Date(),
+      },
+    });
+    const stale = await tx.userTrustedDevice.findMany({
+      where: { user_id: userId },
+      orderBy: [{ created_at: "desc" }, { td_id: "desc" }],
+      skip: MAX_TRUSTED_DEVICES,
+      select: { td_id: true },
+    });
+    if (stale.length > 0) {
+      await tx.userTrustedDevice.deleteMany({
+        where: { td_id: { in: stale.map((d) => d.td_id) } },
+      });
+    }
+  });
+  return rawToken;
+}
+
 // ─── Pending Registrations Store ────────────────────────────────────────────
 const pendingRegistrations = new Map();
 const PENDING_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MIN_PASSWORD_LENGTH = 8;
+
+// ─── OTP Attempt Tracking ───────────────────────────────────────────────────
+// Login OTP failures are stored on the user_otp_codes row (attempts column) so
+// they survive restarts and are shared across instances. Registration OTPs live
+// in the in-memory pending store, so their counters stay in memory for that
+// scope only.
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_ATTEMPT_TTL_MS = 10 * 60 * 1000; // matches OTP lifetime
+const otpAttempts = new Map();
+
+/** Record a failed registration attempt. Returns true when the cap is reached. */
+function recordOtpFailure(scope, email) {
+  const key = `${scope}:${email}`;
+  const now = Date.now();
+  let entry = otpAttempts.get(key);
+  if (!entry || now > entry.expiresAt) {
+    entry = { count: 0, expiresAt: now + OTP_ATTEMPT_TTL_MS };
+  }
+  entry.count += 1;
+  otpAttempts.set(key, entry);
+  return entry.count >= MAX_OTP_ATTEMPTS;
+}
+
+function clearOtpFailures(scope, email) {
+  otpAttempts.delete(`${scope}:${email}`);
+}
+
+function safeEqualStrings(a, b) {
+  const bufA = Buffer.from(String(a ?? ""));
+  const bufB = Buffer.from(String(b ?? ""));
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+// Periodically drop expired counters so the map cannot grow unbounded.
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of otpAttempts) {
+    if (now > entry.expiresAt) otpAttempts.delete(key);
+  }
+}, OTP_ATTEMPT_TTL_MS).unref();
 
 // ─── Password Reset Token Store ─────────────────────────────────────────────
 const RESET_TOKEN_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -157,12 +227,14 @@ const authService = {
     const otpCode = generateOTP();
     const otpExpiresAt = Date.now() + PENDING_TTL_MS;
 
-    // Update the pending entry
-    storePendingRegistration(email, {
+    // Update the pending entry in place. Keep the original expiresAt so
+    // resending cannot extend the pending registration's lifetime.
+    pendingRegistrations.set(email, {
       ...pending,
       otpCode,
-      otpExpiresAt,
+      otpExpiresAt: Math.min(otpExpiresAt, pending.expiresAt),
     });
+    clearOtpFailures("registration", email);
 
     const emailSent = await sendOTPEmail(email, otpCode, {
       isRegistration: true,
@@ -198,7 +270,7 @@ const authService = {
 
     if (resolvedRoles.length === 0) {
       cleanupTempFiles({ filePaths: files.map((f) => ({ path: f.path })) });
-      throw new Error("Employee must have at least one valid role");
+      throw new Error("Faculty must have at least one valid role");
     }
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
@@ -278,10 +350,16 @@ const authService = {
       throw new Error("Invalid or expired OTP");
     }
 
-    if (pending.otpCode !== otpCode) {
+    if (!safeEqualStrings(pending.otpCode, otpCode)) {
+      if (recordOtpFailure("registration", email)) {
+        // Cap reached: invalidate the code so a new one must be requested.
+        pendingRegistrations.set(email, { ...pending, otpCode: null, otpExpiresAt: 0 });
+        clearOtpFailures("registration", email);
+      }
       throw new Error("Invalid or expired OTP");
     }
 
+    clearOtpFailures("registration", email);
     clearPendingRegistration(email);
 
     const user = await prisma.user.create({
@@ -343,14 +421,7 @@ const authService = {
     }
 
     // Issue the first trusted device token
-    const rawToken = generateDeviceToken();
-    await prisma.userTrustedDevice.create({
-      data: {
-        user_id: user.user_id,
-        device_token: hashDeviceToken(rawToken),
-        last_used_at: new Date(),
-      },
-    });
+    const rawToken = await addTrustedDevice(user.user_id);
     const { password: _, ...userWithoutPassword } = user;
 
     return {
@@ -372,6 +443,14 @@ const authService = {
       throw new Error("Invalid email or password");
     }
 
+    const isPasswordValid = await comparePassword(password, user.password);
+    if (!isPasswordValid) {
+      throw new Error("Invalid email or password");
+    }
+
+    // Checked only after the password matches so a wrong guess cannot reveal
+    // whether an inactive account exists. Inactive parents may still log in
+    // (their registration is pending review).
     if (user.account_status === "Inactive") {
       const isParent = user.roles.some((r) => r.role === "Parent");
       if (!isParent) {
@@ -379,11 +458,6 @@ const authService = {
           "Account is inactive. Please wait for an administrator to activate your account.",
         );
       }
-    }
-
-    const isPasswordValid = await comparePassword(password, user.password);
-    if (!isPasswordValid) {
-      throw new Error("Invalid email or password");
     }
 
     if (!deviceToken) {
@@ -424,9 +498,15 @@ const authService = {
     const otpCode = generateOTP();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
-    await prisma.userOTPCode.create({
-      data: { user_id: user.user_id, otp_code: otpCode, expires_at: expiresAt },
-    });
+    // Invalidate any earlier unused codes before issuing a new one.
+    await prisma.$transaction([
+      prisma.userOTPCode.deleteMany({
+        where: { user_id: user.user_id, used: false },
+      }),
+      prisma.userOTPCode.create({
+        data: { user_id: user.user_id, otp_code: otpCode, expires_at: expiresAt },
+      }),
+    ]);
 
     const emailSent = await sendOTPEmail(email, otpCode);
     if (!emailSent) {
@@ -446,15 +526,53 @@ const authService = {
       throw new Error("User not found");
     }
 
+    // Same account_status rule as login: inactive non-parents are rejected
+    // (parents stay Inactive while their registration is pending).
+    if (user.account_status === "Inactive") {
+      const isParent = user.roles.some((r) => r.role === "Parent");
+      if (!isParent) {
+        throw new Error(
+          "Account is inactive. Please wait for an administrator to activate your account.",
+        );
+      }
+    }
+
     const otp = await prisma.userOTPCode.findFirst({
       where: {
         user_id: user.user_id,
-        otp_code: otpCode,
         used: false,
         expires_at: { gt: new Date() },
       },
+      orderBy: { created_at: "desc" },
     });
     if (!otp) {
+      throw new Error("Invalid or expired OTP");
+    }
+
+    // Atomically claim one attempt; the lt guard makes the cap hold under
+    // concurrent guesses.
+    const claimed = await prisma.userOTPCode.updateMany({
+      where: {
+        otp_id: otp.otp_id,
+        used: false,
+        attempts: { lt: MAX_OTP_ATTEMPTS },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed.count !== 1) {
+      // Cap already reached: invalidate unused codes so a new one is required.
+      await prisma.userOTPCode.deleteMany({
+        where: { user_id: user.user_id, used: false },
+      });
+      throw new Error("Invalid or expired OTP");
+    }
+
+    if (!safeEqualStrings(otp.otp_code, otpCode)) {
+      if (otp.attempts + 1 >= MAX_OTP_ATTEMPTS) {
+        await prisma.userOTPCode.deleteMany({
+          where: { user_id: user.user_id, used: false },
+        });
+      }
       throw new Error("Invalid or expired OTP");
     }
 
@@ -463,14 +581,7 @@ const authService = {
       data: { used: true },
     });
 
-    const rawToken = generateDeviceToken();
-    await prisma.userTrustedDevice.create({
-      data: {
-        user_id: user.user_id,
-        device_token: hashDeviceToken(rawToken),
-        last_used_at: new Date(),
-      },
-    });
+    const rawToken = await addTrustedDevice(user.user_id);
 
     const token = signToken(user);
     const { password: _, ...userWithoutPassword } = user;
@@ -547,6 +658,9 @@ const authService = {
       }),
       prisma.userPasswordResetToken.delete({
         where: { prt_id: entry.prt_id },
+      }),
+      prisma.userTrustedDevice.deleteMany({
+        where: { user_id: user.user_id },
       }),
     ]);
 

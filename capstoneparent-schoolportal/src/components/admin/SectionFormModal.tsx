@@ -5,6 +5,12 @@ import { FormInputError } from "../ui/FormInputError";
 
 interface SectionFormData {
   name: string;
+  gl_id: string;
+}
+
+interface GradeLevelChoice {
+  gl_id: number;
+  grade_level: string;
 }
 
 interface SectionFormModalProps {
@@ -17,6 +23,8 @@ interface SectionFormModalProps {
   setFormData: React.Dispatch<React.SetStateAction<SectionFormData>>;
   isLoading?: boolean;
   errors?: Partial<Record<keyof SectionFormData, string>>;
+  gradeLevels: GradeLevelChoice[];
+  loadingLabel: string;
 }
 
 export const SectionFormModal = ({
@@ -29,6 +37,8 @@ export const SectionFormModal = ({
   setFormData,
   isLoading = false,
   errors = {},
+  gradeLevels,
+  loadingLabel,
 }: SectionFormModalProps) => {
   const getFieldClassName = (fieldName: keyof SectionFormData) => {
     const errorState = errors[fieldName]
@@ -45,8 +55,25 @@ export const SectionFormModal = ({
     <Modal isOpen={isOpen} onClose={onClose} title={title}>
       <div className="space-y-4">
         <div>
+          <select
+            value={formData.gl_id}
+            onChange={(e) => setFormData({ ...formData, gl_id: e.target.value })}
+            className={getFieldClassName("gl_id")}
+            aria-label="Grade level"
+          >
+            <option value="">Select grade level</option>
+            {gradeLevels.map((grade) => (
+              <option key={grade.gl_id} value={String(grade.gl_id)}>
+                {grade.grade_level}
+              </option>
+            ))}
+          </select>
+          {renderError("gl_id")}
+        </div>
+        <div>
           <input
             type="text"
+            maxLength={50}
             placeholder="Section name"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -61,7 +88,7 @@ export const SectionFormModal = ({
             disabled={isLoading}
             className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full disabled:bg-gray-400 disabled:text-white disabled:hover:bg-gray-400 flex items-center gap-2"
           >
-            {isLoading ? (submitLabel.endsWith("e") ? `${submitLabel.slice(0, -1)}ing...` : `${submitLabel}ing...`) : submitLabel}
+            {isLoading ? loadingLabel : submitLabel}
           </Button>
         </div>
       </div>

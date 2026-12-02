@@ -23,8 +23,12 @@ import { useClassData } from '@/Pages/principal-pages/hooks/useClassData';
 import {
   addClass,
   assignClassAdviser,
+  addSubjectToClass,
   assignTeacherToSubject,
+  fetchAvailableSubjects,
   removeStudentFromClass,
+  removeSubjectFromClass,
+  type AvailableSubject,
   updateClass,
 } from '@/Pages/principal-pages/services/api';
 import type { ClassItem, SubjectItem, Student } from '@/Pages/principal-pages/types';
@@ -100,6 +104,24 @@ export const ManageClassLists = () => {
     reloadClasses,
     reloadSubjects,
   } = useClassData();
+
+  // Sections offered for a grade level: that grade's sections plus legacy
+  // sections without a grade (unless a graded section already uses the name).
+  const getSectionsForGrade = (gradeName: string) => {
+    const grade = gradeLevels.find((item) => item.name === gradeName);
+    if (!grade) return [];
+    const graded = sections.filter((sec) => sec.glId === grade.id);
+    const gradedNames = new Set(graded.map((sec) => sec.name));
+    const legacy = sections.filter(
+      (sec) => (sec.glId === null || sec.glId === undefined) && !gradedNames.has(sec.name),
+    );
+    return [...graded, ...legacy];
+  };
+
+  const findSectionForGrade = (gradeName: string, sectionName: string) =>
+    getSectionsForGrade(gradeName).find((sec) => sec.name === sectionName);
+
+  const uniqueSectionNames = Array.from(new Set(sections.map((sec) => sec.name)));
 
   // Apply filters
   const filteredClasses = useMemo(
@@ -255,7 +277,7 @@ export const ManageClassLists = () => {
   const handleAddClass = () => {
     const errors: Record<string, string> = {};
     const selectedGradeLevel = gradeLevels.find((item) => item.name === addFormData.gradeLevel);
-    const selectedSection = sections.find((item) => item.name === addFormData.section);
+    const selectedSection = findSectionForGrade(addFormData.gradeLevel, addFormData.section);
     const selectedTeacherId = addFormData.teacherId ? parseInt(addFormData.teacherId, 10) : undefined;
 
     if (!selectedGradeLevel) errors.gradeLevel = 'Please select a valid grade level.';
@@ -283,7 +305,7 @@ export const ManageClassLists = () => {
   const handleAddClassConfirm = async () => {
     setIsAddConfirmOpen(false);
     const selectedGradeLevel = gradeLevels.find((item) => item.name === addFormData.gradeLevel);
-    const selectedSection = sections.find((item) => item.name === addFormData.section);
+    const selectedSection = findSectionForGrade(addFormData.gradeLevel, addFormData.section);
     const selectedTeacherId = addFormData.teacherId ? parseInt(addFormData.teacherId, 10) : undefined;
 
     setIsSubmitting(true);
@@ -316,7 +338,7 @@ export const ManageClassLists = () => {
     if (!editingClass) return;
 
     const selectedGradeLevel = gradeLevels.find((item) => item.name === editFormData.gradeLevel);
-    const selectedSection = sections.find((item) => item.name === editFormData.section);
+    const selectedSection = findSectionForGrade(editFormData.gradeLevel, editFormData.section);
     const selectedTeacherId = editFormData.teacherId ? parseInt(editFormData.teacherId, 10) : undefined;
 
     setIsSubmitting(true);
@@ -339,8 +361,34 @@ export const ManageClassLists = () => {
   };
 
   // Handler functions for subjects and students
-  const handleAssignTeacher = (subject: SubjectItem, teacherId: number) => {
+  const handleAssignTeacher = (subject: SubjectItem, teacherId: number) =>
     handleAssignSubjectTeacher(subject, teacherId);
+
+  const handleLoadAvailableSubjects = () =>
+    selectedClass ? fetchAvailableSubjects(selectedClass.id) : Promise.resolve([]);
+
+  const handleAddSubject = async (subject: AvailableSubject) => {
+    if (!selectedClass) return false;
+    try {
+      await addSubjectToClass(selectedClass.id, subject);
+      await reloadSubjects();
+      return true;
+    } catch (error) {
+      console.error('Failed to add subject:', error);
+      return false;
+    }
+  };
+
+  const handleRemoveSubject = async (subject: SubjectItem) => {
+    if (!selectedClass) return false;
+    try {
+      await removeSubjectFromClass(selectedClass.id, subject.id);
+      await reloadSubjects();
+      return true;
+    } catch (error) {
+      console.error('Failed to remove subject:', error);
+      return false;
+    }
   };
 
   const handleRemoveStudent = (student: Student) => {
@@ -350,9 +398,9 @@ export const ManageClassLists = () => {
   };
 
   const handleRemoveStudentConfirm = async () => {
-    setIsRemoveStudentConfirmOpen(false);
     if (!selectedClass || !studentToRemove) return;
 
+    setIsSubmitting(true);
     try {
       await removeStudentFromClass(selectedClass.id, studentToRemove.id);
       await Promise.all([
@@ -362,6 +410,8 @@ export const ManageClassLists = () => {
     } catch (error) {
       console.error('Failed to remove student:', error);
     } finally {
+      setIsRemoveStudentConfirmOpen(false);
+      setIsSubmitting(false);
       setStudentToRemove(null);
     }
   };
@@ -392,23 +442,31 @@ export const ManageClassLists = () => {
   // Dynamically change color of dropdown fields in modals
   const getSelectColor = (value: string) => value ? "text-gray-900" : "border-gray-300 text-gray-500";
 
-  const handleAssignAdviser = async (teacherId: number) => {
-    if (!selectedClass) return;
-    
+  // Return true on success so the assign modal closes only when the request worked.
+  const handleAssignAdviser = async (teacherId: number): Promise<boolean> => {
+    if (!selectedClass) return false;
+
     try {
       await assignClassAdviser(selectedClass.id, teacherId);
       await reloadClasses();
+      return true;
     } catch (error) {
       console.error('Failed to assign class adviser:', error);
+      return false;
     }
   };
 
-  const handleAssignSubjectTeacher = async (subject: SubjectItem, teacherId: number) => {
+  const handleAssignSubjectTeacher = async (
+    subject: SubjectItem,
+    teacherId: number
+  ): Promise<boolean> => {
     try {
       await assignTeacherToSubject(subject.id, teacherId);
       await reloadSubjects();
+      return true;
     } catch (error) {
       console.error('Failed to assign teacher:', error);
+      return false;
     }
   };
 
@@ -486,9 +544,9 @@ export const ManageClassLists = () => {
                   </SelectTrigger>
                   <SelectContent className="bg-(--navbar-bg) border-none font-semibold">
                     <SelectItem value="all">All Sections</SelectItem>
-                    {sections.map((sec) => (
-                      <SelectItem key={sec.id} value={sec.name}>
-                        {sec.name}
+                    {uniqueSectionNames.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -645,6 +703,9 @@ export const ManageClassLists = () => {
                     onBack={() => setSelectedClass(null)}
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
+                    onLoadAvailableSubjects={handleLoadAvailableSubjects}
+                    onAddSubject={handleAddSubject}
+                    onRemoveSubject={handleRemoveSubject}
                   />
                 </TabsContent>
 
@@ -707,7 +768,12 @@ export const ManageClassLists = () => {
             <Select 
               value={addFormData.gradeLevel} 
               onValueChange={(value) => {
-                setAddFormData({ ...addFormData, gradeLevel: value });
+                const stillValid = !!findSectionForGrade(value, addFormData.section);
+                setAddFormData({
+                  ...addFormData,
+                  gradeLevel: value,
+                  section: stillValid ? addFormData.section : '',
+                });
                 setAddFormErrors((current) => ({ ...current, gradeLevel: '' }));
               }}
               disabled={isSubmitting || isLoadingGradeLevels}
@@ -732,15 +798,15 @@ export const ManageClassLists = () => {
                 setAddFormData({ ...addFormData, section: value });
                 setAddFormErrors((current) => ({ ...current, section: '' }));
               }}
-              disabled={isSubmitting || isLoadingSections}
+              disabled={isSubmitting || isLoadingSections || !addFormData.gradeLevel}
             >
               <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.section ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.section)}`}>
-                <SelectValue placeholder={isLoadingSections ? "Loading sections..." : "Section"} />
+                <SelectValue placeholder={isLoadingSections ? "Loading sections..." : addFormData.gradeLevel ? "Section" : "Select a grade level first"} />
               </SelectTrigger>
               <SelectContent className="bg-white font-semibold">
-                {sections.map((sec) => (
+                {getSectionsForGrade(addFormData.gradeLevel).map((sec) => (
                   <SelectItem key={sec.id} value={sec.name} className="hover:underline">
-                    {sec.name}
+                    {sec.name}{sec.glId == null ? ' (no grade)' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -908,7 +974,13 @@ export const ManageClassLists = () => {
             {/* Grade Level */}
             <Select 
               value={editFormData.gradeLevel} 
-              onValueChange={(value) => setEditFormData({...editFormData, gradeLevel: value})}
+              onValueChange={(value) =>
+                setEditFormData({
+                  ...editFormData,
+                  gradeLevel: value,
+                  section: findSectionForGrade(value, editFormData.section) ? editFormData.section : '',
+                })
+              }
               disabled={isSubmitting || isLoadingGradeLevels}
             >
               <SelectTrigger className="w-full h-12 bg-white border-gray-300">
@@ -933,9 +1005,9 @@ export const ManageClassLists = () => {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-white font-semibold">
-                {sections.map((sec) => (
+                {getSectionsForGrade(editFormData.gradeLevel).map((sec) => (
                   <SelectItem key={sec.id} value={sec.name} className="hover:underline">
-                    {sec.name}
+                    {sec.name}{sec.glId == null ? ' (no grade)' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -976,7 +1048,7 @@ export const ManageClassLists = () => {
                 }
                 setEditFormData({ ...editFormData, schoolYearEnd: value });
               }}
-              disabled={isSubmitting}
+              disabled
             >
               <SelectTrigger className="w-full h-12 bg-white border-gray-300">
                 <SelectValue />

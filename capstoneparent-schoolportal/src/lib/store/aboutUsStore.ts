@@ -239,7 +239,7 @@ export const useAboutUsStore = create<AboutUsStore>((set, get) => ({
         loading: { ...state.loading, transparency: false },
       }));
       useApiFeedbackStore.getState().showError(
-        getErrorMessage(error, "Failed to load Transparency content.")
+        getErrorMessage(error, "Failed to load Transparency Board content.")
       );
       throw error;
     }
@@ -256,12 +256,12 @@ export const useAboutUsStore = create<AboutUsStore>((set, get) => ({
         transparency: updated,
         loaded: { ...get().loaded, transparency: true },
       });
-      useApiFeedbackStore.getState().showSuccess("Transparency updated successfully.");
+      useApiFeedbackStore.getState().showSuccess("Transparency Board updated successfully.");
 
       return updated;
     } catch (error) {
       useApiFeedbackStore.getState().showError(
-        getErrorMessage(error, "Failed to update Transparency.")
+        getErrorMessage(error, "Failed to update Transparency Board.")
       );
       throw error;
     }

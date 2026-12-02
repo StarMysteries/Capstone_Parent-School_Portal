@@ -50,11 +50,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
   const handleAddCopies = async (copyNumbers: number[]) => {
     setLoading(true);
     try {
-      await Promise.all(
-        copyNumbers.map((copy_code) =>
-          libraryApi.addCopy(material.item_id, { copy_code }),
-        ),
-      );
+      await libraryApi.addCopies(material.item_id, copyNumbers);
       await syncMaterial();
     } finally {
       setLoading(false);

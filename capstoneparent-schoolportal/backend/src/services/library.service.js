@@ -280,6 +280,30 @@ const libraryService = {
     return true;
   },
 
+  async addCopies({ item_id, copy_codes }) {
+    const material = await prisma.learningMaterial.findUnique({
+      where: { item_id },
+    });
+    if (!material) {
+      throw new Error("Material not found");
+    }
+
+    const uniqueCodes = [...new Set(copy_codes)];
+    const existing = await prisma.materialCopy.findMany({
+      where: { item_id, copy_code: { in: uniqueCodes } },
+      select: { copy_code: true },
+    });
+    if (existing.length > 0) {
+      throw new Error("Copy code already exists for this material");
+    }
+
+    await prisma.materialCopy.createMany({
+      data: uniqueCodes.map((copy_code) => ({ item_id, copy_code })),
+    });
+
+    return { added: uniqueCodes.length };
+  },
+
   async addCopy(copyData) {
     const { item_id, copy_code, condition } = copyData;
 

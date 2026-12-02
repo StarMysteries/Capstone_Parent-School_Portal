@@ -1,11 +1,16 @@
+const crypto = require("crypto");
 const authService = require("../services/auth.service");
 const parentsService = require("../services/parents.service");
+const fs = require("fs");
+
+const PRIVILEGED_ROLES = ["Admin", "Principal"];
 
 const COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  // "none" (requires secure=true) for cross-site on Railway; "lax" for local dev same-origin
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  // The SPA is served by this same Express app (single origin), so "lax" is
+  // sufficient and avoids sending the session cookie on cross-site requests.
+  sameSite: "lax",
   maxAge: 7 * 24 * 60 * 60 * 1000,
   path: "/",
 };
@@ -19,6 +24,36 @@ const DEVICE_COOKIE_OPTIONS = {
   path: "/",
 };
 
+// One trusted-device cookie per account so several accounts can share a browser
+// without overwriting each other's token. Falls back to the legacy shared cookie.
+const deviceCookieName = (email) =>
+  `deviceToken_${crypto
+    .createHash("sha256")
+    .update(String(email ?? "").trim().toLowerCase())
+    .digest("hex")
+    .slice(0, 16)}`;
+
+const readDeviceCookie = (req, email) =>
+  req.cookies?.[deviceCookieName(email)] || req.cookies?.deviceToken;
+
+// Expected validation failures thrown as plain Errors by the service layer.
+function isBadRequestMessage(message = "") {
+  return (
+    message.startsWith("Password must be at least") ||
+    message === "Parents must upload at least two supporting documents" ||
+    message === "Faculty must have at least one valid role"
+  );
+}
+
+// Best-effort removal of multer temp files (idempotent if already removed).
+function removeTempFiles(files = []) {
+  for (const f of files) {
+    try {
+      if (f?.path) fs.unlinkSync(f.path);
+    } catch (_) {}
+  }
+}
+
 const authController = {
   //http://localhost:5000/api/auth/register/parent
   async registerParent(req, res, next) {
@@ -29,6 +64,9 @@ const authController = {
       const result = await authService.initiateParentRegistration(userData, files);
       res.status(200).json({ message: result.message });
     } catch (error) {
+      if (isBadRequestMessage(error.message)) {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "User with this email already exists") {
         return res.status(409).json({ message: error.message });
       }
@@ -48,9 +86,29 @@ const authController = {
       const files = req.files || [];
       const userData = req.body;
 
+      const requestedRoles = [].concat(userData.roles || []);
+      const callerRoles = (req.user?.roles || []).map((r) => r.role);
+      if (
+        requestedRoles.some((r) => PRIVILEGED_ROLES.includes(r)) &&
+        !callerRoles.includes("Admin")
+      ) {
+        for (const f of files) {
+          try {
+            fs.unlinkSync(f.path);
+          } catch (_) {}
+        }
+        return res
+          .status(403)
+          .json({ message: "Only an Admin can register Admin or Principal accounts" });
+      }
+
       const result = await authService.initiateEmployeeRegistration(userData, files);
       res.status(200).json({ message: result.message });
     } catch (error) {
+      removeTempFiles(req.files);
+      if (isBadRequestMessage(error.message)) {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "User with this email already exists") {
         return res.status(409).json({ message: error.message });
       }
@@ -74,7 +132,7 @@ const authController = {
         parentsService,
       );
 
-      res.cookie("deviceToken", result.deviceToken, DEVICE_COOKIE_OPTIONS);
+      res.cookie(deviceCookieName(email), result.deviceToken, DEVICE_COOKIE_OPTIONS);
       res.status(201).json({
         message: result.message,
         data: {
@@ -128,7 +186,7 @@ const authController = {
   async login(req, res, next) {
     try {
       const { email, password, deviceToken: bodyToken } = req.body;
-      const cookieToken = req.cookies?.deviceToken;
+      const cookieToken = readDeviceCookie(req, email);
       const deviceToken = cookieToken || bodyToken;
       const result = await authService.login(email, password, deviceToken);
 
@@ -136,7 +194,7 @@ const authController = {
       res.cookie("token", result.token, COOKIE_OPTIONS);
       // Legacy clients still send the token in the body. Promote it to the cookie.
       if (!cookieToken && bodyToken) {
-        res.cookie("deviceToken", bodyToken, DEVICE_COOKIE_OPTIONS);
+        res.cookie(deviceCookieName(email), bodyToken, DEVICE_COOKIE_OPTIONS);
       }
 
       // Also return it in the body so Postman / mobile clients can use it
@@ -185,7 +243,7 @@ const authController = {
       const result = await authService.verifyOTP(email, otpCode);
 
       res.cookie("token", result.token, COOKIE_OPTIONS);
-      res.cookie("deviceToken", result.deviceToken, DEVICE_COOKIE_OPTIONS);
+      res.cookie(deviceCookieName(email), result.deviceToken, DEVICE_COOKIE_OPTIONS);
       res.status(200).json({
         message: "OTP verified successfully",
         data: {
@@ -199,6 +257,9 @@ const authController = {
       }
       if (error.message === "Invalid or expired OTP") {
         return res.status(401).json({ message: error.message });
+      }
+      if (error.message.startsWith("Account is inactive")) {
+        return res.status(403).json({ message: error.message });
       }
       next(error);
     }
@@ -239,6 +300,9 @@ const authController = {
         message: "Password has been reset successfully. Please log in.",
       });
     } catch (error) {
+      if (isBadRequestMessage(error.message)) {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "Invalid or expired reset token") {
         return res.status(401).json({ message: error.message });
       }

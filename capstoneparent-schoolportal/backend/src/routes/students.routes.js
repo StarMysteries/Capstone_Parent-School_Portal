@@ -4,23 +4,26 @@ const multer = require("multer");
 const studentsController = require("../controllers/students.controller");
 const validate = require("../middlewares/validation");
 const { authenticate, authorize } = require("../middlewares/auth");
+const { lrnSearchLimiter } = require("../middlewares/rateLimiter");
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
 
 // ─── Public route — no authentication required ───────────────────────────────
 // Used during parent registration to look up a student by LRN before the
-// parent account exists. Returns only safe, non-sensitive fields.
+// parent account exists. Exact 12-digit LRN match only, tightly rate limited.
 router.get(
   "/search",
+  lrnSearchLimiter,
   [
     query("lrn")
       .notEmpty()
       .withMessage("LRN is required")
-      .isNumeric()
-      .withMessage("LRN must be numeric")
-      .isLength({ min: 1, max: 20 })
-      .withMessage("LRN must be between 1 and 20 digits"),
+      .matches(/^\d{12}$/)
+      .withMessage("LRN must be exactly 12 digits"),
   ],
   validate,
   studentsController.searchByLRN,
@@ -38,6 +41,7 @@ router.get(
       .withMessage("Search query is required")
       .isLength({ min: 1, max: 100 })
       .withMessage("Search query must be between 1 and 100 characters"),
+    query("clist_id").optional().isInt({ min: 1 }),
   ],
   validate,
   studentsController.lookupStudents,
@@ -71,6 +75,7 @@ router.get(
 // Get student by ID
 router.get(
   "/:id",
+  authorize("Admin", "Principal", "Teacher"),
   param("id").isInt(),
   validate,
   studentsController.getStudentById,
@@ -81,8 +86,16 @@ router.post(
   "/",
   authorize("Admin", "Principal", "Teacher"),
   [
-    body("fname").notEmpty().trim(),
-    body("lname").notEmpty().trim(),
+    body("fname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("First name must contain letters only"),
+    body("lname")
+      .notEmpty()
+      .trim()
+      .matches(/^[\p{L}][\p{L}\s.'-]*$/u)
+      .withMessage("Last name must contain letters only"),
     body("sex").isIn(["Male", "Female", "M", "F"]),
     body("lrn_number")
       .notEmpty()
@@ -93,7 +106,10 @@ router.post(
       .withMessage("LRN must be exactly 12 digits"),
     body("gl_id").isInt(),
     body("syear_start").isInt({ min: 2000, max: 2100 }),
-    body("syear_end").isInt({ min: 2000, max: 2100 }),
+    body("syear_end")
+      .isInt({ min: 2000, max: 2100 })
+      .custom((value, { req }) => Number(value) === Number(req.body.syear_start) + 1)
+      .withMessage("School year end must be 1 year after school year start"),
     body("status")
       .optional()
       .isIn(["ENROLLED", "GRADUATED", "TRANSFERRED", "DROPPED", "SUSPENDED"]),
@@ -149,6 +165,7 @@ router.delete(
 // Get student grades
 router.get(
   "/:id/grades",
+  authorize("Admin", "Principal", "Teacher"),
   param("id").isInt(),
   validate,
   studentsController.getStudentGrades,
@@ -165,6 +182,7 @@ router.get(
 // Get student attendance
 router.get(
   "/:id/attendance",
+  authorize("Admin", "Principal", "Teacher"),
   param("id").isInt(),
   validate,
   studentsController.getStudentAttendance,

@@ -1,6 +1,7 @@
 export interface SectionItem {
   id: number;
   name: string; // e.g., "Section A", "Section B"
+  glId?: number | null; // null for legacy sections without a grade level
 }
 
 export interface GradeLevelItem {

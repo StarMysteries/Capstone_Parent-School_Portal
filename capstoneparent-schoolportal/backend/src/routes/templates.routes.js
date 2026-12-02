@@ -8,7 +8,7 @@ const router = express.Router();
 
 // All routes require authentication and appropriate roles
 router.use(authenticate);
-router.use(authorize('Admin', 'Principal', 'Vice_Principal', 'Teacher'));
+router.use(authorize('Admin', 'Principal', 'Teacher'));
 
 // Helper to send file
 const serveTemplate = (res, filename, downloadName) => {
@@ -16,7 +16,10 @@ const serveTemplate = (res, filename, downloadName) => {
   if (fs.existsSync(filePath)) {
     res.download(filePath, downloadName);
   } else {
-    res.status(404).json({ message: "Template file not found" });
+    res.status(404).json({
+      success: false,
+      message: "Template file not found on the server. Contact an administrator to restore it.",
+    });
   }
 };
 
@@ -63,7 +66,7 @@ router.get('/student-list', (req, res) => {
  * GET /api/templates/grades?format=csv
  */
 router.get('/grades', (req, res) => {
-  serveTemplate(res, 'grades-template.csv', 'grades-template.csv');
+  serveTemplate(res, 'sample-grade-import.csv', 'grades-import-template.csv');
 });
 
 /**

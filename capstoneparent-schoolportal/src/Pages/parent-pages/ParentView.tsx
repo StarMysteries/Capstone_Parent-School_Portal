@@ -1,16 +1,19 @@
 import { NavbarParent } from "@/components/parent/NavbarParent";
 import { ApplyRegistrationModal } from "@/components/parent/RegistrationModal";
 import { PendingDetailsModal } from "@/components/parent/PendingDetailsModal";
-import { DeniedDetailsModal } from "@/components/parent/DeniedDetailsModal";
+import { DeniedDetailsModal, type DeniedProfileForm } from "@/components/parent/DeniedDetailsModal";
 import type { PendingUploads, UploadedDoc } from "@/components/parent/parentModalTypes";
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { useParentStore } from "@/lib/store/parentStore";
+import { useAuthStore } from "@/lib/store/authStore";
+import { usersApi } from "@/lib/api/usersApi";
 import type { ParentRegistrationEntry } from "@/lib/api/parentsApi";
 import { validateFiles } from "@/lib/fileValidation";
-import { resolveMediaUrl } from "@/lib/api/base";
+import { resolveMediaUrl, wasFeedbackShown } from "@/lib/api/base";
+import type { StudentSearchResult } from "@/lib/api";
 
 // A unified card shape used internally for rendering
 interface ChildCard {
@@ -51,7 +54,15 @@ export const ParentView = () => {
   });
 
   const [deniedUploads, setDeniedUploads] = useState<File[]>([]);
+  const userId = useAuthStore((s) => s.user?.userId);
+  const [deniedProfile, setDeniedProfile] = useState<DeniedProfileForm>({
+    fname: "",
+    lname: "",
+    contact_num: "",
+    address: "",
+  });
 
+  const [schoolYearFilter, setSchoolYearFilter] = useState("");
   const [selectedPreviewName, setSelectedPreviewName] = useState("");
   const [selectedPreviewUrl, setSelectedPreviewUrl] = useState("");
 
@@ -79,6 +90,8 @@ export const ParentView = () => {
         lname: student.lname,
         lrn_number: student.lrn_number,
         grade_level: student.grade_level ?? undefined,
+        syear_start: student.syear_start,
+        syear_end: student.syear_end,
         status: reg.status,
         date_submitted: reg.submitted_at,
         remarks: reg.remarks,
@@ -100,6 +113,17 @@ export const ParentView = () => {
   // Final merged list: verified first (they come from getMyChildren), then pending/denied
   const allCards: ChildCard[] = [...verifiedCards, ...registrationCards];
 
+  const schoolYearOptions = Array.from(
+    new Set(
+      allCards
+        .filter((c) => c.syear_start && c.syear_end)
+        .map((c) => `${c.syear_start}-${c.syear_end}`),
+    ),
+  ).sort((a, b) => b.localeCompare(a));
+  const visibleCards = schoolYearFilter
+    ? allCards.filter((c) => `${c.syear_start}-${c.syear_end}` === schoolYearFilter)
+    : allCards;
+
   // ─── Helpers ─────────────────────────────────────────────────────────────────
   const getStatusBadgeColor = (status: string) => {
     switch (status) {
@@ -120,7 +144,31 @@ export const ParentView = () => {
       (pendingUploads.parentBirthCertificate || pendingUploads.governmentId)
   );
 
-  const isDeniedFormValid = deniedUploads.length >= 2;
+  // Files are optional on resubmission (the parent may only be fixing profile details),
+  // but a name and contact number are still required.
+  const isDeniedFormValid = Boolean(
+    deniedProfile.fname.trim() &&
+      deniedProfile.lname.trim() &&
+      deniedProfile.contact_num.trim() &&
+      deniedProfile.address.trim()
+  );
+
+  // Prefill the editable profile fields whenever the denied modal opens.
+  useEffect(() => {
+    if (!isDeniedModalOpen || !userId) return;
+    usersApi
+      .getById(userId)
+      .then((res) => {
+        const u = res.data;
+        setDeniedProfile({
+          fname: u.fname ?? "",
+          lname: u.lname ?? "",
+          contact_num: u.contact_num ?? "",
+          address: u.address ?? "",
+        });
+      })
+      .catch(() => undefined);
+  }, [isDeniedModalOpen, userId]);
 
   const resetPreview = () => {
     setSelectedPreviewName("");
@@ -146,7 +194,7 @@ export const ParentView = () => {
     clearFeedback();
     const validation = validateFiles([file], {
       acceptedTypes: [".pdf", ".jpg", ".jpeg", ".png"],
-      maxSizeMB: 10,
+      maxSizeMB: 5,
       label: "parent registration document",
     });
     if (!validation.valid) {
@@ -164,7 +212,7 @@ export const ParentView = () => {
     
     const validation = validateFiles(files, {
       acceptedTypes: [".pdf", ".jpg", ".jpeg", ".png"],
-      maxSizeMB: 10,
+      maxSizeMB: 5,
       label: "parent registration document",
     });
     
@@ -195,7 +243,7 @@ export const ParentView = () => {
     }
   };
 
-  const handleSubmitRegistration = async (studentToRegister: any) => {
+  const handleSubmitRegistration = async (studentToRegister: Pick<StudentSearchResult, "student_id">) => {
     if (!isPendingFormValid) return;
     
     setIsSubmitting(true);
@@ -216,9 +264,12 @@ export const ParentView = () => {
       await submitRegistration(formData);
       setIsApplyModalOpen(false);
       resetApplyForm();
-      showSuccess("Registration submitted successfully.");
-    } catch (err: any) {
-      showError(err.message || "Failed to submit registration");
+      showSuccess("Application sent successfully.");
+    } catch (err: unknown) {
+      // apiFetch already shows API errors; only cover failures it did not report.
+      if (!wasFeedbackShown(err)) {
+        showError(err instanceof Error && err.message ? err.message : "Failed to submit registration");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -231,7 +282,11 @@ export const ParentView = () => {
     try {
       const formData = new FormData();
       formData.append("student_ids", JSON.stringify([activeLocalChild.student_id]));
-      
+      formData.append("fname", deniedProfile.fname.trim());
+      formData.append("lname", deniedProfile.lname.trim());
+      formData.append("contact_num", deniedProfile.contact_num.trim());
+      formData.append("address", deniedProfile.address.trim());
+
       deniedUploads.forEach((file) => {
         formData.append("attachments", file);
       });
@@ -247,8 +302,10 @@ export const ParentView = () => {
       
       // Reset denied uploads
       setDeniedUploads([]);
-    } catch (err: any) {
-      showError(err.message || "Failed to resubmit registration");
+    } catch (err: unknown) {
+      if (!wasFeedbackShown(err)) {
+        showError(err instanceof Error && err.message ? err.message : "Failed to resubmit registration");
+      }
     } finally {
       setIsResubmitting(false);
     }
@@ -281,15 +338,15 @@ export const ParentView = () => {
 
       {/* Main Content */}
       <main className="px-6 py-12">
-        {/* Apply for Registration Button */}
+        {/* Apply For Child Records Button */}
         <div className="flex justify-center mb-12 mt-4">
           <Button
             className="text-white px-8 py-6 rounded-md text-lg font-bold shadow hover:bg-green-600 flex flex-col items-center justify-center leading-tight tracking-wider"
             style={{ backgroundColor: "#4eb862" }}
             onClick={openApplyModal}
           >
-            <span>APPLY FOR</span>
-            <span>REGISTRATION</span>
+            <span>Apply For</span>
+            <span>Child Records</span>
           </Button>
         </div>
 
@@ -307,6 +364,25 @@ export const ParentView = () => {
             </ul>
           </div>
 
+          <div className="mb-6 flex items-center gap-3">
+            <label htmlFor="school-year-filter" className="font-semibold text-black">
+              School Year:
+            </label>
+            <select
+              id="school-year-filter"
+              value={schoolYearFilter}
+              onChange={(e) => setSchoolYearFilter(e.target.value)}
+              className="border border-black bg-white px-3 py-2 text-black"
+            >
+              <option value="">All school years</option>
+              {schoolYearOptions.map((sy) => (
+                <option key={sy} value={sy}>
+                  {sy}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Child Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {loading ? (
@@ -314,11 +390,11 @@ export const ParentView = () => {
                 <div className="animate-spin rounded-full h-12 w-12 border-4 border-gray-200 border-t-[#4eb862]"></div>
                 <p className="mt-4 text-gray-600 font-medium">Fetching student data...</p>
               </div>
-            ) : allCards.length === 0 ? (
+            ) : visibleCards.length === 0 ? (
               <div className="col-span-full text-center p-8 text-gray-500 italic border-2 border-dashed border-gray-300 rounded-lg">
                 No child data found. Please apply for registration.
               </div>
-            ) : allCards.map((card) => {
+            ) : visibleCards.map((card) => {
               const fullName = `${card.fname} ${card.lname}`;
               const status = card.status;
               
@@ -463,6 +539,8 @@ export const ParentView = () => {
         onResubmit={handleResubmitDenied}
         onClose={() => setIsDeniedModalOpen(false)}
         isSubmitting={isResubmitting}
+        profile={deniedProfile}
+        onProfileChange={setDeniedProfile}
       />
     </div>
   );

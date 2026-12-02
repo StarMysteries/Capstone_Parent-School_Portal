@@ -70,6 +70,7 @@ export const ClassList = () => {
   const {
     classes,
     sections,
+    gradeLevels,
     subjects,
     allStudents,
     isLoadingClasses,
@@ -82,6 +83,35 @@ export const ClassList = () => {
     loadStudents,
     loadClasses,
   } = useClassData();
+
+  // Section names offered for a grade filter: that grade's sections plus legacy
+  // sections without a grade. All unique names when no grade is selected.
+  const getSectionNamesForGrade = (gradeName: string) => {
+    const grade = gradeName === 'allgrades'
+      ? undefined
+      : gradeLevels.find((item) => item.name === gradeName);
+    const scoped = grade
+      ? sections.filter((sec) => sec.glId === grade.id || sec.glId == null)
+      : sections;
+    return Array.from(new Set(scoped.map((sec) => sec.name)));
+  };
+
+  const classSectionNames = getSectionNamesForGrade(classGradeLevel);
+  const subjectSectionNames = getSectionNamesForGrade(subjectGradeLevel);
+
+  const handleClassGradeChange = (value: string) => {
+    setClassGradeLevel(value);
+    if (classSection !== 'all' && !getSectionNamesForGrade(value).includes(classSection)) {
+      setClassSection('all');
+    }
+  };
+
+  const handleSubjectGradeChange = (value: string) => {
+    setSubjectGradeLevel(value);
+    if (subjectSection !== 'all' && !getSectionNamesForGrade(value).includes(subjectSection)) {
+      setSubjectSection('all');
+    }
+  };
 
   // Apply filters
   const filteredClasses = useMemo(
@@ -318,7 +348,7 @@ export const ClassList = () => {
              <TabsContent value="class" className="flex-1 p-4 space-y-4 mt-0 overflow-y-auto">
                 <div className="flex flex-col md:flex-row gap-2">
                   <div className="flex gap-2 w-full min-w-0">
-                      <Select value={classGradeLevel} onValueChange={setClassGradeLevel}>
+                      <Select value={classGradeLevel} onValueChange={handleClassGradeChange}>
                        <SelectTrigger className="flex-1 min-w-0 bg-(--navbar-bg) border-none font-semibold">
                          <SelectValue placeholder="Grade Level" />
                        </SelectTrigger>
@@ -340,9 +370,9 @@ export const ClassList = () => {
                        </SelectTrigger>
                        <SelectContent className="bg-(--navbar-bg) border-none font-semibold">
                           <SelectItem value="all">All Sections</SelectItem>
-                         {sections.map((sec) => (
-                            <SelectItem key={sec.id} value={sec.name}>
-                              {sec.name}
+                         {classSectionNames.map((name) => (
+                            <SelectItem key={name} value={name}>
+                              {name}
                             </SelectItem>
                          ))}
                        </SelectContent>
@@ -432,7 +462,7 @@ export const ClassList = () => {
                   </div>
                   
                   <div className="flex gap-2">
-                    <Select value={subjectGradeLevel} onValueChange={setSubjectGradeLevel}>
+                    <Select value={subjectGradeLevel} onValueChange={handleSubjectGradeChange}>
                       <SelectTrigger className="flex-1 min-w-0 bg-(--navbar-bg) border-none font-semibold">
                         <SelectValue placeholder="Grade Level" />
                       </SelectTrigger>
@@ -454,9 +484,9 @@ export const ClassList = () => {
                       </SelectTrigger>
                       <SelectContent className="bg-(--navbar-bg) border-none font-semibold">
                         <SelectItem value="all">All Sections</SelectItem>
-                        {sections.map((sec) => (
-                            <SelectItem key={sec.id} value={sec.name}>
-                              {sec.name}
+                        {subjectSectionNames.map((name) => (
+                            <SelectItem key={name} value={name}>
+                              {name}
                             </SelectItem>
                          ))}
                       </SelectContent>
@@ -989,8 +1019,8 @@ export const ClassList = () => {
         onClose={() => setIsUploadScheduleModalOpen(false)}
         onUpload={handleUploadSchedulePicture}
         title="Upload Class Schedule"
-        maxSizeMB={15}
-        acceptedFileTypes={['.png', '.jpg', '.jpeg', '.webp']}
+        maxSizeMB={5}
+        acceptedFileTypes={['.png', '.jpg', '.jpeg']}
       />
       <ImportResultModal
         isOpen={Boolean(importSummary)}

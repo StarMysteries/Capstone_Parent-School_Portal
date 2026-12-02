@@ -92,6 +92,8 @@ export interface ParentRegistrationEntry {
       fname: string;
       lname: string;
       lrn_number: string;
+      syear_start?: number;
+      syear_end?: number;
       grade_level?: { grade_level: string } | null;
     };
   }[];
@@ -163,6 +165,18 @@ export const parentsApi = {
     });
   },
 
+  revokeRegistration(id: number, remarks: string) {
+    return apiFetch<ApiData<BackendParentRegistration>>(`/parents/registrations/${id}/revoke`, {
+      method: "PATCH",
+      skipSuccessFeedback: true,
+      headers: {
+        ...bearerHeaders(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ remarks }),
+    });
+  },
+
   verifyRegistration(
     id: number,
     payload: VerifyRegistrationPayload,
@@ -218,6 +232,7 @@ export function normalizeRegistration(registration: BackendParentRegistration) {
   return {
     id: registration.pr_id,
     parentName,
+    email: registration.parent.email,
     contactNumber: registration.parent.contact_num,
     address: registration.parent.address ?? "",
     studentNames: registration.students.map(({ student }) => {
