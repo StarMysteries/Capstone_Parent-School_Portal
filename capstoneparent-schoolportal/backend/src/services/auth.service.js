@@ -388,36 +388,44 @@ const authService = {
       },
     });
 
-    // Create all role records in one query
-    if (pending.roles && pending.roles.length > 0) {
-      await prisma.userRole_Model.createMany({
-        data: pending.roles.map((role) => ({
-          user_id: user.user_id,
-          role,
-        })),
-      });
-    }
-
-    // Submit parent registration if applicable.
-    if (
-      pending.roles?.includes("Parent") &&
-      pending.student_ids &&
-      parentsService
-    ) {
-      let file_ids;
-      if (pending.filePaths && pending.filePaths.length > 0) {
-        const created = await usersService.createFiles(
-          pending.filePaths,
-          user.user_id,
-          { storageTarget: "parent_docs" },
-        );
-        file_ids = created.map((f) => f.file_id);
+    // Roll back the user if any follow-up step fails, otherwise the email is
+    // stuck as "already exists" while the registration never completed.
+    try {
+      // Create all role records in one query
+      if (pending.roles && pending.roles.length > 0) {
+        await prisma.userRole_Model.createMany({
+          data: pending.roles.map((role) => ({
+            user_id: user.user_id,
+            role,
+          })),
+        });
       }
-      await parentsService.submitRegistration({
-        parent_id: user.user_id,
-        student_ids: pending.student_ids,
-        file_ids,
-      });
+
+      // Submit parent registration if applicable.
+      if (
+        pending.roles?.includes("Parent") &&
+        pending.student_ids &&
+        parentsService
+      ) {
+        let file_ids;
+        if (pending.filePaths && pending.filePaths.length > 0) {
+          const created = await usersService.createFiles(
+            pending.filePaths,
+            user.user_id,
+            { storageTarget: "parent_docs" },
+          );
+          file_ids = created.map((f) => f.file_id);
+        }
+        await parentsService.submitRegistration({
+          parent_id: user.user_id,
+          student_ids: pending.student_ids,
+          file_ids,
+        });
+      }
+    } catch (err) {
+      await prisma.file.deleteMany({ where: { uploaded_by: user.user_id } });
+      await prisma.user.delete({ where: { user_id: user.user_id } });
+      throw err;
     }
 
     // Issue the first trusted device token
