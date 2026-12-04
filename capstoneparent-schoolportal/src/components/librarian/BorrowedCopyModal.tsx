@@ -10,6 +10,7 @@ import type {
 } from "@/lib/api/types";
 import { formatGradeLevel, GRADE_LEVELS } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
+import { ActionConfirmationModal } from "../general/ActionConfirmationModal";
 import BorrowerDetailsModal from "./BorrowerDetailsModal";
 
 const STATUS_FILTER_OPTIONS: Array<{
@@ -40,6 +41,10 @@ const BorrowedCopyModal: React.FC = () => {
   const [selectedItem, setSelectedItem] = React.useState<BorrowRecord | null>(
     null,
   );
+  const [pendingChange, setPendingChange] = React.useState<{
+    record: BorrowRecord;
+    status: MaterialStatus;
+  } | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [categories, setCategories] = React.useState<LibraryCategory[]>([]);
@@ -282,7 +287,7 @@ const BorrowedCopyModal: React.FC = () => {
                 return (
                   <div
                     key={record.mbr_id}
-                    className="rounded-md border border-gray-200 p-4"
+                    className="rounded-md border border-gray-200 p-4 transition-colors hover:bg-gray-50"
                   >
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_220px] sm:items-center">
                       <button
@@ -311,11 +316,11 @@ const BorrowedCopyModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            void handleStatusChange(record, "AVAILABLE")
+                            setPendingChange({ record, status: "AVAILABLE" })
                           }
-                          className="w-full rounded-full bg-green-500 px-4 py-2 text-center text-sm font-bold text-white hover:bg-green-600"
+                          className="w-full cursor-pointer rounded-full border-2 border-green-700 bg-green-600 px-4 py-2 text-center text-sm font-bold text-white shadow-sm transition-colors hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-400 active:scale-[0.98]"
                         >
-                          Mark as Returned
+                          Click to mark as returned
                         </button>
                         {record.due_at && (
                           <p
@@ -342,7 +347,9 @@ const BorrowedCopyModal: React.FC = () => {
           onClose={() => setSelectedItem(null)}
           itemName={`${selectedItem.copy?.item?.item_name} (Copy ${selectedItem.copy?.copy_code})`}
           status={selectedItem.copy?.status ?? "BORROWED"}
-          onStatusChange={(status) => handleStatusChange(selectedItem, status)}
+          onStatusChange={(status) =>
+            setPendingChange({ record: selectedItem, status })
+          }
           isSaving={isUpdatingStatus}
           borrowedDate={getDateAndTime(selectedItem.borrowed_at).date}
           borrowedTime={getDateAndTime(selectedItem.borrowed_at).time}
@@ -357,6 +364,27 @@ const BorrowedCopyModal: React.FC = () => {
           section="N/A"
         />
       )}
+
+      <ActionConfirmationModal
+        isOpen={pendingChange !== null}
+        onClose={() => setPendingChange(null)}
+        onConfirm={async () => {
+          if (!pendingChange) return;
+          await handleStatusChange(pendingChange.record, pendingChange.status);
+          setPendingChange(null);
+          setSelectedItem(null);
+        }}
+        title="Change Status"
+        message={
+          pendingChange
+            ? pendingChange.status === "AVAILABLE"
+              ? `Mark "${pendingChange.record.copy?.item?.item_name}" (Copy ${pendingChange.record.copy?.copy_code}) as returned?`
+              : `Change "${pendingChange.record.copy?.item?.item_name}" (Copy ${pendingChange.record.copy?.copy_code}) to ${pendingChange.status}?`
+            : ""
+        }
+        confirmVariant={pendingChange?.status === "LOST" ? "destructive" : "primary"}
+        isLoading={isUpdatingStatus}
+      />
     </>
   );
 };

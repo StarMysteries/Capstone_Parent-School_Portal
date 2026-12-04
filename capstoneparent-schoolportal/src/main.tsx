@@ -60,6 +60,7 @@ import { ClassList } from "./Pages/teacher-pages/ClassList";
 import { ManageBooks } from "./Pages/librarian-pages/ManageBooks";
 import { ManageLearningResources } from "./Pages/librarian-pages/ManageLearningResources";
 import { BorrowedResources } from "./Pages/librarian-pages/BorrowedResources";
+import { BorrowResources } from "./Pages/librarian-pages/BorrowResources";
 import { ManageCategories } from "./Pages/librarian-pages/ManageCategories";
 
 {
@@ -287,6 +288,14 @@ const App = () => {
           element={
             <ProtectedRoute allowedRoles={["librarian"]}>
               <ManageLearningResources />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/borrowresources"
+          element={
+            <ProtectedRoute allowedRoles={["librarian"]}>
+              <BorrowResources />
             </ProtectedRoute>
           }
         />

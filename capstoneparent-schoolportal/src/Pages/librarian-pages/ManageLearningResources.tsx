@@ -221,7 +221,7 @@ export const ManageLearningResources = () => {
                             event.stopPropagation();
                             handleOpenEditLearningResourceModal(resource.item_id);
                           }}
-                          className="cursor-pointer text-(--button-green) hover:text-(--button-hover-green)"
+                          className="box-content cursor-pointer rounded-md p-1.5 text-(--button-green) transition-colors hover:bg-green-100 hover:text-(--button-hover-green)"
                           size={18}
                         />
                       </div>

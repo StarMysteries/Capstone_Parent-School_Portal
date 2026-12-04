@@ -82,13 +82,14 @@ export const ManageCategories = () => {
                   filtered.map((c) => (
                     <div
                       key={c.category_id}
-                      className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 last:border-b-0"
+                      className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 transition-colors last:border-b-0 hover:bg-gray-50"
                     >
                       <span className="min-w-32 text-left">{c.category_name}</span>
                       <button
                         type="button"
                         onClick={() => setEditingCategoryId(c.category_id)}
-                        className="text-(--button-green) hover:text-(--button-hover-green)"
+                        aria-label={`Edit ${c.category_name}`}
+                        className="cursor-pointer rounded-md p-1.5 text-(--button-green) transition-colors hover:bg-green-100 hover:text-(--button-hover-green)"
                       >
                         <Pencil size={18} />
                       </button>

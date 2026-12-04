@@ -18,12 +18,8 @@ interface BorrowerDetailsModalProps {
   section?: string;
 }
 
-const statusOptions: BorrowCopyStatus[] = [
-  "BORROWED",
-  "AVAILABLE",
-  "LOST",
-  "GIVEN",
-];
+// Returning is done with "Mark as Returned", not from this dropdown.
+const statusOptions: BorrowCopyStatus[] = ["BORROWED", "LOST", "GIVEN"];
 
 const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
   onClose,
@@ -39,23 +35,6 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
   gradeLevel = "Grade 1",
   section = "Pearl",
 }) => {
-  const [selectedStatus, setSelectedStatus] =
-    React.useState<BorrowCopyStatus>(status);
-
-  React.useEffect(() => {
-    setSelectedStatus(status);
-  }, [status]);
-
-  const handleStatusChange = async (nextStatus: BorrowCopyStatus) => {
-    setSelectedStatus(nextStatus);
-    try {
-      await onStatusChange?.(nextStatus);
-      onClose();
-    } catch {
-      setSelectedStatus(status);
-    }
-  };
-
   return (
     <Modal isOpen={true} onClose={onClose} title="Borrower Details">
       <div className="space-y-4">
@@ -64,12 +43,12 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
             ITEM NAME: {itemName}
           </div>
           <select
-            value={selectedStatus}
+            value={status}
             onChange={(event) =>
-              void handleStatusChange(event.target.value as BorrowCopyStatus)
+              void onStatusChange?.(event.target.value as BorrowCopyStatus)
             }
             disabled={isSaving}
-            className="w-full px-4 py-3 text-sm font-semibold border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+            className="w-full cursor-pointer px-4 py-3 text-sm font-semibold border-2 border-black rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-(--button-green) disabled:cursor-not-allowed"
           >
             {statusOptions.map((option) => (
               <option key={option} value={option}>

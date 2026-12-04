@@ -42,3 +42,17 @@ export function getBadgeColorsForString(str: string | undefined | null): string 
   const index = Math.abs(hash) % colors.length;
   return colors[index];
 }
+
+export const COPIES_PER_PAGE = 8;
+
+/** Filters copies by copy number text and slices the current page. */
+export const pageCopies = <T extends { copy_code: number }>(
+  copies: T[],
+  search: string,
+  page: number,
+) => {
+  const q = search.trim();
+  const matched = q ? copies.filter((c) => String(c.copy_code).includes(q)) : copies;
+  const start = (page - 1) * COPIES_PER_PAGE;
+  return { total: matched.length, rows: matched.slice(start, start + COPIES_PER_PAGE) };
+};
