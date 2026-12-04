@@ -1,5 +1,7 @@
 const libraryService = require("../services/library.service");
 
+const COPY_CONFLICT_MESSAGE = "Copy numbers changed while saving. Please try again.";
+
 const libraryController = {
   async getAllMaterials(req, res, next) {
     try {
@@ -126,7 +128,7 @@ const libraryController = {
     try {
       const result = await libraryService.addCopies({
         item_id: parseInt(req.params.id),
-        copy_codes: req.body.copy_codes,
+        quantity: req.body.quantity,
       });
 
       res.status(201).json({
@@ -137,8 +139,8 @@ const libraryController = {
       if (error.message === "Material not found") {
         return res.status(404).json({ message: error.message });
       }
-      if (error.message === "Copy code already exists for this material") {
-        return res.status(409).json({ message: error.message });
+      if (error.code === "P2002") {
+        return res.status(409).json({ message: COPY_CONFLICT_MESSAGE });
       }
       next(error);
     }
@@ -147,12 +149,10 @@ const libraryController = {
   async addCopy(req, res, next) {
     try {
       const { id } = req.params;
-      const copyData = {
+      const copy = await libraryService.addCopy({
         item_id: parseInt(id),
-        ...req.body,
-      };
-
-      const copy = await libraryService.addCopy(copyData);
+        condition: req.body.condition,
+      });
 
       res.status(201).json({
         message: "Copy added successfully",
@@ -162,11 +162,8 @@ const libraryController = {
       if (error.message === "Material not found") {
         return res.status(404).json({ message: error.message });
       }
-      if (
-        error.message === "Copy code already exists" ||
-        error.message === "Copy code already exists for this material"
-      ) {
-        return res.status(409).json({ message: error.message });
+      if (error.code === "P2002") {
+        return res.status(409).json({ message: COPY_CONFLICT_MESSAGE });
       }
       next(error);
     }

@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { createNumberedCopies } = require("./copyNumbering");
 
 const LIBRARY_BORROWER_USER_ROLES = ["Teacher", "Admin", "Librarian", "Principal"];
 const LIBRARY_BORROWER_ROLE_PRIORITY = ["Admin", "Principal", "Teacher", "Librarian"];
@@ -280,60 +281,13 @@ const libraryService = {
     return true;
   },
 
-  async addCopies({ item_id, copy_codes }) {
-    const material = await prisma.learningMaterial.findUnique({
-      where: { item_id },
-    });
-    if (!material) {
-      throw new Error("Material not found");
-    }
-
-    const uniqueCodes = [...new Set(copy_codes)];
-    const existing = await prisma.materialCopy.findMany({
-      where: { item_id, copy_code: { in: uniqueCodes } },
-      select: { copy_code: true },
-    });
-    if (existing.length > 0) {
-      throw new Error("Copy code already exists for this material");
-    }
-
-    await prisma.materialCopy.createMany({
-      data: uniqueCodes.map((copy_code) => ({ item_id, copy_code })),
-    });
-
-    return { added: uniqueCodes.length };
+  async addCopies({ item_id, quantity }) {
+    const copies = await createNumberedCopies(item_id, quantity);
+    return { added: copies.length };
   },
 
-  async addCopy(copyData) {
-    const { item_id, copy_code, condition } = copyData;
-
-    // Check if material exists
-    const material = await prisma.learningMaterial.findUnique({
-      where: { item_id },
-    });
-    if (!material) {
-      throw new Error("Material not found");
-    }
-
-    // Check if copy code is already in use
-    const existingCopy = await prisma.materialCopy.findFirst({
-      where: {
-        item_id,
-        copy_code,
-      },
-    });
-    if (existingCopy) {
-      throw new Error("Copy code already exists for this material");
-    }
-
-    const copy = await prisma.materialCopy.create({
-      data: {
-        item_id,
-        copy_code,
-        condition,
-      },
-    });
-
+  async addCopy({ item_id, condition }) {
+    const [copy] = await createNumberedCopies(item_id, 1, condition);
     return copy;
   },
 

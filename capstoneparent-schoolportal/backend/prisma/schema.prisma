@@ -444,6 +444,7 @@ model MaterialCopy {
   borrow_records MaterialBorrowRecord[]
   item           LearningMaterial       @relation(fields: [item_id], references: [item_id], onDelete: Cascade)
 
+  @@unique([item_id, copy_code])
   @@index([item_id])
   @@index([copy_code])
   @@map("material_copies")

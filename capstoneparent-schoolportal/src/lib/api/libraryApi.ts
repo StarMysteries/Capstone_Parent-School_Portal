@@ -79,7 +79,7 @@ export const libraryApi = {
     }),
 
   // Copies
-  addCopy: (id: number, data: { copy_code: number; condition?: string }) =>
+  addCopy: (id: number, data: { condition?: string }) =>
     apiFetch<ApiData<MaterialCopy>>(`/library/materials/${id}/copies`, {
       method: "POST",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
@@ -87,11 +87,11 @@ export const libraryApi = {
       successMessage: "Copy added successfully",
     }),
 
-  addCopies: (id: number, copy_codes: number[]) =>
+  addCopies: (id: number, quantity: number) =>
     apiFetch<ApiData<{ added: number }>>(`/library/materials/${id}/copies/bulk`, {
       method: "POST",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ copy_codes }),
+      body: JSON.stringify({ quantity }),
       successMessage: "Copies added successfully",
     }),
 

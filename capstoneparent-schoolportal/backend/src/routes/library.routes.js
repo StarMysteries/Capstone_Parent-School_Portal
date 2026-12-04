@@ -74,8 +74,7 @@ router.post('/materials/:id/copies/bulk',
   authorize('Librarian', 'Admin'),
   [
     param('id').isInt(),
-    body('copy_codes').isArray({ min: 1, max: 500 }),
-    body('copy_codes.*').isInt({ min: 1 })
+    body('quantity').isInt({ min: 1, max: 500 })
   ],
   validate,
   libraryController.addCopies
@@ -86,7 +85,6 @@ router.post('/materials/:id/copies',
   authorize('Librarian', 'Admin'),
   [
     param('id').isInt(),
-    body('copy_code').isInt(),
     body('condition').optional()
   ],
   validate,

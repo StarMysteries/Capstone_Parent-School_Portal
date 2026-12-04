@@ -60,7 +60,7 @@ interface LibraryState {
   createCategory: (name: string) => Promise<void>;
   updateCategory: (categoryId: number, name: string) => Promise<void>;
   
-  addCopy: (id: number, data: { copy_code: number; condition?: string }) => Promise<void>;
+  addCopy: (id: number, data: { condition?: string }) => Promise<void>;
   updateCopyStatus: (copyId: number, data: { status: MaterialStatus; condition?: string }) => Promise<void>;
   
   borrowMaterial: (data: { copy_id: number; student_id?: number; user_id?: number; due_at?: string }) => Promise<void>;

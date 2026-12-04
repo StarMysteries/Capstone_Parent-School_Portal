@@ -32,8 +32,6 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
     setCopies(material.copies || []);
   }, [material]);
 
-  const existingCopyCodes = copies.map((copy) => copy.copy_code);
-
   const syncMaterial = async () => {
     setLoading(true);
     try {
@@ -45,10 +43,10 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
     }
   };
 
-  const handleAddCopies = async (copyNumbers: number[]) => {
+  const handleAddCopies = async (quantity: number) => {
     setLoading(true);
     try {
-      await libraryApi.addCopies(material.item_id, copyNumbers);
+      await libraryApi.addCopies(material.item_id, quantity);
       await syncMaterial();
     } finally {
       setLoading(false);
@@ -157,7 +155,6 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
           bookTitle={material.item_name}
           itemLabel={material.item_type === "Book" ? "Book" : "Learning Resource"}
           onAddCopies={handleAddCopies}
-          existingCopyCodes={existingCopyCodes}
         />
       )}
     </>

@@ -15,7 +15,7 @@ const AddNumberOfCopiesModal: React.FC<AddNumberOfCopiesModalProps> = ({ onClose
 	const handleAdd = () => {
 		clearFeedback();
 		const parsedNumber = Number(numberOfCopies);
-		if (!Number.isNaN(parsedNumber) && parsedNumber > 0) {
+		if (Number.isInteger(parsedNumber) && parsedNumber > 0) {
 			onAdd?.(parsedNumber);
 			onClose();
 		} else {
