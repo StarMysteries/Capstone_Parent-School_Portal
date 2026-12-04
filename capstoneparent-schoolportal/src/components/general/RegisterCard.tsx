@@ -1007,6 +1007,9 @@ export const RegisterCard = () => {
                 You can click the automatic verification link from your email, or
                 enter the OTP code manually here.
               </p>
+              <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Can't find the email? Check your spam or junk folder.
+              </p>
 
               <div>
                 <Input

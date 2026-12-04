@@ -96,11 +96,11 @@ export const StudentList = ({
           <table className="w-full min-w-[600px]">
             <thead className="bg-gray-100">
               <tr>
-                <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
-                  Student Name
-                </th>
                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                   LRN
+                </th>
+                <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
+                  Student Name
                 </th>
                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                   Actions
@@ -117,11 +117,11 @@ export const StudentList = ({
               ) : filteredStudents.length > 0 ? (
                 filteredStudents.map((student) => (
                   <tr key={student.id} className="hover:bg-gray-50 border-b border-gray-200">
-                    <td className="px-6 py-2 text-left">
-                      {student.name}
-                    </td>
                     <td className="px-6 py-2 text-center">
                       {student.lrn}
+                    </td>
+                    <td className="px-6 py-2 text-left">
+                      {student.name}
                     </td>
                     <td className="px-6 py-2">
                       <div className="flex justify-center">

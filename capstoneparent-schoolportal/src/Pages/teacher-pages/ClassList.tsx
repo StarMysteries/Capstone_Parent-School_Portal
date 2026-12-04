@@ -58,6 +58,9 @@ export const ClassList = () => {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [isLoadingStudentDetail, setIsLoadingStudentDetail] = useState(false);
 
+  // Grade 3-6 advisers view grades only (enforced on the backend too).
+  const isViewOnlyAdviserClass = /^Grade [3-6]$/.test(selectedClass?.grade ?? '');
+
   // Modal states for file uploads
   const [isImportWorkbookModalOpen, setIsImportWorkbookModalOpen] = useState(false);
   const [isUploadScheduleModalOpen, setIsUploadScheduleModalOpen] = useState(false);
@@ -217,9 +220,9 @@ export const ClassList = () => {
     setIsDownloadingClassTemplate(true);
     try {
       if (activeTab === 'subject' && selectedSubject) {
-        await downloadSubjectGradeSheetTemplate();
+        await downloadSubjectGradeSheetTemplate(selectedSubject.srecord_id);
       } else {
-        await downloadGradeSheetTemplate();
+        await downloadGradeSheetTemplate(selectedClass?.clist_id);
       }
     } catch (error) {
       showError('Failed to download template. Please try again.');
@@ -670,13 +673,15 @@ export const ClassList = () => {
                       </div>
 
                       <div className="flex gap-3 flex-wrap justify-center md:justify-start">
-                        <Button 
-                          className="bg-(--button-green) hover:bg-green-700 text-white"
-                          onClick={() => setIsImportWorkbookModalOpen(true)}
-                        >
-                          <Upload className="mr-2 h-4 w-4" />
-                          Import Grades & Attendance (.xlsx)
-                        </Button>
+                        {!isViewOnlyAdviserClass && (
+                          <Button 
+                            className="bg-(--button-green) hover:bg-green-700 text-white"
+                            onClick={() => setIsImportWorkbookModalOpen(true)}
+                          >
+                            <Upload className="mr-2 h-4 w-4" />
+                            Import Grades & Attendance (.xlsx)
+                          </Button>
+                        )}
                         <Button 
                           className="bg-(--button-green) hover:bg-green-700 text-white"
                           onClick={() => setIsViewScheduleModalOpen(true)}
@@ -703,18 +708,20 @@ export const ClassList = () => {
                           )}
                           {isExportingClassGrades ? 'Exporting Grade Sheet...' : 'Export Quarterly Grade Sheet (.zip)'}
                         </Button>
-                        <Button 
-                          className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
-                          onClick={handleDownloadTemplate}
-                          disabled={isDownloadingClassTemplate}
-                        >
-                          {isDownloadingClassTemplate ? (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          ) : (
-                            <Download className="mr-2 h-4 w-4" />
-                          )}
-                          {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades & Attendance Template (.xlsx)'}
-                        </Button>
+                        {!isViewOnlyAdviserClass && (
+                          <Button 
+                            className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
+                            onClick={handleDownloadTemplate}
+                            disabled={isDownloadingClassTemplate}
+                          >
+                            {isDownloadingClassTemplate ? (
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : (
+                              <Download className="mr-2 h-4 w-4" />
+                            )}
+                            {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades & Attendance Template (.xlsx)'}
+                          </Button>
+                        )}
                       </div>
 
                       <div className="bg-white rounded-lg border border-gray-200">
@@ -722,11 +729,11 @@ export const ClassList = () => {
                           <table className="w-full min-w-150">
                             <thead className="bg-gray-100">
                               <tr>
-                                <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                  Student Name
-                                </th>
                                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                   LRN
+                                </th>
+                                <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
+                                  Student Name
                                 </th>
                                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                   Final Avg Grade
@@ -749,12 +756,12 @@ export const ClassList = () => {
                                     key={student.student_id}
                                     className="hover:bg-gray-50 cursor-pointer"
                                     onClick={() => handleSelectStudent(student)}
-                                  >
+                                  >                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                      {student.lrn_number}
+                                    </td>
+
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
                                       {student.name}
-                                    </td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
-                                      {student.lrn_number}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
                                       {student.finalAvgGrade}
@@ -911,11 +918,11 @@ export const ClassList = () => {
                         <table className="w-full min-w-150">
                           <thead className="bg-gray-100">
                             <tr>
-                              <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                Student Name
-                              </th>
                               <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 LRN
+                              </th>
+                              <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
+                                Student Name
                               </th>
                               <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 Final Avg Grade
@@ -946,12 +953,12 @@ export const ClassList = () => {
                                       handleSelectStudent(matchingStudent);
                                     }
                                   }}
-                                >
+                                >                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                    {student.lrn}
+                                  </td>
+
                                   <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
                                     {student.name}
-                                  </td>
-                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
-                                    {student.lrn}
                                   </td>
                                   <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
                                     {student.finalAvgGrade}

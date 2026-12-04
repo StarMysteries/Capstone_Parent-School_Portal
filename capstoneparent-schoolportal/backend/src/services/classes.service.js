@@ -1,12 +1,13 @@
 const { Prisma } = require("@prisma/client");
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
+const { normalizeSubjectTitle } = require("../utils/importValidation");
 const { applyFileReplacement, refreshSignedUrl } = require("../utils/supabaseStorage");
 const {
   createZipBuffer,
   sanitizeFileName,
 } = require("../utils/gradeExport");
-const { generateReportCard, isSelfContainedGrade } = require("../utils/gradeConfig");
+const { generateReportCard, isSelfContainedGrade, isViewOnlyAdviserGrade } = require("../utils/gradeConfig");
 const {
   ImportError,
   createFailure,
@@ -112,11 +113,6 @@ const ensureStudentMatchesClassGrade = (student, classData) => {
   }
 };
 
-const normalizeSubjectTitle = (value) =>
-  String(value ?? "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
 
 const DEFAULT_SUBJECT_TIME_START = "07:00";
 const DEFAULT_SUBJECT_TIME_END = "08:00";
@@ -1312,38 +1308,6 @@ const classesService = {
     });
   },
 
-  async updateSection(sectionId, data) {
-    const existing = await findOrThrow(
-      () => prisma.section.findUnique({ where: { section_id: sectionId } }),
-      "Section not found",
-    );
-
-    const { gl_id, section_name } = await validateSectionInput(data);
-
-    if (existing.gl_id !== gl_id) {
-      const usage = await prisma.classList.findFirst({
-        where: { section_id: sectionId, NOT: { gl_id } },
-        select: { clist_id: true },
-      });
-      if (usage) {
-        throw httpError(
-          400,
-          "Cannot change grade level: Section is used by classes in another grade level",
-        );
-      }
-    }
-
-    await ensureSectionNameAvailable(gl_id, section_name, sectionId);
-
-    return prisma.section.update({
-      where: { section_id: sectionId },
-      data: { gl_id, section_name },
-      include: {
-        grade_level: { select: { gl_id: true, grade_level: true } },
-      },
-    });
-  },
-
   async deleteSection(sectionId) {
     await findOrThrow(
       () => prisma.section.findUnique({ where: { section_id: sectionId } }),
@@ -2214,6 +2178,47 @@ const classesService = {
 
   async authorizeClassImport(classId, user) {
     return loadClassForImport(classId, user);
+  },
+
+  // Grade 3-6 advisers view grades only; Admin/Principal may still import.
+  async authorizeClassGradeImport(classId, user) {
+    const classData = await loadClassForImport(classId, user);
+    if (
+      user &&
+      !isPrivilegedImporter(user) &&
+      isViewOnlyAdviserGrade(classData.grade_level?.grade_level)
+    ) {
+      throw new ImportError(
+        "Class advisers of Grades 3-6 can only view grades. Ask the subject teacher, an Admin or the Principal to upload this file.",
+        403,
+      );
+    }
+    return classData;
+  },
+
+  // Data that pre-fills the downloadable grade templates (same access rules as importing).
+  async getClassTemplateData(classId, user) {
+    await this.authorizeClassGradeImport(classId, user);
+    const [students, classSubjects] = await Promise.all([
+      loadClassStudentsForImport(classId),
+      prisma.classListSubjectRecord.findMany({
+        where: { clist_id: classId },
+        select: { subject_record: { select: { subject_name: true } } },
+      }),
+    ]);
+    return {
+      students,
+      subjects: classSubjects.map((item) => item.subject_record.subject_name).sort((x, y) => x.localeCompare(y)),
+    };
+  },
+
+  async getSubjectTemplateData(srecord_id, user) {
+    const subjectRecord = await this.authorizeSubjectImport(srecord_id, user);
+    const students = await prisma.student.findMany({
+      where: { subject_records: { some: { srecord_id } } },
+      select: { student_id: true, fname: true, lname: true, lrn_number: true },
+    });
+    return { students, subjectName: subjectRecord.subject_name };
   },
 
   async authorizeSubjectImport(srecord_id, user) {

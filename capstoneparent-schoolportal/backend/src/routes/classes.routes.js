@@ -117,19 +117,6 @@ router.post('/sections',
   classesController.createSection
 );
 
-// Update section
-router.put('/sections/:id',
-  authorize('Admin', 'Principal'),
-  [
-    param('id').isInt(),
-    body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
-    body('section_name').isString().trim().isLength({ min: 1, max: 50 })
-      .withMessage('Section name must be between 1 and 50 characters')
-  ],
-  validate,
-  classesController.updateSection
-);
-
 // Delete section
 router.delete('/sections/:id',
   authorize('Admin', 'Principal'),

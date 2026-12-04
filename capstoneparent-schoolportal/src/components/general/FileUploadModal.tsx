@@ -17,7 +17,7 @@ interface FileUploadModalProps {
   onClose: () => void;
   onUpload: (file: File) => void | Promise<unknown>;
   title: string;
-  acceptedFileTypes: string[]; // e.g., ['.xlsx', '.csv'] or ['.png', '.jpg', '.jpeg']
+  acceptedFileTypes: string[]; // e.g., ['.xlsx'] or ['.png', '.jpg', '.jpeg']
   maxSizeMB?: number;
 }
 

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Select,
   SelectContent,
@@ -26,6 +26,7 @@ import {
   addSubjectToClass,
   assignTeacherToSubject,
   fetchAvailableSubjects,
+  fetchClasses,
   removeStudentFromClass,
   removeSubjectFromClass,
   type AvailableSubject,
@@ -104,6 +105,35 @@ export const ManageClassLists = () => {
     reloadClasses,
     reloadSubjects,
   } = useClassData();
+
+  // The class list is paginated, so load every class to know which advisers are taken.
+  const [allClasses, setAllClasses] = useState<ClassItem[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const all: ClassItem[] = [];
+      for (let page = 1; ; page++) {
+        const result = await fetchClasses(page, 100);
+        all.push(...result.data);
+        if (page >= result.pagination.totalPages) break;
+      }
+      if (!cancelled) setAllClasses(all);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [classes]);
+
+  // Class an adviser already owns in a school year (ignoring the class being edited).
+  const getAssignedClassLabel = (teacherId: number, startYear: string, excludeClassId?: number) => {
+    const owned = allClasses.find(
+      (c) =>
+        c.teacher_id === teacherId &&
+        String(c.start_year) === startYear &&
+        c.id !== excludeClassId,
+    );
+    return owned ? `${owned.grade} - ${owned.section}` : null;
+  };
 
   // Sections offered for a grade level: that grade's sections plus legacy
   // sections without a grade (unless a graded section already uses the name).
@@ -215,6 +245,8 @@ export const ManageClassLists = () => {
       .map(({ teacher }) => teacher);
   }, [addTeacherSearchQuery, teachers]);
 
+  const addSectionsForGrade = getSectionsForGrade(addFormData.gradeLevel);
+
   const buildTeacherListKey = (teacherId: number, index: number) => `${teacherId}-${index}`;
 
   // Generate unique school years from existing classes
@@ -281,7 +313,11 @@ export const ManageClassLists = () => {
     const selectedTeacherId = addFormData.teacherId ? parseInt(addFormData.teacherId, 10) : undefined;
 
     if (!selectedGradeLevel) errors.gradeLevel = 'Please select a valid grade level.';
-    if (!selectedSection) errors.section = 'Please select a valid section.';
+    if (!selectedSection) {
+      errors.section = getSectionsForGrade(addFormData.gradeLevel).length
+        ? 'Please select a valid section.'
+        : 'No sections available for this grade level';
+    }
     if (!addFormData.schoolYearStart) errors.schoolYearStart = 'Please select the school year start.';
     if (!addFormData.schoolYearEnd) errors.schoolYearEnd = 'Please select the school year end.';
     if (
@@ -811,6 +847,9 @@ export const ManageClassLists = () => {
                 ))}
               </SelectContent>
             </Select>
+            {addFormData.gradeLevel && !isLoadingSections && !addSectionsForGrade.length ? (
+              <p className="text-sm text-red-600">No sections available for this grade level</p>
+            ) : null}
             <FormInputError message={addFormErrors.section} />
 
             {/* School Year Start */}
@@ -911,20 +950,27 @@ export const ManageClassLists = () => {
                 <div className="max-h-62.5 overflow-y-auto rounded-lg border-2 border-gray-300 bg-white">
                   {rankedTeachersForAddModal.length > 0 ? (
                     <div className="divide-y divide-gray-200">
-                      {rankedTeachersForAddModal.map((teacher, index) => (
+                      {rankedTeachersForAddModal.map((teacher, index) => {
+                        const assignedTo = getAssignedClassLabel(teacher.id, addFormData.schoolYearStart);
+                        return (
                         <button
                           key={buildTeacherListKey(teacher.id, index)}
                           type="button"
+                          disabled={!!assignedTo}
                           onClick={() => {
                             setAddFormData({ ...addFormData, teacherId: teacher.id.toString() });
                             setAddTeacherSearchQuery(teacher.name);
                             setAddFormErrors((current) => ({ ...current, teacherId: '' }));
                           }}
-                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50"
+                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:hover:bg-gray-100"
                         >
-                          <span className="text-gray-900">{teacher.name}</span>
+                          <span className={assignedTo ? 'text-gray-400' : 'text-gray-900'}>{teacher.name}</span>
+                          {assignedTo ? (
+                            <span className="block text-xs text-gray-500">Already assigned to {assignedTo}</span>
+                          ) : null}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="p-4 text-center text-gray-500">No matching teachers found</div>
@@ -939,7 +985,7 @@ export const ManageClassLists = () => {
             {/* Add Button */}
             <Button
               onClick={handleAddClass}
-              disabled={isSubmitting}
+              disabled={isSubmitting || (!!addFormData.gradeLevel && !isLoadingSections && !addSectionsForGrade.length)}
               className="w-full h-12 bg-(--button-green) hover:bg-green-700 text-white text-lg font-semibold mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? 'Adding...' : 'Add'}
@@ -1102,19 +1148,26 @@ export const ManageClassLists = () => {
                 <div className="max-h-62.5 overflow-y-auto rounded-lg border-2 border-gray-300 bg-white">
                   {rankedTeachersForEditModal.length > 0 ? (
                     <div className="divide-y divide-gray-200">
-                      {rankedTeachersForEditModal.map((teacher, index) => (
+                      {rankedTeachersForEditModal.map((teacher, index) => {
+                        const assignedTo = getAssignedClassLabel(teacher.id, editFormData.schoolYearStart, editingClass?.id);
+                        return (
                         <button
                           key={buildTeacherListKey(teacher.id, index)}
                           type="button"
+                          disabled={!!assignedTo}
                           onClick={() => {
                             setEditFormData({ ...editFormData, teacherId: teacher.id.toString() });
                             setEditTeacherSearchQuery(teacher.name);
                           }}
-                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50"
+                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:hover:bg-gray-100"
                         >
-                          <span className="text-gray-900">{teacher.name}</span>
+                          <span className={assignedTo ? 'text-gray-400' : 'text-gray-900'}>{teacher.name}</span>
+                          {assignedTo ? (
+                            <span className="block text-xs text-gray-500">Already assigned to {assignedTo}</span>
+                          ) : null}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="p-4 text-center text-gray-500">No matching teachers found</div>

@@ -90,18 +90,6 @@ export const classesApi = {
     });
   },
 
-  updateSection: async (id: number, payload: SectionPayload) => {
-    return apiFetch<{ data: Section }>(`/classes/sections/${id}`, {
-      method: "PUT",
-      successMessage: "Section updated successfully.",
-      headers: {
-        ...bearerHeaders(),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
-  },
-
   deleteSection: async (id: number) => {
     return apiFetch<void>(`/classes/sections/${id}`, {
       method: "DELETE",

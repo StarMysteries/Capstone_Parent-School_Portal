@@ -118,7 +118,7 @@ router.post(
   studentsController.createStudent,
 );
 
-// Import students via CSV
+// Import students via XLSX
 router.post(
   "/import",
   authorize("Admin", "Principal", "Teacher"),

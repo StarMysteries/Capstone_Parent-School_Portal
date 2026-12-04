@@ -333,7 +333,7 @@ export const ManageStudents = () => {
     } catch (err) {
       throw err instanceof Error
         ? err
-        : new Error("Failed to upload student CSV");
+        : new Error("Failed to upload student list");
     } finally {
       setIsSubmitting(false);
     }
@@ -506,10 +506,10 @@ export const ManageStudents = () => {
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50">
                     <th className="px-6 py-4 text-left font-semibold text-gray-700">
-                      Student Name
+                      LRN
                     </th>
                     <th className="px-6 py-4 text-left font-semibold text-gray-700">
-                      LRN
+                      Student Name
                     </th>
                     <th className="px-6 py-4 text-left font-semibold text-gray-700">
                       Grade - Section
@@ -531,10 +531,10 @@ export const ManageStudents = () => {
                       key={student.student_id}
                       className="border-b border-gray-200 hover:bg-gray-50"
                     >
+                      <td className="px-6 py-4">{student.lrn_number}</td>
                       <td className="px-6 py-4">
                         {student.fname} {student.lname}
                       </td>
-                      <td className="px-6 py-4">{student.lrn_number}</td>
                       <td className="px-6 py-4">
                         {formatGradeLevelWithSection(student)}
                       </td>

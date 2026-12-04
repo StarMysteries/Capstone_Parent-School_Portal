@@ -112,7 +112,7 @@ export const studentsApi = {
       "/students/import",
       {
         method: "POST",
-        successMessage: "Student CSV uploaded successfully.",
+        successMessage: "Student list uploaded successfully.",
         skipErrorFeedback: true,
         headers: bearerHeaders(),
         body: formData,

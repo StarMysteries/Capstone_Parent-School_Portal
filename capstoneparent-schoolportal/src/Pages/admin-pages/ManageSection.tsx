@@ -1,6 +1,5 @@
 import {
   Search,
-  Pencil,
   Trash2,
   ArrowUpDown,
   ArrowUp,
@@ -27,14 +26,12 @@ export const ManageSection = () => {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortField, setSortField] = useState<keyof Section | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const [isAddConfirmOpen, setIsAddConfirmOpen] = useState(false);
-  const [isEditConfirmOpen, setIsEditConfirmOpen] = useState(false);
 
   const [gradeLevels, setGradeLevels] = useState<GradeLevelOption[]>([]);
   const [gradeFilter, setGradeFilter] = useState("all");
@@ -44,7 +41,6 @@ export const ManageSection = () => {
     gl_id: "",
   });
 
-  const [editingSection, setEditingSection] = useState<Section | null>(null);
   const [deletingSection, setDeletingSection] = useState<Section | null>(null);
 
   const fetchSections = async () => {
@@ -149,54 +145,6 @@ export const ManageSection = () => {
       fetchSections();
     } catch (err) {
       showError(err instanceof Error ? err.message : "Failed to add section");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleEditClick = (section: Section) => {
-    setEditingSection(section);
-    setFormData({
-      name: section.section_name,
-      gl_id: section.gl_id !== null ? String(section.gl_id) : "",
-    });
-    setIsEditModalOpen(true);
-  };
-
-  const handleUpdateSection = () => {
-    if (!editingSection) return;
-
-    const validationErrors: Record<string, string> = {};
-    if (!formData.gl_id) validationErrors.gl_id = "Grade level is required";
-    if (!formData.name.trim()) {
-      validationErrors.name = "Section name is required";
-    } else if (formData.name.trim().length > 50) {
-      validationErrors.name = "Section name must be 50 characters or fewer";
-    }
-    if (Object.keys(validationErrors).length > 0) {
-      setFormErrors(validationErrors);
-      return;
-    }
-    setFormErrors({});
-    setIsEditConfirmOpen(true);
-  };
-
-  const handleUpdateSectionConfirm = async () => {
-    if (!editingSection) return;
-
-    setIsEditConfirmOpen(false);
-    setIsSubmitting(true);
-    try {
-      await classesApi.updateSection(editingSection.section_id, {
-        gl_id: Number(formData.gl_id),
-        section_name: formData.name.trim(),
-      });
-      setFormData({ name: "", gl_id: "" });
-      setEditingSection(null);
-      setIsEditModalOpen(false);
-      fetchSections();
-    } catch (err) {
-      showError(err instanceof Error ? err.message : "Failed to update section");
     } finally {
       setIsSubmitting(false);
     }
@@ -358,13 +306,6 @@ export const ManageSection = () => {
 
                       <div className="flex items-center gap-2 self-end sm:self-auto">
                         <button
-                          onClick={() => handleEditClick(section)}
-                          className="rounded-lg p-2 text-(--button-green) transition-colors hover:bg-green-50 hover:text-(--button-hover-green)"
-                          aria-label="Edit section"
-                        >
-                          <Pencil className="h-5 w-5" />
-                        </button>
-                        <button
                           onClick={() => handleDeleteClick(section)}
                           className="rounded-lg p-2 text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
                           aria-label="Delete section"
@@ -399,25 +340,6 @@ export const ManageSection = () => {
         loadingLabel="Adding..."
       />
 
-      <SectionFormModal
-        isOpen={isEditModalOpen}
-        onClose={() => {
-          setIsEditModalOpen(false);
-          setEditingSection(null);
-          setFormData({ name: "", gl_id: "" });
-          setFormErrors({});
-        }}
-        onSubmit={handleUpdateSection}
-        title="Edit Section"
-        submitLabel="Update"
-        formData={formData}
-        setFormData={setFormData}
-        isLoading={isSubmitting}
-        errors={formErrors}
-        gradeLevels={gradeLevels}
-        loadingLabel="Updating..."
-      />
-
       <SectionDeleteModal
         isOpen={isDeleteModalOpen}
         onClose={() => {
@@ -436,16 +358,6 @@ export const ManageSection = () => {
         title="Confirm Add Section"
         message={`Are you sure you want to add the section "${formData.name}"?`}
         confirmLabel="Add Section"
-        isLoading={isSubmitting}
-      />
-
-      <ActionConfirmationModal
-        isOpen={isEditConfirmOpen}
-        onClose={() => setIsEditConfirmOpen(false)}
-        onConfirm={handleUpdateSectionConfirm}
-        title="Confirm Update Section"
-        message={`Are you sure you want to update this section to "${formData.name}"?`}
-        confirmLabel="Update Section"
         isLoading={isSubmitting}
       />
     </div>

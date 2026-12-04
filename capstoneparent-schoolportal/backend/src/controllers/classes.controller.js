@@ -2,7 +2,7 @@ const classesService = require("../services/classes.service");
 const path = require("path");
 const fs = require("fs");
 const XLSX = require("xlsx");
-const { readCsvWorkbook } = require("../utils/csvReader");
+const { normalizeSubjectTitle, getUploadExtensionError } = require("../utils/importValidation");
 const {
   ImportError,
   buildImportBody,
@@ -20,34 +20,6 @@ const sendTemplateFile = (res, filename) => {
   }
 
   return res.download(filePath, filename);
-};
-
-// Same reader as the admin student import so both screens accept the same CSV
-// files (XLSX detects the encoding and delimiter).
-const readCsvRows = (buffer) => {
-  let workbook;
-  try {
-    workbook = readCsvWorkbook(buffer);
-  } catch {
-    throw new ImportError(
-      "The CSV file is corrupt or unreadable. Re-export the student list as .csv and upload it again.",
-    );
-  }
-
-  const firstSheetName = workbook.SheetNames[0];
-  if (!firstSheetName) {
-    throw new ImportError(
-      "The CSV file could not be read: no data found. Upload a valid .csv student list.",
-    );
-  }
-
-  return XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
-    header: 1,
-    defval: "",
-    raw: true,
-    blankrows: true,
-    range: 0,
-  });
 };
 
 const normalizeHeader = (value) =>
@@ -90,7 +62,7 @@ const readFirstWorksheetRows = (buffer) => {
 
   if (!firstSheetName) {
     throw new ImportError(
-      "The workbook has no worksheets. Use the subject teacher template and upload it again.",
+      "The workbook has no worksheets. Use the downloaded template and upload it again.",
     );
   }
 
@@ -256,43 +228,48 @@ const parseSubjectGradeWorksheetRows = (allWorksheetRows) => {
   );
 };
 
-const createSubjectTeacherTemplateDataUrl = () => {
-  const workbook = XLSX.utils.book_new();
-
-  const gradesSheet = XLSX.utils.aoa_to_sheet([
-    ["LRN Number", "Student Name", "Subject Name", "", "", ""],
-    ["", "", "Q1", "Q2", "Q3", "Q4"],
-  ]);
-
-  XLSX.utils.book_append_sheet(workbook, gradesSheet, "Grades");
-
+const toDataUrl = (workbook) => {
   const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
   return `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${buffer.toString("base64")}`;
 };
 
-const createClassAdviserTemplateDataUrl = () => {
+const templateStudentRows = (students = []) =>
+  [...students]
+    .sort((a, b) => `${a.lname} ${a.fname}`.localeCompare(`${b.lname} ${b.fname}`))
+    .map((student) => ({
+      lrn: String(student.lrn_number ?? ""),
+      name: `${student.lname}, ${student.fname}`,
+    }));
+
+// Layout must match parseSubjectGradeWorksheetRows: header on row 1, Q1-Q4 on row 2, students from row 3.
+const createSubjectTeacherTemplateDataUrl = ({ subjectName = "Subject Name", students = [] } = {}) => {
   const workbook = XLSX.utils.book_new();
 
   const gradesSheet = XLSX.utils.aoa_to_sheet([
-    [
-      "LRN Number",
-      "Subject 1",
-      "Subject 2",
-      "Subject 3",
-      "Subject 4",
-      "Subject 5",
-      "Subject 6",
-      "Subject 7",
-      "Subject 8",
-      "Q1",
-      "Q2",
-      "Q3",
-      "Q4",
-    ],
+    ["LRN Number", "Student Name", subjectName, "", "", ""],
+    ["", "", "Q1", "Q2", "Q3", "Q4"],
+    ...templateStudentRows(students).map(({ lrn, name }) => [lrn, name, "", "", "", ""]),
+  ]);
+
+  XLSX.utils.book_append_sheet(workbook, gradesSheet, "Grades");
+
+  return toDataUrl(workbook);
+};
+
+// Layout must match parseClassAdviserGradeWorksheetRows: subject name over its Q1-Q4 columns, students from row 3.
+const createClassAdviserTemplateDataUrl = ({ subjects = [], students = [] } = {}) => {
+  const workbook = XLSX.utils.book_new();
+  const studentRows = templateStudentRows(students);
+
+  const gradesSheet = XLSX.utils.aoa_to_sheet([
+    ["LRN Number", "Student Name", ...subjects.flatMap((name) => [name, "", "", ""])],
+    ["", "", ...subjects.flatMap(() => ["Q1", "Q2", "Q3", "Q4"])],
+    ...studentRows.map(({ lrn, name }) => [lrn, name]),
   ]);
   const attendanceSheet = XLSX.utils.aoa_to_sheet([
     [
       "LRN Number",
+      "Student Name",
       "Jun",
       "Jul",
       "Aug",
@@ -306,14 +283,25 @@ const createClassAdviserTemplateDataUrl = () => {
       "Apr",
       "TOTAL",
     ],
+    ...studentRows.map(({ lrn, name }) => [lrn, name]),
   ]);
 
   XLSX.utils.book_append_sheet(workbook, gradesSheet, "Grades");
   XLSX.utils.book_append_sheet(workbook, attendanceSheet, "Attendance");
 
-  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
-  return `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${buffer.toString("base64")}`;
+  return toDataUrl(workbook);
 };
+
+// Pre-filled templates for a specific class / subject; null means "use the generic template".
+const buildPrefilledAdviserTemplate = async (req) => {
+  const classId = parseInt(req.query.clist_id, 10);
+  if (!Number.isInteger(classId)) return null;
+  const data = await classesService.getClassTemplateData(classId, req.user);
+  return createClassAdviserTemplateDataUrl(data);
+};
+
+const sendPrefilledTemplate = (res, downloadUrl, fileName) =>
+  res.status(200).json({ data: { downloadUrl, fileName } });
 
 const getFirstNonEmptyCellAfter = (row, startIndex) => {
   for (let i = startIndex + 1; i < row.length; i += 1) {
@@ -681,7 +669,7 @@ const parseClassAdviserGradeWorksheetRows = (worksheetRows) => {
     }
 
     let subjectEntry = subjectColumns.find(
-      (entry) => entry.subjectTitle === subjectTitle,
+      (entry) => normalizeSubjectTitle(entry.subjectTitle) === normalizeSubjectTitle(subjectTitle),
     );
 
     if (!subjectEntry) {
@@ -814,12 +802,9 @@ const checkUpload = (req, res, extension) => {
     return false;
   }
 
-  const fileName = String(req.file.originalname || "").toLowerCase();
-  if (!fileName.endsWith(extension)) {
-    fileError(
-      res,
-      `Invalid file type. Only ${extension} files are allowed. Save the file as ${extension} and try again.`,
-    );
+  const extensionError = getUploadExtensionError(req.file.originalname, extension);
+  if (extensionError) {
+    fileError(res, extensionError);
     return false;
   }
   return true;
@@ -837,7 +822,7 @@ const runParser = (res, parse, fallbackMessage) => {
   }
 };
 
-const CLASS_STUDENT_CSV_COLUMNS = [
+const CLASS_STUDENT_COLUMNS = [
   "LRN Number",
   "First Name",
   "Last Name",
@@ -846,11 +831,11 @@ const CLASS_STUDENT_CSV_COLUMNS = [
   "School Year End (optional)",
 ];
 
-const parseClassStudentCsvRows = (worksheetRows) => {
+const parseClassStudentRows = (worksheetRows) => {
   const headerRowIndex = worksheetRows.findIndex((cols) => !isBlankRow(cols));
   if (headerRowIndex === -1) {
     throw new ImportError(
-      "The CSV file is empty. Add the header row and at least one student, then upload it again.",
+      "The workbook is empty. Add the header row and at least one student, then upload it again.",
     );
   }
 
@@ -866,7 +851,7 @@ const parseClassStudentCsvRows = (worksheetRows) => {
 
   const missing = Object.keys(columns).filter((name) => columns[name] === -1);
   if (missing.length > 0) {
-    throw new ImportError(describeMissingColumns(missing, CLASS_STUDENT_CSV_COLUMNS));
+    throw new ImportError(describeMissingColumns(missing, CLASS_STUDENT_COLUMNS));
   }
 
   return mapDataRows(worksheetRows, headerRowIndex + 1, (cols) => ({
@@ -956,34 +941,6 @@ const classesController = {
         return res
           .status(409)
           .json({ message: "Section name already exists in this grade level" });
-      }
-      next(error);
-    }
-  },
-
-  async updateSection(req, res, next) {
-    try {
-      const { id } = req.params;
-      const { gl_id, section_name } = req.body;
-      const section = await classesService.updateSection(parseInt(id), {
-        gl_id,
-        section_name,
-      });
-      res.status(200).json({
-        message: "Section updated successfully",
-        data: section,
-      });
-    } catch (error) {
-      if (error.status) {
-        return res.status(error.status).json({ message: error.message });
-      }
-      if (error.code === "P2002") {
-        return res
-          .status(409)
-          .json({ message: "Section name already exists in this grade level" });
-      }
-      if (error.message === "Section not found") {
-        return res.status(404).json({ message: error.message });
       }
       next(error);
     }
@@ -1521,7 +1478,7 @@ const classesController = {
   async importClassGrades(req, res, next) {
     try {
       const classId = parseInt(req.params.id, 10);
-      await classesService.authorizeClassImport(classId, req.user);
+      await classesService.authorizeClassGradeImport(classId, req.user);
 
       if (!checkUpload(req, res, ".xlsx")) return;
 
@@ -1550,8 +1507,12 @@ const classesController = {
     }
   },
 
-  async downloadGradeSheetTemplate(_req, res, next) {
+  async downloadGradeSheetTemplate(req, res, next) {
     try {
+      const prefilled = await buildPrefilledAdviserTemplate(req);
+      if (prefilled) {
+        return sendPrefilledTemplate(res, prefilled, "ClassAdviser_Grades-Attendance_Template.xlsx");
+      }
       const bucket =
         process.env.SUPABASE_BUCKET_TEMPLATES ||
         process.env.SUPABASE_BUCKET_TEACHER ||
@@ -1580,12 +1541,22 @@ const classesController = {
         });
       }
     } catch (error) {
+      if (sendImportError(error, res)) return;
       next(error);
     }
   },
 
-  async downloadSubjectGradeSheetTemplate(_req, res, next) {
+  async downloadSubjectGradeSheetTemplate(req, res, next) {
     try {
+      const srecordId = parseInt(req.query.srecord_id, 10);
+      if (Number.isInteger(srecordId)) {
+        const data = await classesService.getSubjectTemplateData(srecordId, req.user);
+        return sendPrefilledTemplate(
+          res,
+          createSubjectTeacherTemplateDataUrl(data),
+          "SubjectTeacher_Grades-Attendance_Template.xlsx",
+        );
+      }
       const bucket =
         process.env.SUPABASE_BUCKET_TEMPLATES ||
         process.env.SUPABASE_BUCKET_TEACHER ||
@@ -1614,12 +1585,17 @@ const classesController = {
         });
       }
     } catch (error) {
+      if (sendImportError(error, res)) return;
       next(error);
     }
   },
 
-  async downloadAttendanceTemplate(_req, res, next) {
+  async downloadAttendanceTemplate(req, res, next) {
     try {
+      const prefilled = await buildPrefilledAdviserTemplate(req);
+      if (prefilled) {
+        return sendPrefilledTemplate(res, prefilled, "ClassAdviser_Grades-Attendance_Template.xlsx");
+      }
       const bucket =
         process.env.SUPABASE_BUCKET_TEMPLATES ||
         process.env.SUPABASE_BUCKET_TEACHER ||
@@ -1648,6 +1624,7 @@ const classesController = {
         });
       }
     } catch (error) {
+      if (sendImportError(error, res)) return;
       next(error);
     }
   },
@@ -1655,7 +1632,7 @@ const classesController = {
   async importClassWorkbook(req, res, next) {
     try {
       const classId = parseInt(req.params.id, 10);
-      await classesService.authorizeClassImport(classId, req.user);
+      await classesService.authorizeClassGradeImport(classId, req.user);
 
       if (!checkUpload(req, res, ".xlsx")) return;
 
@@ -1707,7 +1684,7 @@ const classesController = {
           "Attendance can only be imported into a class. Open the class and upload the file from there.",
         );
       }
-      await classesService.authorizeClassImport(classId, req.user);
+      await classesService.authorizeClassGradeImport(classId, req.user);
 
       if (!checkUpload(req, res, ".xlsx")) return;
 
@@ -1741,12 +1718,12 @@ const classesController = {
       const classId = parseInt(req.params.id, 10);
       await classesService.authorizeClassImport(classId, req.user);
 
-      if (!checkUpload(req, res, ".csv")) return;
+      if (!checkUpload(req, res, ".xlsx")) return;
 
       const rows = runParser(
         res,
-        () => parseClassStudentCsvRows(readCsvRows(req.file.buffer)),
-        "The CSV file is corrupt or unreadable. Re-export the student list as .csv and upload it again.",
+        () => parseClassStudentRows(readFirstWorksheetRows(req.file.buffer)),
+        UNREADABLE_XLSX_MESSAGE,
       );
       if (!rows) return;
 

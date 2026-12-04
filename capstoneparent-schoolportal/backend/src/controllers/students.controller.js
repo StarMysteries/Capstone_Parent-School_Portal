@@ -1,6 +1,6 @@
 const studentsService = require("../services/students.service");
 const XLSX = require("xlsx");
-const { readCsvWorkbook } = require("../utils/csvReader");
+const { getUploadExtensionError } = require("../utils/importValidation");
 const {
   buildImportBody,
   sendImportError,
@@ -146,26 +146,21 @@ const studentsController = {
       if (!req.file) {
         return fileError(
           res,
-          "No file uploaded. Choose a .csv student list and upload it in the 'file' field.",
+          "No file uploaded. Choose an .xlsx student list and upload it in the 'file' field.",
         );
       }
 
-      const fileName = String(req.file.originalname || "").toLowerCase();
-      if (!fileName.endsWith(".csv")) {
-        return fileError(
-          res,
-          "Invalid file type. Only .csv files are allowed. Save the student list as CSV and try again.",
-        );
-      }
+      const extensionError = getUploadExtensionError(req.file.originalname, ".xlsx");
+      if (extensionError) return fileError(res, extensionError);
 
       let worksheetRows = [];
       try {
-        const workbook = readCsvWorkbook(req.file.buffer);
+        const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
         const firstSheetName = workbook.SheetNames[0];
         if (!firstSheetName) {
           return fileError(
             res,
-            "The CSV file could not be read: no data found. Upload a valid .csv student list.",
+            "The workbook has no worksheets. Upload a valid .xlsx student list.",
           );
         }
         worksheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
@@ -178,14 +173,14 @@ const studentsController = {
       } catch {
         return fileError(
           res,
-          "The CSV file is corrupt or unreadable. Re-export the student list as .csv and upload it again.",
+          "The file is corrupt or not a valid .xlsx workbook. Open it in Excel, save it again as .xlsx and upload it.",
         );
       }
 
       if (!worksheetRows.some((cols) => cols.some((cell) => toCellValue(cell)))) {
         return fileError(
           res,
-          "The CSV file is empty. Add the header row and at least one student, then upload it again.",
+          "The workbook is empty. Add the header row and at least one student, then upload it again.",
         );
       }
 

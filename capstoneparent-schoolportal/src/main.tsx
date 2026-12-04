@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 
 {
@@ -27,28 +27,28 @@ import { VisionAndMission } from "./Pages/general-pages/sub-pages/VisionAndMissi
 {
   /*Parent Pages */
 }
-import { ParentView } from "./Pages/parent-pages/ParentView";
-import { ClassSchedule } from "./Pages/parent-pages/ClassSchedule";
-import { QuarterlyGrades } from "./Pages/parent-pages/QuarterlyGrades";
-import { LibraryRecords } from "./Pages/parent-pages/LibraryRecords";
+const ParentView = lazy(() => import("./Pages/parent-pages/ParentView").then((m) => ({ default: m.ParentView })));
+const ClassSchedule = lazy(() => import("./Pages/parent-pages/ClassSchedule").then((m) => ({ default: m.ClassSchedule })));
+const QuarterlyGrades = lazy(() => import("./Pages/parent-pages/QuarterlyGrades").then((m) => ({ default: m.QuarterlyGrades })));
+const LibraryRecords = lazy(() => import("./Pages/parent-pages/LibraryRecords").then((m) => ({ default: m.LibraryRecords })));
 
 {
   /*Admin Sub Pages */
 }
-import { ManageParentVerification } from "./Pages/admin-pages/ManageParentVerification";
-import { ManageSection } from "./Pages/admin-pages/ManageSection";
-import { ManageStaffAccounts } from "./Pages/admin-pages/ManageStaffAccounts";
-import { ManageStudents } from "./Pages/admin-pages/ManageStudents";
-import { ManageSubjects } from "./Pages/admin-pages/ManageSubjects";
-import { ManagePartnershipAndEvents } from "./Pages/admin-pages/ManagePartnershipAndEvents";
-import { EditContactUs } from "./Pages/admin-pages/edit-pages/EditContactUs";
-import { EditHistory } from "./Pages/admin-pages/edit-pages/EditHistory";
-import { EditPartnershipAndEventsDetails } from "./Pages/admin-pages/edit-pages/EditPartnershipAndEventsDetails";
+const ManageParentVerification = lazy(() => import("./Pages/admin-pages/ManageParentVerification").then((m) => ({ default: m.ManageParentVerification })));
+const ManageSection = lazy(() => import("./Pages/admin-pages/ManageSection").then((m) => ({ default: m.ManageSection })));
+const ManageStaffAccounts = lazy(() => import("./Pages/admin-pages/ManageStaffAccounts").then((m) => ({ default: m.ManageStaffAccounts })));
+const ManageStudents = lazy(() => import("./Pages/admin-pages/ManageStudents").then((m) => ({ default: m.ManageStudents })));
+const ManageSubjects = lazy(() => import("./Pages/admin-pages/ManageSubjects").then((m) => ({ default: m.ManageSubjects })));
+const ManagePartnershipAndEvents = lazy(() => import("./Pages/admin-pages/ManagePartnershipAndEvents").then((m) => ({ default: m.ManagePartnershipAndEvents })));
+const EditContactUs = lazy(() => import("./Pages/admin-pages/edit-pages/EditContactUs").then((m) => ({ default: m.EditContactUs })));
+const EditHistory = lazy(() => import("./Pages/admin-pages/edit-pages/EditHistory").then((m) => ({ default: m.EditHistory })));
+const EditPartnershipAndEventsDetails = lazy(() => import("./Pages/admin-pages/edit-pages/EditPartnershipAndEventsDetails").then((m) => ({ default: m.EditPartnershipAndEventsDetails })));
 
 {
   /*Teacher Sub Pages */
 }
-import { ClassList } from "./Pages/teacher-pages/ClassList";
+const ClassList = lazy(() => import("./Pages/teacher-pages/ClassList").then((m) => ({ default: m.ClassList })));
 
 {
   /*Staff Sub Pages */
@@ -57,16 +57,16 @@ import { ClassList } from "./Pages/teacher-pages/ClassList";
 {
   /*Librarian Sub Pages */
 }
-import { ManageBooks } from "./Pages/librarian-pages/ManageBooks";
-import { ManageLearningResources } from "./Pages/librarian-pages/ManageLearningResources";
-import { BorrowedResources } from "./Pages/librarian-pages/BorrowedResources";
-import { BorrowResources } from "./Pages/librarian-pages/BorrowResources";
-import { ManageCategories } from "./Pages/librarian-pages/ManageCategories";
+const ManageBooks = lazy(() => import("./Pages/librarian-pages/ManageBooks").then((m) => ({ default: m.ManageBooks })));
+const ManageLearningResources = lazy(() => import("./Pages/librarian-pages/ManageLearningResources").then((m) => ({ default: m.ManageLearningResources })));
+const BorrowedResources = lazy(() => import("./Pages/librarian-pages/BorrowedResources").then((m) => ({ default: m.BorrowedResources })));
+const BorrowResources = lazy(() => import("./Pages/librarian-pages/BorrowResources").then((m) => ({ default: m.BorrowResources })));
+const ManageCategories = lazy(() => import("./Pages/librarian-pages/ManageCategories").then((m) => ({ default: m.ManageCategories })));
 
 {
   /*Principal Pages*/
 }
-import { ManageClassLists } from "./Pages/principal-pages/ManageClassLists";
+const ManageClassLists = lazy(() => import("./Pages/principal-pages/ManageClassLists").then((m) => ({ default: m.ManageClassLists })));
 
 import { usePageTitle } from "./hooks/usePageTitle";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
@@ -82,6 +82,7 @@ const App = () => {
     <>
       <GlobalApiFeedback />
       <PrivacyPolicyGuard />
+      <Suspense fallback={null}>
       <Routes>
         {/*General Pages */}
         <Route path="/" element={<Navigate to="/homepage" replace />} />
@@ -326,6 +327,7 @@ const App = () => {
           }
         />
       </Routes>
+      </Suspense>
     </>
   );
 };
