@@ -41,7 +41,7 @@ const AddNumberOfCopiesModal: React.FC<AddNumberOfCopiesModalProps> = ({ onClose
 					placeholder="Input Number of Copies"
 					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
-				<p className="text-sm text-gray-700">Up to {remaining} can be added.</p>
+				<p className="text-sm text-gray-700">Up to {remaining} can be added. Maximum limit: {MAX_COPIES_PER_TITLE} copies.</p>
 				<div className="flex justify-end gap-3">
 					<Button
 						type="button"

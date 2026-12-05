@@ -73,7 +73,10 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 					<p className={`text-sm font-semibold ${quantity >= remaining ? "text-red-600" : "text-gray-700"}`}>
 						{remaining === 0
 							? `This title already has the maximum of ${MAX_COPIES_PER_TITLE} copies.`
-							: `${copyLabel(remaining - quantity)} can still be added (maximum ${MAX_COPIES_PER_TITLE} per title).`}
+							: `${copyLabel(remaining - quantity)} can still be added.`}
+					</p>
+					<p className="text-sm font-semibold text-gray-700">
+						Maximum limit: {MAX_COPIES_PER_TITLE} copies
 					</p>
 
 					<div className="flex items-center justify-between gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-4">
