@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Loader } from "@/components/ui/Loader";
 import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
 import { Pager } from "@/components/librarian/CopyPager";
-import { PageHeader } from "@/components/librarian/PageHeader";
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, INPUT_CLS } from "@/components/librarian/styles";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { libraryApi } from "@/lib/api/libraryApi";
@@ -82,15 +81,11 @@ export const LostGivenPanel = () => {
   const messages: Partial<Record<MaterialStatus, string>> = {
     LOST: `Mark ${label} as lost (for example, destroyed by a disaster)? It can no longer be borrowed.`,
     GIVEN: `Mark ${label} as given away (donated)? It can no longer be borrowed.`,
-    AVAILABLE: `Restore ${label} to available? It can be borrowed again.`,
+    AVAILABLE: `Mark ${label} as found? It becomes available and can be borrowed again.`,
   };
 
   return (
     <div>
-      <PageHeader
-        title="Manage Lost/Given Items"
-        description="Mark book and learning resource copies as lost or given away. These copies cannot be borrowed and are not counted as available."
-      />
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
           placeholder="Search title or ID (e.g. BK-0012-01)..."
@@ -164,9 +159,9 @@ export const LostGivenPanel = () => {
                   </button>
                 </div>
               )}
-              {(copy.status === "LOST" || copy.status === "GIVEN") && (
+              {copy.status === "LOST" && (
                 <button type="button" className={`${BTN_PRIMARY} ${BTN_SM}`} onClick={() => setPending({ copy, status: "AVAILABLE" })}>
-                  Restore
+                  Found
                 </button>
               )}
               {copy.status === "BORROWED" && <span className="text-sm text-gray-500">Handle in Returns</span>}
@@ -181,7 +176,7 @@ export const LostGivenPanel = () => {
         isOpen={pending !== null}
         onClose={() => setPending(null)}
         onConfirm={() => void confirm()}
-        title={pending?.status === "AVAILABLE" ? "Restore Copy" : pending?.status === "LOST" ? "Mark as Lost" : "Mark as Given"}
+        title={pending?.status === "AVAILABLE" ? "Mark as Found" : pending?.status === "LOST" ? "Mark as Lost" : "Mark as Given"}
         message={pending ? (messages[pending.status] ?? "") : ""}
         isLoading={saving}
       />

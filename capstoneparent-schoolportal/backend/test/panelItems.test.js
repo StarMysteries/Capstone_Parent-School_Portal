@@ -82,3 +82,18 @@ test("quarter general average needs every subject graded", () => {
   });
   assert.deepEqual(quarterGeneralAverages([]), { q1: null, q2: null, q3: null, q4: null });
 });
+
+test("faculty names are saved in UPPERCASE", () => {
+  const { toUpperCaseName } = require("../src/utils/titleCase");
+  assert.equal(toUpperCaseName("  juan   dela cruz "), "JUAN DELA CRUZ");
+  assert.equal(toUpperCaseName("peña"), "PEÑA");
+});
+
+test("template download names are UPPERCASE with & and - kept", () => {
+  const { adviserTemplateFileName, subjectTemplateFileName } = require("../src/utils/xlsxTemplates");
+  assert.equal(adviserTemplateFileName({ gradeLevel: "Grade 7", section: "Rizal" }), "7-RIZAL_GRADES&ATTENDANCE.xlsx");
+  assert.equal(
+    subjectTemplateFileName({ gradeLevel: "7", section: "Rizal", subject: "Araling/Panlipunan: 7" }),
+    "7-RIZAL_ARALING_PANLIPUNAN__7_GRADES.xlsx",
+  );
+});

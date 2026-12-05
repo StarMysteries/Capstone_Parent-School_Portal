@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { loanFields } = require("./libraryLoanStatus");
 const { toTitleCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
 const {
@@ -683,7 +684,7 @@ const parentsService = {
     ]);
 
     return {
-      records,
+      records: records.map((record) => ({ ...record, ...loanFields(record) })),
       pagination: {
         total,
         page: parseInt(page),

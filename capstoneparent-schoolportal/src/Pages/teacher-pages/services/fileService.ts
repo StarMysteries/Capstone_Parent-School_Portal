@@ -24,6 +24,13 @@ export interface UploadScheduleResponse {
   };
 }
 
+// Template downloads are always UPPERCASE; the server already names them, this keeps a stale or fallback name consistent.
+const upperCaseFileName = (name: string) => {
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  return `${base.toUpperCase()}${dot > 0 ? name.slice(dot).toLowerCase() : ''}`;
+};
+
 const triggerBrowserDownload = (blob: Blob, fileName: string) => {
   const url = window.URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -83,7 +90,7 @@ export const downloadGradeSheetTemplate = async (clist_id?: number) => {
       method: 'GET',
     });
 
-    const fileName = response.data.fileName || 'ClassAdviser_Grades-Attendance_Template.xlsx';
+    const fileName = upperCaseFileName(response.data.fileName || 'CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx');
     const { downloadUrl } = response.data;
 
     if (downloadUrl.startsWith('data:')) {
@@ -218,7 +225,7 @@ export const downloadSubjectGradeSheetTemplate = async (srecord_id?: number) => 
       method: 'GET',
     });
 
-    const fileName = response.data.fileName || 'SubjectTeacher_Grades_Template.xlsx';
+    const fileName = upperCaseFileName(response.data.fileName || 'SUBJECTTEACHER_GRADES_TEMPLATE.xlsx');
     const { downloadUrl } = response.data;
 
     if (downloadUrl.startsWith('data:')) {

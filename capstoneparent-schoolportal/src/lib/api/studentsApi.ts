@@ -26,6 +26,7 @@ export interface StudentListParams {
 export interface StudentExportParams {
   status?: StudentStatus;
   grade_level?: number;
+  syear_start?: number;
   search?: string;
   clist_id?: number;
   name_contains?: string;
@@ -164,6 +165,13 @@ export const studentsApi = {
     return apiFetch<{ message: string }>(`/students/${id}`, {
       method: "DELETE",
       successMessage: "Student deleted successfully.",
+      headers: bearerHeaders(),
+    });
+  },
+
+  getSchoolYears() {
+    return apiFetch<{ data: number[] }>("/students/school-years", {
+      method: "GET",
       headers: bearerHeaders(),
     });
   },

@@ -103,7 +103,7 @@ export const StaffFormModal = ({
             <input
               type="text"
               value={formData.firstName}
-              onChange={(e) => setFormData({ ...formData, firstName: stripNonLetters(e.target.value) })}
+              onChange={(e) => setFormData({ ...formData, firstName: stripNonLetters(e.target.value).toUpperCase() })}
               readOnly={isProfileReadOnly}
               className={getFieldClassName("firstName", inputClassName)}
             />
@@ -116,7 +116,7 @@ export const StaffFormModal = ({
             <input
               type="text"
               value={formData.lastName}
-              onChange={(e) => setFormData({ ...formData, lastName: stripNonLetters(e.target.value) })}
+              onChange={(e) => setFormData({ ...formData, lastName: stripNonLetters(e.target.value).toUpperCase() })}
               readOnly={isProfileReadOnly}
               className={getFieldClassName("lastName", inputClassName)}
             />

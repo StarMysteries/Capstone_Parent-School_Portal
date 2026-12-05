@@ -270,6 +270,28 @@ const libraryController = {
       if (error.message === "Material has already been returned") {
         return res.status(409).json({ message: error.message });
       }
+      if (error.message.startsWith("This item is marked")) {
+        return res.status(409).json({ message: error.message });
+      }
+      if (error.message.startsWith("Fine to charge")) {
+        return res.status(400).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
+  async markLoanLost(req, res, next) {
+    try {
+      const { penalty_cost, remarks } = req.body;
+      const record = await libraryService.markLoanLost(parseInt(req.params.borrowId), { penalty_cost, remarks });
+      res.status(200).json({ message: "Marked as lost", data: record });
+    } catch (error) {
+      if (error.message === "Borrow record not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      if (error.message.startsWith("Material has already")) {
+        return res.status(409).json({ message: error.message });
+      }
       next(error);
     }
   },

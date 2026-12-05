@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken");
 const fs = require("fs");
 const crypto = require("crypto");
 const prisma = require("../config/database");
-const { toTitleCaseName } = require("../utils/titleCase");
+const { toTitleCaseName, toUpperCaseName } = require("../utils/titleCase");
 const {
   hashPassword,
   comparePassword,
@@ -265,8 +265,8 @@ const authService = {
       roles,
       account_status,
     } = userData;
-    const fname = toTitleCaseName(userData.fname);
-    const lname = toTitleCaseName(userData.lname);
+    const fname = toUpperCaseName(userData.fname);
+    const lname = toUpperCaseName(userData.lname);
 
     const resolvedRoles = (roles || []).filter((r) => r !== "Parent");
     if (!password || password.length < MIN_PASSWORD_LENGTH) {

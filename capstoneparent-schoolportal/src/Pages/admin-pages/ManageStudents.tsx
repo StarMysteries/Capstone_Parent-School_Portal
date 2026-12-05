@@ -103,6 +103,8 @@ export const ManageStudents = () => {
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [gradeLevelFilter, setGradeLevelFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [schoolYearFilter, setSchoolYearFilter] = useState("all");
+  const [schoolYears, setSchoolYears] = useState<number[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
@@ -141,6 +143,7 @@ export const ManageStudents = () => {
         limit: ITEMS_PER_PAGE,
         status,
         grade_level: gradeLevelId,
+        syear_start: schoolYearFilter !== "all" ? Number(schoolYearFilter) : undefined,
         search: debouncedSearchQuery || undefined,
       });
 
@@ -163,10 +166,12 @@ export const ManageStudents = () => {
   useEffect(() => {
     const loadPageData = async () => {
       try {
-        const [gradeLevelsResponse] = await Promise.all([
+        const [gradeLevelsResponse, schoolYearsResponse] = await Promise.all([
           studentsApi.getGradeLevels(),
+          studentsApi.getSchoolYears(),
         ]);
         setGradeLevels(gradeLevelsResponse.data);
+        setSchoolYears(schoolYearsResponse.data);
       } catch (err) {
         showError(
           err instanceof Error
@@ -181,11 +186,11 @@ export const ManageStudents = () => {
 
   useEffect(() => {
     loadStudents(currentPage);
-  }, [currentPage, gradeLevelFilter, statusFilter, debouncedSearchQuery]);
+  }, [currentPage, gradeLevelFilter, statusFilter, schoolYearFilter, debouncedSearchQuery]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [gradeLevelFilter, statusFilter, debouncedSearchQuery]);
+  }, [gradeLevelFilter, statusFilter, schoolYearFilter, debouncedSearchQuery]);
 
   const resetForm = () => {
     setFormData(emptyForm());
@@ -231,6 +236,11 @@ export const ManageStudents = () => {
 
       if (Number.isNaN(yearStart)) {
         errors.schoolYearStart = "Invalid year";
+      } else if (
+        yearStart < new Date().getFullYear() &&
+        yearStart !== editingStudent?.syear_start
+      ) {
+        errors.schoolYearStart = "School year cannot be earlier than the current year";
       }
       if (Number.isNaN(yearEnd)) {
         errors.schoolYearEnd = "Invalid year";
@@ -363,6 +373,7 @@ export const ManageStudents = () => {
         {
           status: statusFilter !== "all" ? (statusFilter as StudentStatus) : undefined,
           grade_level: gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined,
+          syear_start: schoolYearFilter !== "all" ? Number(schoolYearFilter) : undefined,
           search: debouncedSearchQuery || undefined,
         },
       );
@@ -387,7 +398,8 @@ export const ManageStudents = () => {
     searchQuery.trim() !== "" ||
     debouncedSearchQuery.trim() !== "" ||
     gradeLevelFilter !== "all" ||
-    statusFilter !== "all";
+    statusFilter !== "all" ||
+    schoolYearFilter !== "all";
 
   return (
     <div className="min-h-screen">
@@ -481,6 +493,18 @@ export const ManageStudents = () => {
               ]}
             />
             <StatusDropdown
+              value={schoolYearFilter}
+              onChange={setSchoolYearFilter}
+              placeholder="School Year"
+              options={[
+                { value: "all", label: "School Year" },
+                ...schoolYears.map((year) => ({
+                  value: String(year),
+                  label: `${year}-${year + 1}`,
+                })),
+              ]}
+            />
+            <StatusDropdown
               value={statusFilter}
               onChange={setStatusFilter}
               placeholder="Status"
@@ -522,6 +546,7 @@ export const ManageStudents = () => {
                   setDebouncedSearchQuery("");
                   setGradeLevelFilter("all");
                   setStatusFilter("all");
+                  setSchoolYearFilter("all");
                 }}
               >
                 Clear Filters

@@ -109,6 +109,15 @@ const studentsController = {
     }
   },
 
+  /** GET /students/school-years: distinct school year starts, newest first. */
+  async getSchoolYears(req, res, next) {
+    try {
+      res.status(200).json({ data: await studentsService.getSchoolYears(req.user) });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async getAllStudents(req, res, next) {
     try {
       const {
@@ -294,6 +303,9 @@ const studentsController = {
       }
       if (error.message === "A student with this LRN already exists for this school year") {
         return res.status(409).json({ message: error.message });
+      }
+      if (error.message === "School year start cannot be earlier than the current year") {
+        return res.status(400).json({ message: error.message });
       }
       next(error);
     }

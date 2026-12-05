@@ -1547,6 +1547,14 @@ const classesService = {
     const nextAdviser = data.class_adviser ?? current.class_adviser;
     const nextYearStart = data.syear_start ?? current.syear_start;
 
+    if (
+      data.syear_start !== undefined &&
+      data.syear_start !== current.syear_start &&
+      data.syear_start < new Date().getFullYear()
+    ) {
+      throw httpError(400, "School year start cannot be earlier than the current year");
+    }
+
     if (data.gl_id !== undefined && data.gl_id !== current.gl_id) {
       if (current._count.students > 0) {
         throw httpError(
@@ -2317,14 +2325,20 @@ const classesService = {
   // Data that pre-fills the downloadable grade templates (same access rules as importing).
   async getClassTemplateData(classId, user) {
     await this.authorizeClassGradeImport(classId, user);
-    const [students, classSubjects] = await Promise.all([
+    const [students, classSubjects, classList] = await Promise.all([
       loadClassStudentsForImport(classId),
       prisma.classListSubjectRecord.findMany({
         where: { clist_id: classId },
         select: { subject_record: { select: { subject_name: true } } },
       }),
+      prisma.classList.findUnique({
+        where: { clist_id: classId },
+        select: { grade_level: { select: { grade_level: true } }, section: { select: { section_name: true } } },
+      }),
     ]);
     return {
+      gradeLevel: classList?.grade_level?.grade_level,
+      section: classList?.section?.section_name,
       students,
       subjects: classSubjects.map((item) => item.subject_record.subject_name).sort((x, y) => x.localeCompare(y)),
     };
@@ -2336,7 +2350,20 @@ const classesService = {
       where: { subject_records: { some: { srecord_id } } },
       select: { student_id: true, fname: true, lname: true, lrn_number: true, sex: true },
     });
-    return { students, subjectName: subjectRecord.subject_name };
+    const link = await prisma.classListSubjectRecord.findFirst({
+      where: { srecord_id },
+      select: {
+        class_list: {
+          select: { grade_level: { select: { grade_level: true } }, section: { select: { section_name: true } } },
+        },
+      },
+    });
+    return {
+      students,
+      subjectName: subjectRecord.subject_name,
+      gradeLevel: link?.class_list.grade_level.grade_level,
+      section: link?.class_list.section.section_name,
+    };
   },
 
   async authorizeSubjectImport(srecord_id, user) {

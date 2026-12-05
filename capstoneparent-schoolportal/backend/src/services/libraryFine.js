@@ -11,4 +11,14 @@ const computeFine = (dueAt, now = new Date()) => overdueDays(dueAt, now) * FINE_
 
 const startOfManilaDay = (now = new Date()) => new Date(manilaDay(now) * DAY_MS - MANILA_OFFSET_MS);
 
-module.exports = { FINE_PER_DAY_PHP, overdueDays, computeFine, startOfManilaDay };
+const isTyped = (value) => value !== undefined && value !== null && String(value).trim() !== "";
+
+/** Fine charged on return: always the automatic overdue fine; a typed fine is rejected. */
+const returnFine = (dueAt, typedFine, now = new Date()) => {
+  if (isTyped(typedFine)) {
+    throw new Error("Fine to charge must be empty when returning. The overdue fine is applied automatically.");
+  }
+  return computeFine(dueAt, now);
+};
+
+module.exports = { FINE_PER_DAY_PHP, overdueDays, computeFine, startOfManilaDay, returnFine, isTyped };

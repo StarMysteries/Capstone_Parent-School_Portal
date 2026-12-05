@@ -89,7 +89,7 @@ const parentsController = {
       });
 
       res.status(200).json({
-        message: "Registration resubmitted successfully",
+        message: "Application sent successfully",
         data: registration,
       });
     } catch (error) {

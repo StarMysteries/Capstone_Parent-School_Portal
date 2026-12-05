@@ -82,7 +82,7 @@ export const StudentList = ({
             ) : (
               <Download className="mr-2 h-4 w-4" />
             )}
-            Download XLSX
+            Download Student List
           </Button>
           <Button
             className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
@@ -94,7 +94,7 @@ export const StudentList = ({
             ) : (
               <Download className="mr-2 h-4 w-4" />
             )}
-            {isDownloadingTemplate ? 'Downloading Template...' : 'Blank Template (.xlsx)'}
+            {isDownloadingTemplate ? 'Downloading Template...' : 'Batch Add Student Template'}
           </Button>
           <Button 
             className="bg-(--button-green) hover:bg-green-700 text-white"

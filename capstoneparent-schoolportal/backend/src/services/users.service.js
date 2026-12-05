@@ -1,5 +1,5 @@
 const prisma = require("../config/database");
-const { toTitleCaseName } = require("../utils/titleCase");
+const { toTitleCaseName, toUpperCaseName } = require("../utils/titleCase");
 const { uploadFiles, applyFileReplacement } = require("../utils/supabaseStorage");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { hashPassword, comparePassword } = require("../utils/hashUtil");
@@ -134,6 +134,7 @@ const usersService = {
   async updateUser(userId, updateData) {
     const existingUser = await prisma.user.findUnique({
       where: { user_id: userId },
+      include: { roles: true },
     });
     if (!existingUser) {
       throw new Error("User not found");
@@ -148,8 +149,11 @@ const usersService = {
       }
     }
 
+    // Faculty names are UPPERCASE; parent names stay Title Case.
+    const isFaculty = existingUser.roles.some((r) => r.role !== "Parent");
+    const formatName = isFaculty ? toUpperCaseName : toTitleCaseName;
     for (const field of ["fname", "lname"]) {
-      if (updateData[field] !== undefined) updateData[field] = toTitleCaseName(updateData[field]);
+      if (updateData[field] !== undefined) updateData[field] = formatName(updateData[field]);
     }
 
     const user = await prisma.user.update({

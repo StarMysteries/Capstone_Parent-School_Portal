@@ -1,4 +1,4 @@
-const { startOfManilaDay } = require("./libraryFine");
+const { startOfManilaDay, overdueDays, computeFine } = require("./libraryFine");
 
 const LOAN_STATUSES = ["OPEN", "BORROWED", "UNRETURNED", "RETURNED", "LOST", "GIVEN"];
 
@@ -32,4 +32,18 @@ const loanStatusWhere = (status, now = new Date()) => {
   }
 };
 
-module.exports = { LOAN_STATUSES, loanStatus, loanStatusWhere };
+/** Status and fine fields shared by librarian and parent views; record needs `copy`. */
+const loanFields = (record, now = new Date()) => {
+  const status = loanStatus(record, now);
+  const recorded = Number(record.penalty_cost) || 0;
+  return {
+    loan_status: status,
+    overdue_days: overdueDays(record.due_at, record.returned_at ?? now),
+    // A closed loan's fine is the stored penalty_cost; a lost loan keeps the fine recorded at marking.
+    ...(record.returned_at
+      ? {}
+      : { fine: status === "LOST" && recorded > 0 ? recorded : computeFine(record.due_at, now) }),
+  };
+};
+
+module.exports = { LOAN_STATUSES, loanStatus, loanStatusWhere, loanFields };

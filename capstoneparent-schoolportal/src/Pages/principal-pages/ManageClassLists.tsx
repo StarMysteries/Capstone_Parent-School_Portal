@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Select,
   SelectContent,
@@ -10,7 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormInputError } from '@/components/ui/FormInputError';
-import { Edit, X, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Edit, X, ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -39,6 +39,115 @@ import { downloadStudentListTemplate, uploadStudentList } from '@/Pages/principa
 import { downloadStudentList } from '@/lib/api/studentsApi';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 
+const MAX_SCHOOL_YEAR = 9998;
+
+/** Start-year combobox: dropdown of current..current+10, manual typing allowed. */
+function StartYearCombobox({
+  value,
+  onChange,
+  disabled,
+  invalid,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  invalid?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const ref = useRef<HTMLDivElement>(null);
+  const thisYear = new Date().getFullYear();
+  const years = Array.from({ length: 11 }, (_, i) => thisYear + i);
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+
+  const pick = (year: number) => {
+    onChange(String(year));
+    setOpen(false);
+    setActive(-1);
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <Input
+        type="text"
+        inputMode="numeric"
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-autocomplete="none"
+        autoComplete="off"
+        maxLength={4}
+        placeholder="School Year Start"
+        value={value}
+        disabled={disabled}
+        aria-invalid={invalid}
+        className={`h-12 bg-white pr-10 ${className ?? ''}`}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          onChange(e.target.value.replace(/\D/g, ''));
+          setActive(-1);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setOpen(true);
+            setActive((i) => Math.min(i + 1, years.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((i) => Math.max(i - 1, 0));
+          } else if (e.key === 'Enter' && open && active >= 0) {
+            e.preventDefault();
+            pick(years[active]);
+          } else if (e.key === 'Escape' || e.key === 'Tab') {
+            setOpen(false);
+          }
+        }}
+      />
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+      {open && !disabled && (
+        <ul
+          role="listbox"
+          className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-md border bg-white py-1 font-semibold shadow-md"
+        >
+          {years.map((year, i) => (
+            <li
+              key={year}
+              role="option"
+              aria-selected={String(year) === value}
+              className={`cursor-pointer px-3 py-2 hover:bg-gray-100 ${i === active ? 'bg-gray-100' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(year);
+              }}
+            >
+              {year}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Error message for an invalid start year, else ''. allowPast = unchanged existing year. */
+const validateStartYear = (value: string, allowPast?: number) => {
+  const minYear = new Date().getFullYear();
+  if (!value) return 'Please select the school year start.';
+  const n = Number(value);
+  if (!/^\d{4}$/.test(value) || n > MAX_SCHOOL_YEAR) return 'Enter a valid 4-digit year.';
+  if (n < minYear && n !== allowPast) return `School year start must be ${minYear} or later.`;
+  return '';
+};
+
 export const ManageClassLists = () => {
   const showError = useApiFeedbackStore((state) => state.showError);
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
@@ -59,6 +168,7 @@ export const ManageClassLists = () => {
   const [isAddStudentModalOpen, setIsAddStudentModalOpen] = useState(false);
   const [isAddConfirmOpen, setIsAddConfirmOpen] = useState(false);
   const [isEditConfirmOpen, setIsEditConfirmOpen] = useState(false);
+  const [editStartYearError, setEditStartYearError] = useState('');
   const [isRemoveStudentConfirmOpen, setIsRemoveStudentConfirmOpen] = useState(false);
   const [studentToRemove, setStudentToRemove] = useState<Student | null>(null);
 
@@ -294,6 +404,7 @@ export const ManageClassLists = () => {
   const handleEditClass = (classItem: ClassItem, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingClass(classItem);
+    setEditStartYearError('');
     setEditFormData({
       gradeLevel: classItem.grade,
       section: classItem.section,
@@ -318,10 +429,8 @@ export const ManageClassLists = () => {
         ? 'Please select a valid section.'
         : 'No sections available for this grade level';
     }
-    if (!addFormData.schoolYearStart) errors.schoolYearStart = 'Please select the school year start.';
-    else if (!/^\d{4}$/.test(addFormData.schoolYearStart) || parseInt(addFormData.schoolYearStart, 10) < new Date().getFullYear()) {
-      errors.schoolYearStart = `School year start must be ${new Date().getFullYear()} or later.`;
-    }
+    const startYearError = validateStartYear(addFormData.schoolYearStart);
+    if (startYearError) errors.schoolYearStart = startYearError;
     if (!addFormData.schoolYearEnd) errors.schoolYearEnd = 'Please select the school year end.';
     if (
       addFormData.schoolYearStart &&
@@ -369,6 +478,11 @@ export const ManageClassLists = () => {
   // Handle Edit Class submission
   const handleSaveChanges = () => {
     if (!editingClass) return;
+    const startYearError = validateStartYear(editFormData.schoolYearStart, editingClass.start_year);
+    if (startYearError) {
+      setEditStartYearError(startYearError);
+      return;
+    }
     setIsEditConfirmOpen(true);
   };
 
@@ -432,18 +546,6 @@ export const ManageClassLists = () => {
     setIsAddStudentModalOpen(true);
   };
 
-  // Generate year options (current year - 5 to current year + 5)
-  const currentYear = new Date().getFullYear();
-  const yearOptions = Array.from({ length: 21 }, (_, i) => currentYear - 10 + i);
-  const addStartYearOptions = yearOptions.filter((year) => year >= currentYear);
-  const addStartYearNumber = Number.parseInt(addFormData.schoolYearStart, 10);
-  const editStartYearNumber = Number.parseInt(editFormData.schoolYearStart, 10);
-  const addEndYearOptions = Number.isNaN(addStartYearNumber)
-    ? yearOptions
-    : yearOptions.filter((year) => year > addStartYearNumber);
-  const editEndYearOptions = Number.isNaN(editStartYearNumber)
-    ? yearOptions
-    : yearOptions.filter((year) => year > editStartYearNumber);
   const selectedEditTeacher = teachers.find(
     (teacher) => teacher.id.toString() === editFormData.teacherId
   );
@@ -851,61 +953,35 @@ export const ManageClassLists = () => {
             />
 
             {/* School Year Start */}
-            <Input
-              type="text"
-              inputMode="numeric"
-              list="add-start-year-options"
-              maxLength={4}
-              placeholder="School Year Start"
+            <StartYearCombobox
               value={addFormData.schoolYearStart}
-              onChange={(event) => {
-                const value = event.target.value.replace(/\D/g, '');
+              onChange={(value) => {
                 const startYear = parseInt(value, 10);
                 setAddFormData({
                   ...addFormData,
                   schoolYearStart: value,
-                  schoolYearEnd: value.length === 4 && startYear >= currentYear ? (startYear + 1).toString() : '',
+                  schoolYearEnd: value.length === 4 && startYear <= MAX_SCHOOL_YEAR ? (startYear + 1).toString() : '',
                 });
                 setAddFormErrors((current) => ({
                   ...current,
-                  schoolYearStart: '',
+                  schoolYearStart: value.length === 4 ? validateStartYear(value) : '',
                   schoolYearEnd: '',
                 }));
               }}
               disabled={isSubmitting}
-              className={`h-12 bg-white ${addFormErrors.schoolYearStart ? 'border-red-500 focus-visible:ring-red-500/50' : getSelectColor(addFormData.schoolYearStart)}`}
+              invalid={!!addFormErrors.schoolYearStart}
+              className={addFormErrors.schoolYearStart ? 'border-red-500 focus-visible:ring-red-500/50' : getSelectColor(addFormData.schoolYearStart)}
             />
-            <datalist id="add-start-year-options">
-              {addStartYearOptions.map((year) => (
-                <option key={year} value={year} />
-              ))}
-            </datalist>
             <FormInputError message={addFormErrors.schoolYearStart} />
 
-            {/* School Year End */}
-            <Select 
-              value={addFormData.schoolYearEnd} 
-              onValueChange={(value) => {
-                const selectedEndYear = Number.parseInt(value, 10);
-                if (!Number.isNaN(addStartYearNumber) && selectedEndYear <= addStartYearNumber) {
-                  return;
-                }
-                setAddFormData({ ...addFormData, schoolYearEnd: value });
-                setAddFormErrors((current) => ({ ...current, schoolYearEnd: '' }));
-              }}
+            {/* School Year End (auto: start + 1) */}
+            <Input
+              readOnly
               disabled
-            >
-              <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.schoolYearEnd ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.schoolYearEnd)}`}>
-                <SelectValue placeholder="School Year End" />
-              </SelectTrigger>
-              <SelectContent className="bg-white font-semibold">
-                {addEndYearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              placeholder="School Year End"
+              value={addFormData.schoolYearEnd}
+              className={`h-12 bg-white ${addFormErrors.schoolYearEnd ? 'border-red-500' : getSelectColor(addFormData.schoolYearEnd)}`}
+            />
             <FormInputError message={addFormErrors.schoolYearEnd} />
 
             <div className="space-y-3">
@@ -1067,53 +1143,33 @@ export const ManageClassLists = () => {
             />
 
             {/* School Year Start */}
-            <Select 
-              value={editFormData.schoolYearStart} 
-              onValueChange={(value) => {
-                const startYear = parseInt(value);
+            <StartYearCombobox
+              value={editFormData.schoolYearStart}
+              onChange={(value) => {
+                const startYear = parseInt(value, 10);
                 setEditFormData({
-                  ...editFormData, 
+                  ...editFormData,
                   schoolYearStart: value,
-                  schoolYearEnd: (startYear + 1).toString(),
+                  schoolYearEnd: value.length === 4 && startYear <= MAX_SCHOOL_YEAR ? (startYear + 1).toString() : '',
                 });
+                setEditStartYearError(
+                  value.length === 4 ? validateStartYear(value, editingClass?.start_year) : '',
+                );
               }}
               disabled={isSubmitting}
-            >
-              <SelectTrigger className="w-full h-12 bg-white border-gray-300">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-white font-semibold">
-                {yearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              invalid={!!editStartYearError}
+              className={editStartYearError ? 'border-red-500 focus-visible:ring-red-500/50' : 'border-gray-300'}
+            />
+            <FormInputError message={editStartYearError} />
 
-            {/* School Year End */}
-            <Select 
-              value={editFormData.schoolYearEnd} 
-              onValueChange={(value) => {
-                const selectedEndYear = Number.parseInt(value, 10);
-                if (!Number.isNaN(editStartYearNumber) && selectedEndYear <= editStartYearNumber) {
-                  return;
-                }
-                setEditFormData({ ...editFormData, schoolYearEnd: value });
-              }}
+            {/* School Year End (auto: start + 1) */}
+            <Input
+              readOnly
               disabled
-            >
-              <SelectTrigger className="w-full h-12 bg-white border-gray-300">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-white font-semibold">
-                {editEndYearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              placeholder="School Year End"
+              value={editFormData.schoolYearEnd}
+              className="h-12 bg-white border-gray-300"
+            />
 
             {/* DYNAMIC TEACHERS */}
             <div className="space-y-3">

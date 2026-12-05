@@ -46,8 +46,14 @@ export const StudentFormModal = ({
   errors = {},
 }: StudentFormModalProps) => {
   const currentYear = new Date().getFullYear();
-  const yearOptions = Array.from({ length: 21 }, (_, i) =>
-    String(currentYear - 10 + i)
+  // No past years; an existing older value stays so edits keep showing it.
+  const existingStart = Number.parseInt(formData.schoolYearStart, 10);
+  const firstYear = Number.isNaN(existingStart) ? currentYear : Math.min(currentYear, existingStart);
+  const yearOptions = Array.from({ length: currentYear + 10 - firstYear + 1 }, (_, i) =>
+    String(firstYear + i)
+  );
+  const startYearOptions = yearOptions.filter(
+    (year) => Number.parseInt(year, 10) >= currentYear || year === formData.schoolYearStart
   );
   const parsedSchoolYearStart = Number.parseInt(formData.schoolYearStart, 10);
   const endYearOptions = Number.isNaN(parsedSchoolYearStart)
@@ -158,7 +164,7 @@ export const StudentFormModal = ({
               className={getFieldClassName("schoolYearStart")}
             >
               <option value="">Select school year start</option>
-              {yearOptions.map((year) => (
+              {startYearOptions.map((year) => (
                 <option key={year} value={year}>
                   {year}
                 </option>

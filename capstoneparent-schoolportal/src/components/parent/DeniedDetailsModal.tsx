@@ -125,28 +125,7 @@ export const DeniedDetailsModal = ({
             : "Upload Files (optional, no documents were marked missing or invalid):"}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-8 mb-8">
-          {/* Left Column: Requirements */}
-          <div>
-            <div className="text-[#C0392B] italic text-lg mb-2">Registration Requirements:</div>
-            <ul className="space-y-4 text-xl text-[#C0392B]">
-              <li className="flex gap-2">
-                <span className="font-bold tracking-tighter">•</span>
-                <span className="italic font-bold">Parent's Birth Certificate</span>
-              </li>
-              <li className="flex gap-2">
-                <span className="font-bold tracking-tighter">•</span>
-                <span className="italic">
-                  <span className="font-bold">Government-issued ID</span> if Parent's Birth Certificate is not available.
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <span className="font-bold tracking-tighter">•</span>
-                <span className="italic font-bold">Child's Birth Certificate</span>
-              </li>
-            </ul>
-          </div>
-
+        <div className="grid grid-cols-1 gap-8 mb-8">
           {/* Right Column: File Upload */}
           <div className="flex flex-col gap-3">
             <label

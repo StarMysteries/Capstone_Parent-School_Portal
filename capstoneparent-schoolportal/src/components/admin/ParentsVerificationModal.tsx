@@ -182,9 +182,6 @@ export const ParentsVerificationModal = ({
                       </label>
                     );
                   })}
-                  {isPending && (
-                    <p className="text-sm text-neutral-600">Required for Needs Revision.</p>
-                  )}
                 </fieldset>
               </>
             )}
@@ -270,7 +267,7 @@ export const ParentsVerificationModal = ({
                 className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
                 style={{ backgroundColor: "#cd301e" }}
               >
-                {submittingState === "denying" ? "Rejecting..." : "Reject (final)"}
+                {submittingState === "denying" ? "Rejecting..." : "Reject (Irreversible)"}
               </button>
             </>
           )}

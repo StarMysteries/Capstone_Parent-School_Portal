@@ -147,7 +147,15 @@ export const libraryApi = {
       successMessage: "Material borrowed successfully",
     }),
 
-  returnMaterial: (borrowId: number, data: { penalty_cost?: number; remarks?: string }) =>
+  markLoanLost: (borrowId: number, data: { penalty_cost?: number; remarks?: string }) =>
+    apiFetch<ApiData<BorrowRecord>>(`/library/borrow/${borrowId}/lost`, {
+      method: "PATCH",
+      headers: { ...bearerHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      successMessage: "Marked as lost",
+    }),
+
+  returnMaterial: (borrowId: number, data: { remarks?: string }) =>
     apiFetch<ApiData<BorrowRecord>>(`/library/borrow/${borrowId}/return`, {
       method: "PATCH",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },

@@ -17,6 +17,8 @@ const {
   readTemplateBuffer,
   buildSubjectTemplate,
   buildAdviserTemplate,
+  adviserTemplateFileName,
+  subjectTemplateFileName,
 } = require("../utils/xlsxTemplates");
 const {
   ImportError,
@@ -234,7 +236,7 @@ const sendBuiltAdviserTemplate = async (req, res) => {
   sendPrefilledTemplate(
     res,
     toDataUrl(await buildAdviserTemplate(data)),
-    "ClassAdviser_Grades-Attendance_Template.xlsx",
+    adviserTemplateFileName(data),
   );
   return true;
 };
@@ -1463,7 +1465,7 @@ const classesController = {
       return res.status(200).json({
         data: {
           downloadUrl: toDataUrl(await readTemplateBuffer("adviser")),
-          fileName: "ClassAdviser_Grades-Attendance_Template.xlsx",
+          fileName: "CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx",
         },
       });
     } catch (error) {
@@ -1484,7 +1486,7 @@ const classesController = {
       return sendPrefilledTemplate(
         res,
         toDataUrl(buffer),
-        "SubjectTeacher_Grades_Template.xlsx",
+        data ? subjectTemplateFileName({ ...data, subject: data.subjectName }) : "SUBJECTTEACHER_GRADES_TEMPLATE.xlsx",
       );
     } catch (error) {
       if (sendImportError(error, res)) return;
@@ -1498,7 +1500,7 @@ const classesController = {
       return res.status(200).json({
         data: {
           downloadUrl: toDataUrl(await readTemplateBuffer("adviser")),
-          fileName: "ClassAdviser_Grades-Attendance_Template.xlsx",
+          fileName: "CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx",
         },
       });
     } catch (error) {

@@ -67,6 +67,12 @@ router.get(
 );
 
 router.get(
+  "/school-years",
+  authorize("Teacher", "Admin", "Principal"),
+  studentsController.getSchoolYears,
+);
+
+router.get(
   "/import-template",
   authorize("Admin", "Principal", "Teacher"),
   studentsController.getImportTemplate,
@@ -124,7 +130,9 @@ router.post(
       .isLength({ min: 12, max: 12 })
       .withMessage("LRN must be exactly 12 digits"),
     body("gl_id").isInt(),
-    body("syear_start").isInt({ min: 2000, max: 2100 }),
+    body("syear_start")
+      .isInt({ min: new Date().getFullYear(), max: 2100 })
+      .withMessage("School year start cannot be earlier than the current year"),
     body("syear_end")
       .isInt({ min: 2000, max: 2100 })
       .custom((value, { req }) => Number(value) === Number(req.body.syear_start) + 1)

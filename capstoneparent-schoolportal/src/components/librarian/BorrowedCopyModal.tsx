@@ -9,7 +9,6 @@ import type {
   LibraryCategory,
   LibrarySubject,
   LoanStatus,
-  MaterialStatus,
 } from "@/lib/api/types";
 import { GRADE_LEVELS, PAGE_SIZE, formatCopyCode } from "@/lib/libraryHelpers";
 import { useFilterPage } from "@/hooks/useFilterPage";
@@ -52,7 +51,7 @@ const BorrowedCopyModal: React.FC = () => {
   const [gradeFilter, setGradeFilter] = React.useState<string>("All");
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("OPEN");
   const [selected, setSelected] = React.useState<BorrowRecord | null>(null);
-  const [pendingStatus, setPendingStatus] = React.useState<MaterialStatus | null>(null);
+  const [pendingLost, setPendingLost] = React.useState<{ fine?: number } | null>(null);
   const [isSaving, setIsSaving] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [reloadCount, setReloadCount] = React.useState(0);
@@ -133,18 +132,15 @@ const BorrowedCopyModal: React.FC = () => {
     }
   };
 
-  const handleReturn = (record: BorrowRecord, fine: number) =>
+  const handleReturn = (record: BorrowRecord) =>
     saveChange(() =>
-      libraryApi.returnMaterial(record.mbr_id, {
-        penalty_cost: fine,
-        remarks: "Returned via Librarian Dashboard",
-      }),
+      libraryApi.returnMaterial(record.mbr_id, { remarks: "Returned via Librarian Dashboard" }),
     );
 
-  const confirmStatusChange = async () => {
-    if (!selected || !pendingStatus) return;
-    await saveChange(() => libraryApi.updateCopyStatus(selected.copy_id, { status: pendingStatus }));
-    setPendingStatus(null);
+  const confirmMarkLost = async () => {
+    if (!selected || !pendingLost) return;
+    await saveChange(() => libraryApi.markLoanLost(selected.mbr_id, { penalty_cost: pendingLost.fine }));
+    setPendingLost(null);
   };
 
   const hasActiveFilters =
@@ -185,7 +181,7 @@ const BorrowedCopyModal: React.FC = () => {
               >
                 <option value="all">All Types</option>
                 <option value="Book">Books</option>
-                <option value="Learning_Resource">Learning Materials</option>
+                <option value="Learning_Resource">Learning Resources</option>
               </select>
               {chevron}
             </div>
@@ -355,18 +351,18 @@ const BorrowedCopyModal: React.FC = () => {
           record={selected}
           isSaving={isSaving}
           onClose={() => setSelected(null)}
-          onReturn={(fine) => void handleReturn(selected, fine)}
-          onStatusChange={setPendingStatus}
+          onReturn={() => void handleReturn(selected)}
+          onMarkLost={(fine) => setPendingLost({ fine })}
         />
       )}
 
       <ActionConfirmationModal
-        isOpen={pendingStatus !== null}
-        onClose={() => setPendingStatus(null)}
-        onConfirm={() => void confirmStatusChange()}
-        title="Change Status"
-        message={`Change "${selected?.copy?.item?.item_name}" (Copy ${selected?.copy?.copy_code}${selected?.copy?.item ? `, ID: ${formatCopyCode(selected.copy.item.item_type, selected.copy.item_id, selected.copy.copy_code)}` : ""}) to ${pendingStatus}?`}
-        confirmVariant={pendingStatus === "LOST" ? "destructive" : "primary"}
+        isOpen={pendingLost !== null}
+        onClose={() => setPendingLost(null)}
+        onConfirm={() => void confirmMarkLost()}
+        title="Mark as Lost"
+        message={`Mark "${selected?.copy?.item?.item_name}"${selected?.copy?.item ? ` (${formatCopyCode(selected.copy.item.item_type, selected.copy.item_id, selected.copy.copy_code)})` : ""} as lost${pendingLost?.fine !== undefined ? ` with a fine of \u20b1${pendingLost.fine.toFixed(2)}` : ""}? It can no longer be returned.`}
+        confirmVariant="destructive"
         isLoading={isSaving}
       />
     </>

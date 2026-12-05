@@ -306,8 +306,8 @@ export const ManageStaffAccounts = () => {
     setIsAddingStaff(true);
 
     const payload = new FormData();
-    payload.append("fname", formData.firstName.trim());
-    payload.append("lname", formData.lastName.trim());
+    payload.append("fname", formData.firstName.trim().toUpperCase());
+    payload.append("lname", formData.lastName.trim().toUpperCase());
     payload.append("date_of_birth", formData.dateOfBirth.trim());
     payload.append("contact_num", formData.contactNo.trim());
     payload.append("address", formData.address.trim());
@@ -375,8 +375,8 @@ export const ManageStaffAccounts = () => {
     setIsAddingStaff(true);
     try {
       await usersApi.updateProfile(editingStaff!.id, {
-        fname: formData.firstName.trim(),
-        lname: formData.lastName.trim(),
+        fname: formData.firstName.trim().toUpperCase(),
+        lname: formData.lastName.trim().toUpperCase(),
         date_of_birth: formData.dateOfBirth.trim(),
         contact_num: formData.contactNo.trim(),
         address: formData.address.trim(),

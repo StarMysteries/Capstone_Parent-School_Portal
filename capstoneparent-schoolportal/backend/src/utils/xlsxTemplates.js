@@ -201,7 +201,29 @@ const studentListRow = (student) => [
   `${student.syear_start}–${student.syear_end}`,
 ];
 
+// Download names are UPPERCASE: 7-RIZAL_GRADES&ATTENDANCE.xlsx, 7-RIZAL_MATH_GRADES.xlsx.
+// Unsafe filename characters become "_"; "&" and "-" stay.
+const fileNamePart = (value) =>
+  String(value ?? "")
+    .normalize("NFC")
+    .trim()
+    .replace(/^grade\s*/i, "")
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
+    .replace(/\s+/g, "_")
+    .toUpperCase();
+
+const classPart = ({ gradeLevel, section }) =>
+  [fileNamePart(gradeLevel), fileNamePart(section)].filter(Boolean).join("-");
+
+const adviserTemplateFileName = (info) =>
+  [classPart(info), "GRADES&ATTENDANCE"].filter(Boolean).join("_") + ".xlsx";
+
+const subjectTemplateFileName = (info) =>
+  [classPart(info), fileNamePart(info.subject), "GRADES"].filter(Boolean).join("_") + ".xlsx";
+
 module.exports = {
+  adviserTemplateFileName,
+  subjectTemplateFileName,
   readBundledTemplate,
   readTemplateBuffer,
   buildSubjectTemplate,

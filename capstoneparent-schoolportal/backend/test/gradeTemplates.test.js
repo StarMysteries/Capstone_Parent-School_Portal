@@ -30,8 +30,8 @@ stub("../src/utils/supabaseStorage", {
   },
 });
 stub("../src/services/classes.service", {
-  getSubjectTemplateData: async () => ({ subjectName: "Filipino", students }),
-  getClassTemplateData: async () => ({ subjects: ["Filipino", "Mathematics"], students }),
+  getSubjectTemplateData: async () => ({ subjectName: "Filipino", gradeLevel: "Grade 7", section: "Rizal", students }),
+  getClassTemplateData: async () => ({ gradeLevel: "Grade 7", section: "Rizal", subjects: ["Filipino", "Mathematics"], students }),
   authorizeSubjectImport: async () => {},
   authorizeClassGradeImport: async () => {},
   importGrades: async (_id, rows) => {
@@ -75,7 +75,7 @@ test("subject teacher prefilled .xlsx preserves real template styling and round-
   const origSheet = origWb.getWorksheet("Grades Template");
 
   const { data } = await call("downloadSubjectGradeSheetTemplate", { query: { srecord_id: "1" } });
-  assert.equal(data.fileName, "SubjectTeacher_Grades_Template.xlsx");
+  assert.equal(data.fileName, "7-RIZAL_FILIPINO_GRADES.xlsx");
   const buffer = Buffer.from(data.downloadUrl.split("base64,")[1], "base64");
 
   const wb = await loadTemplate(buffer);
@@ -116,7 +116,7 @@ test("adviser prefilled .xlsx preserves real styling, fits subject blocks, keeps
   const origAtt = origWb.getWorksheet("Attendance");
 
   const { data } = await call("downloadGradeSheetTemplate", { query: { clist_id: "1" } });
-  assert.equal(data.fileName, "ClassAdviser_Grades-Attendance_Template.xlsx");
+  assert.equal(data.fileName, "7-RIZAL_GRADES&ATTENDANCE.xlsx");
   const buffer = Buffer.from(data.downloadUrl.split("base64,")[1], "base64");
 
   const wb = await loadTemplate(buffer);

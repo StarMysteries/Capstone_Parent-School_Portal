@@ -10,9 +10,9 @@ import { Pager } from "@/components/librarian/CopyPager";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { useNavigate } from "react-router-dom";
 
-// Overdue is a calendar-date comparison in school time; due today is not overdue.
-const manilaDate = (value: string | Date) =>
-  new Date(value).toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+// Server-derived loan_status, so it matches the librarian view (a lost copy is Lost, not Borrowed).
+const displayStatus = (rec: { loan_status?: string }) =>
+  rec.loan_status === "UNRETURNED" ? "OVERDUE" : (rec.loan_status ?? "BORROWED");
 
 export const LibraryRecords = () => {
   const navigate = useNavigate();
@@ -63,7 +63,7 @@ export const LibraryRecords = () => {
 
   const filteredRecords = records.filter((rec) => {
     const matchesSearch = rec.copy?.item?.item_name?.toLowerCase().includes(searchQuery.toLowerCase());
-    const status = rec.returned_at ? "RETURNED" : (manilaDate(rec.due_at) < manilaDate(new Date()) ? "OVERDUE" : "BORROWED");
+    const status = displayStatus(rec);
     const matchesStatus = statusFilter === "all" || status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -77,6 +77,8 @@ export const LibraryRecords = () => {
       case "BORROWED": return "bg-green-500 text-white";
       case "RETURNED": return "bg-blue-500 text-white";
       case "OVERDUE": return "bg-red-600 text-white";
+      case "LOST": return "bg-red-800 text-white";
+      case "GIVEN": return "bg-amber-500 text-white";
       default: return "bg-gray-500 text-white";
     }
   };
@@ -88,7 +90,7 @@ export const LibraryRecords = () => {
 
   if (!activeChild) return null;
 
-  const totalFines = records.reduce((sum, rec) => sum + Number(rec.penalty_cost || 0), 0);
+  const totalFines = records.reduce((sum, rec) => sum + Number(rec.fine ?? rec.penalty_cost ?? 0), 0);
 
   return (
     <div className="min-h-screen bg-white">
@@ -173,6 +175,8 @@ export const LibraryRecords = () => {
                   <option value="BORROWED">Borrowed</option>
                   <option value="OVERDUE">Overdue</option>
                   <option value="RETURNED">Returned</option>
+                  <option value="LOST">Lost</option>
+                  <option value="GIVEN">Given</option>
                 </select>
                 {hasActiveFilters ? (
                   <button
@@ -207,7 +211,7 @@ export const LibraryRecords = () => {
                   </thead>
                   <tbody>
                     {paged.rows.map((rec) => {
-                      const status = rec.returned_at ? "RETURNED" : (manilaDate(rec.due_at) < manilaDate(new Date()) ? "OVERDUE" : "BORROWED");
+                      const status = displayStatus(rec);
                       return (
                         <tr key={rec.mbr_id} className="hover:bg-gray-50">
                           <td className="border border-gray-400 px-3 py-3">
@@ -225,7 +229,7 @@ export const LibraryRecords = () => {
                             </span>
                           </td>
                           <td className="border border-gray-400 px-3 py-3 text-center">
-                            {Number(rec.penalty_cost) > 0 ? `₱ ${Number(rec.penalty_cost).toFixed(2)}` : "-"}
+                            {Number(rec.fine ?? rec.penalty_cost) > 0 ? `₱ ${Number(rec.fine ?? rec.penalty_cost).toFixed(2)}` : "-"}
                           </td>
                         </tr>
                       );

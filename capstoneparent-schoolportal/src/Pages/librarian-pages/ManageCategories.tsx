@@ -17,8 +17,17 @@ import type { CategoryStatus, LibraryCategory } from "@/lib/api/types";
 
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, ICON_BTN, INPUT_CLS } from "@/components/librarian/styles";
 const TABS = [
-  { id: "categories", label: "Manage Categories" },
-  { id: "lostGiven", label: "Manage Lost/Given Items" },
+  {
+    id: "categories",
+    label: "Manage Categories",
+    description: "Maintain the categories used to organize books and learning resources.",
+  },
+  {
+    id: "lostGiven",
+    label: "Manage Lost/Given Items",
+    description:
+      "Mark found lost copies as available again. Given copies are permanently removed from circulation.",
+  },
 ] as const;
 
 export const ManageCategories = () => {
@@ -28,6 +37,10 @@ export const ManageCategories = () => {
       <NavbarLibrarian />
       <main className="max-w-6xl mx-auto py-12 px-4">
         <div className="bg-white rounded-lg shadow-md p-8">
+          <PageHeader
+            title={TABS.find((t) => t.id === tab)!.label}
+            description={TABS.find((t) => t.id === tab)!.description}
+          />
           <nav aria-label="Maintenance" className="mb-6 flex flex-wrap gap-2 border-b border-gray-200">
             {TABS.map((t) => (
               <button
@@ -110,10 +123,6 @@ const CategoriesPanel = () => {
 
   return (
     <div>
-      <PageHeader
-        title="Manage Categories"
-        description="Maintain the categories used to organize books and learning resources."
-      />
       <div>
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-end mb-6">
             <button

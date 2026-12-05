@@ -145,6 +145,18 @@ router.patch('/borrow/:borrowId/return',
   libraryController.returnMaterial
 );
 
+// Mark a loan's copy as lost, optionally recording a fine
+router.patch('/borrow/:borrowId/lost',
+  authorize('Librarian', 'Admin'),
+  [
+    param('borrowId').isInt(),
+    body('penalty_cost').optional({ values: 'falsy' }).isFloat({ min: 0 }).withMessage('Fine must be zero or more'),
+    body('remarks').optional()
+  ],
+  validate,
+  libraryController.markLoanLost
+);
+
 // Get borrow history
 router.get('/borrow/history',
   authorize('Librarian', 'Admin'),

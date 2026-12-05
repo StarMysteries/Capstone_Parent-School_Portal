@@ -75,6 +75,15 @@ const COPY_PREFIX: Record<string, string> = { Book: "BK", Learning_Resource: "LM
 export const formatCopyCode = (itemType: string, itemId: number, copyCode: number) =>
   `${COPY_PREFIX[itemType] ?? "XX"}-${String(itemId).padStart(4, "0")}-${String(copyCode).padStart(2, "0")}`;
 
+/** Copy ID order: type prefix (BK before LM), item id, copy number, all numeric. */
+export const compareCopies = (
+  a: { item_id: number; copy_code: number; item_type?: string },
+  b: { item_id: number; copy_code: number; item_type?: string },
+) =>
+  (COPY_PREFIX[a.item_type ?? ""] ?? "XX").localeCompare(COPY_PREFIX[b.item_type ?? ""] ?? "XX") ||
+  a.item_id - b.item_id ||
+  a.copy_code - b.copy_code;
+
 /** Filters copies by copy number or formatted ID (case-insensitive) and slices the current page. */
 export const pageCopies = <T extends { copy_code: number; item_id: number }>(
   copies: T[],
@@ -83,14 +92,12 @@ export const pageCopies = <T extends { copy_code: number; item_id: number }>(
   itemType: string,
 ) => {
   const q = search.trim().toLowerCase();
-  return paginate(
-    q
-      ? copies.filter(
-          (c) =>
-            String(c.copy_code).includes(q) ||
-            formatCopyCode(itemType, c.item_id, c.copy_code).toLowerCase().includes(q),
-        )
-      : copies,
-    page,
-  );
+  const matching = q
+    ? copies.filter(
+        (c) =>
+          String(c.copy_code).includes(q) ||
+          formatCopyCode(itemType, c.item_id, c.copy_code).toLowerCase().includes(q),
+      )
+    : copies;
+  return paginate([...matching].sort(compareCopies), page);
 };

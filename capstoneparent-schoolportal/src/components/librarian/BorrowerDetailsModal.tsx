@@ -1,7 +1,7 @@
 import React from "react";
 import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
-import type { BorrowRecord, MaterialStatus } from "@/lib/api/types";
+import type { BorrowRecord } from "@/lib/api/types";
 import { formatCopyCode, formatGradeLevel } from "@/lib/libraryHelpers";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { formatDate, getBorrowerName, LOAN_STATUS_LABELS } from "./loanDisplay";
@@ -11,23 +11,22 @@ interface BorrowerDetailsModalProps {
   record: BorrowRecord;
   isSaving: boolean;
   onClose: () => void;
-  onReturn: (fine: number) => void;
-  onStatusChange: (status: MaterialStatus) => void;
+  onReturn: () => void;
+  onMarkLost: (fine?: number) => void;
 }
-
-// Returning is done with "Return Book", not from this dropdown.
-const STATUS_OPTIONS: MaterialStatus[] = ["BORROWED", "LOST", "GIVEN"];
 
 const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
   record,
   isSaving,
   onClose,
   onReturn,
-  onStatusChange,
+  onMarkLost,
 }) => {
-  const [fineInput, setFineInput] = React.useState(String(record.fine ?? 0));
+  const [fineInput, setFineInput] = React.useState("");
   const showError = useApiFeedbackStore((state) => state.showError);
   const isOpenLoan = !record.returned_at;
+  // A lost or given copy's loan cannot be returned; found copies are handled in Manage Lost/Given Items.
+  const isHeld = record.loan_status !== "LOST" && record.loan_status !== "GIVEN";
   const { student } = record;
 
   const details: Array<[string, React.ReactNode]> = [
@@ -46,12 +45,20 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
   ];
 
   const handleReturn = () => {
+    if (fineInput.trim() !== "") {
+      showError("Clear \"Fine to charge\" before returning. The overdue fine is applied automatically.");
+      return;
+    }
+    onReturn();
+  };
+
+  const handleMarkLost = () => {
     const fine = Number(fineInput);
-    if (fineInput.trim() === "" || !Number.isFinite(fine) || fine < 0) {
+    if (fineInput.trim() !== "" && (!Number.isFinite(fine) || fine < 0)) {
       showError("Fine must be zero or more.");
       return;
     }
-    onReturn(fine);
+    onMarkLost(fineInput.trim() === "" ? undefined : fine);
   };
 
   return (
@@ -66,46 +73,35 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
           ))}
         </dl>
 
-        {isOpenLoan && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="block font-bold">
-              Fine to charge (₱)
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={fineInput}
-                onChange={(event) => setFineInput(event.target.value)}
-                disabled={isSaving}
-                className={`mt-1 block w-full ${INPUT_CLS} px-4 py-2 font-normal`}
-              />
-            </label>
-            <label className="block font-bold">
-              Copy status
-              <select
-                value={record.copy?.status ?? "BORROWED"}
-                onChange={(event) => onStatusChange(event.target.value as MaterialStatus)}
-                disabled={isSaving}
-                className={`mt-1 block w-full cursor-pointer ${INPUT_CLS} px-4 py-2 font-normal`}
-              >
-                {STATUS_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {LOAN_STATUS_LABELS[option as "BORROWED" | "LOST" | "GIVEN"]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        {isOpenLoan && isHeld && (
+          <label className="block font-bold">
+            Fine to charge (₱)
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={fineInput}
+              onChange={(event) => setFineInput(event.target.value)}
+              disabled={isSaving}
+              placeholder="Only for Mark as Lost"
+              className={`mt-1 block w-full ${INPUT_CLS} px-4 py-2 font-normal`}
+            />
+          </label>
         )}
 
         <div className="flex justify-end gap-3">
           <Button type="button" onClick={onClose} disabled={isSaving} className={`${BTN_SECONDARY} ${BTN_MODAL}`}>
             Cancel
           </Button>
-          {isOpenLoan && (
-            <Button type="button" onClick={handleReturn} disabled={isSaving} className={`${BTN_PRIMARY} ${BTN_MODAL}`}>
-              {isSaving ? "Saving..." : "Return Book"}
-            </Button>
+          {isOpenLoan && isHeld && (
+            <>
+              <Button type="button" onClick={handleMarkLost} disabled={isSaving} className={`${BTN_SECONDARY} ${BTN_MODAL}`}>
+                Mark as Lost
+              </Button>
+              <Button type="button" onClick={handleReturn} disabled={isSaving} className={`${BTN_PRIMARY} ${BTN_MODAL}`}>
+                {isSaving ? "Saving..." : "Return Item"}
+              </Button>
+            </>
           )}
         </div>
       </div>

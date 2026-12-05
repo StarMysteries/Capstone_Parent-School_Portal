@@ -80,8 +80,8 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     announcementActivePaths: ANNOUNCEMENT_PATHS,
     recordsItems: [
       { label: "Manage Books", to: "/managebooks" },
-      { label: "Manage Learning Materials", to: "/managelearningresources" },
-      { label: "Borrowing & Return", to: "/borrowresources" },
+      { label: "Manage Learning Resources", to: "/managelearningresources" },
+      { label: "Borrowing & Returns", to: "/borrowresources" },
       { label: "Maintenance", to: "/managecategories" },
     ],
     recordsActivePaths: [

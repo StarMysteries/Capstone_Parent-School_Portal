@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Trash2, Upload, Plus, Search, X, CheckCircle2, MailCheck, Info } from "lucide-react";
+import { Trash2, Upload, Plus, Search, X, CheckCircle2, Info } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { authApi, studentsApi, type StudentSearchResult } from "@/lib/api";
 import { ApiError } from "@/lib/api/base";
@@ -74,6 +74,14 @@ function useDebouncedCallback<T extends unknown[]>(
     [fn, delay],
   );
 }
+
+// Keep first/last char of local part, mask the rest; 1-2 char locals fully masked except first.
+const maskEmail = (email: string) => {
+  const [local, domain] = email.split("@");
+  if (!domain) return email;
+  if (local.length <= 2) return `${local[0] ?? ""}*@${domain}`;
+  return `${local[0]}${"*".repeat(local.length - 2)}${local[local.length - 1]}@${domain}`;
+};
 
 export const RegisterCard = () => {
   const navigate = useNavigate();
@@ -991,29 +999,10 @@ export const RegisterCard = () => {
             </div>
 
             <form onSubmit={handleVerifyOtp} className="space-y-5">
-              <div
-                role="status"
-                className="rounded-xl border border-green-200 border-l-4 border-l-green-500 bg-green-50 p-4 text-green-950"
-              >
-                <div className="flex items-start gap-3">
-                  <MailCheck className="mt-0.5 h-6 w-6 shrink-0 text-green-600" aria-hidden="true" />
-                  <div className="min-w-0 space-y-1 text-sm">
-                    <p className="font-bold">Verification code sent</p>
-                    <p>
-                      We sent a 6-digit code to{" "}
-                      <span className="break-all font-semibold">{pendingEmail}</span>.
-                    </p>
-                    <p>
-                      Enter it below, or click the verification link in the email.
-                    </p>
-                    {resendCountdown > 0 && (
-                      <p className="text-green-800">
-                        You can request a new code in {resendCountdown}s.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <p className="text-sm text-gray-700">
+                Enter the 6-digit code sent to{" "}
+                <span className="break-all font-semibold">{maskEmail(pendingEmail)}</span>, or click the verification link in the email.
+              </p>
               <div className="flex items-start gap-3 rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 text-sm text-amber-950">
                 <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
                 <p>

@@ -20,6 +20,8 @@ const normalizeSex = (sex) => {
   return sex;
 };
 
+const SCHOOL_YEAR_PAST_MESSAGE = "School year start cannot be earlier than the current year";
+
 // A student record is unique per LRN and school year.
 const studentYearKey = (lrn, syearStart, syearEnd) => `${lrn}|${syearStart}|${syearEnd}`;
 
@@ -205,6 +207,17 @@ const studentsService = {
     });
 
     return students;
+  },
+
+  async getSchoolYears(user) {
+    const accessFilter = this.studentAccessFilter(user);
+    const rows = await prisma.student.findMany({
+      where: accessFilter ? { AND: [accessFilter] } : {},
+      distinct: ["syear_start"],
+      select: { syear_start: true },
+      orderBy: { syear_start: "desc" },
+    });
+    return rows.map((r) => r.syear_start);
   },
 
   async getAllStudents({
@@ -677,6 +690,15 @@ const studentsService = {
     });
     if (!existingStudent) {
       throw new Error("Student not found");
+    }
+
+    // Moving a student to a past school year is refused; unchanged old years stay editable.
+    if (
+      updateData.syear_start !== undefined &&
+      updateData.syear_start !== existingStudent.syear_start &&
+      updateData.syear_start < new Date().getFullYear()
+    ) {
+      throw new Error(SCHOOL_YEAR_PAST_MESSAGE);
     }
 
     // Check if new LRN is already taken by another student

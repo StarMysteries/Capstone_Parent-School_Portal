@@ -35,7 +35,7 @@ const pageTitles: Record<string, string> = {
   "/librarianview": "Librarian Dashboard | Parent-School Portal",
   "/managebooks": "Manage Books | Parent-School Portal",
   "/managelearningresources":
-    "Manage Learning Materials | Parent-School Portal",
+    "Manage Learning Resources | Parent-School Portal",
   "/borrowresources": "Borrow a Resource | Parent-School Portal",
   "/borrowedresources": "Returns | Parent-School Portal",
   "/managecategories": "Maintenance | Parent-School Portal",

@@ -11,13 +11,13 @@ export const RecordsDropdown = () => {
         href="/managelearningresources"
         className="block px-4 py-2 text-gray-800 transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 focus-visible:outline-none"
       >
-        Manage Learning Materials
+        Manage Learning Resources
       </a>
       <a
         href="/borrowresources"
         className="block px-4 py-2 text-gray-800 transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 focus-visible:outline-none"
       >
-        Borrowing & Return
+        Borrowing & Returns
       </a>
       <a
         href="/managecategories"

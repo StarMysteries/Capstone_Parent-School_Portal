@@ -1,12 +1,16 @@
 const prisma = require("../config/database");
 const { createNumberedCopies } = require("./copyNumbering");
 const { checkBorrowEligibility } = require("./borrowEligibility");
-const { overdueDays, computeFine, startOfManilaDay } = require("./libraryFine");
-const { loanStatus, loanStatusWhere } = require("./libraryLoanStatus");
+const { startOfManilaDay, returnFine, isTyped } = require("./libraryFine");
+const { loanStatusWhere, loanFields } = require("./libraryLoanStatus");
 const { parseCopyCode } = require("./copyCodeSearch");
 
 const LIBRARY_BORROWER_USER_ROLES = ["Teacher", "Admin", "Librarian", "Principal"];
 const LIBRARY_BORROWER_ROLE_PRIORITY = ["Admin", "Principal", "Teacher", "Librarian"];
+
+// Copy ID order: item id, then copy number (numeric). listCopies adds item_type desc first because
+// the ItemType enum is declared Learning_Resource, Book, so desc puts Book (BK) before LM.
+const COPY_ORDER = [{ item_id: "asc" }, { copy_code: "asc" }];
 
 const MATERIAL_UPDATE_FIELDS = ["item_name", "author", "item_type", "category_id", "gl_id", "subject_id"];
 
@@ -103,7 +107,7 @@ const libraryService = {
               lname: true,
             },
           },
-          copies: true,
+          copies: { orderBy: COPY_ORDER },
         },
         orderBy: [{ item_name: "asc" }, { item_id: "asc" }],
       }),
@@ -138,6 +142,7 @@ const libraryService = {
         // Borrow records carry borrower details, so only library staff get them.
         copies: includeLoans
           ? {
+              orderBy: COPY_ORDER,
               include: {
                 borrow_records: {
                   include: {
@@ -156,7 +161,7 @@ const libraryService = {
                 },
               },
             }
-          : true,
+          : { orderBy: COPY_ORDER },
       },
     });
 
@@ -344,7 +349,7 @@ const libraryService = {
       prisma.materialCopy.findMany({
         where,
         include: { item: { select: { item_id: true, item_name: true, item_type: true } } },
-        orderBy: [{ item: { item_name: "asc" } }, { item_id: "asc" }, { copy_code: "asc" }],
+        orderBy: [{ item: { item_type: "desc" } }, ...COPY_ORDER],
         skip,
         take,
       }),
@@ -367,6 +372,10 @@ const libraryService = {
       throw new Error("Material copy not found");
     }
 
+    if (existingCopy.status === "GIVEN" && status !== "GIVEN") {
+      throw new Error("This copy has been given away and cannot be restored.");
+    }
+
     return prisma.$transaction(async (tx) => {
       // Update first: it locks the copy row, so a concurrent borrow cannot slip past the loan check.
       const copy = await tx.materialCopy.update({
@@ -376,7 +385,13 @@ const libraryService = {
       const openLoans = await tx.materialBorrowRecord.count({
         where: { copy_id: copyId, returned_at: null },
       });
-      if (status === "AVAILABLE" && openLoans > 0) {
+      if (status === "AVAILABLE" && openLoans > 0 && existingCopy.status === "LOST") {
+        // Found: the lost loan closes; its recorded fine stays.
+        await tx.materialBorrowRecord.updateMany({
+          where: { copy_id: copyId, returned_at: null },
+          data: { returned_at: new Date() },
+        });
+      } else if (status === "AVAILABLE" && openLoans > 0) {
         throw new Error("This copy has an open loan. Return it instead.");
       }
       if (status === "BORROWED" && openLoans === 0) {
@@ -494,6 +509,7 @@ const libraryService = {
     // Check if borrow record exists
     const existingRecord = await prisma.materialBorrowRecord.findUnique({
       where: { mbr_id: borrowId },
+      include: { copy: { select: { status: true } } },
     });
     if (!existingRecord) {
       throw new Error("Borrow record not found");
@@ -504,14 +520,19 @@ const libraryService = {
       throw new Error("Material has already been returned");
     }
 
+    if (existingRecord.copy.status === "LOST" || existingRecord.copy.status === "GIVEN") {
+      throw new Error("This item is marked lost or given and cannot be returned. Use Manage Lost/Given Items.");
+    }
+
     const returnedAt = new Date();
+    const fine = returnFine(existingRecord.due_at, penalty_cost, returnedAt);
 
     return prisma.$transaction(async (tx) => {
       const closed = await tx.materialBorrowRecord.updateMany({
         where: { mbr_id: borrowId, returned_at: null },
         data: {
           returned_at: returnedAt,
-          penalty_cost: penalty_cost ?? computeFine(existingRecord.due_at, returnedAt),
+          penalty_cost: fine,
           remarks,
         },
       });
@@ -540,6 +561,25 @@ const libraryService = {
       });
 
       return record;
+    });
+  },
+
+  /** Marks an open loan's copy lost and records the fine to charge, if any. */
+  async markLoanLost(borrowId, { penalty_cost, remarks } = {}) {
+    const record = await prisma.materialBorrowRecord.findUnique({
+      where: { mbr_id: borrowId },
+      include: { copy: { select: { status: true } } },
+    });
+    if (!record) throw new Error("Borrow record not found");
+    if (record.returned_at) throw new Error("Material has already been returned");
+    if (record.copy.status === "LOST" || record.copy.status === "GIVEN") {
+      throw new Error("Material has already been marked lost or given");
+    }
+    const data = { remarks };
+    if (isTyped(penalty_cost)) data.penalty_cost = penalty_cost;
+    return prisma.$transaction(async (tx) => {
+      await tx.materialCopy.update({ where: { copy_id: record.copy_id }, data: { status: "LOST" } });
+      return tx.materialBorrowRecord.update({ where: { mbr_id: borrowId }, data, include: { copy: true } });
     });
   },
 
@@ -643,10 +683,7 @@ const libraryService = {
       records: records.map((record) => ({
         ...record,
         student: toHistoryStudent(record.student),
-        loan_status: loanStatus(record),
-        overdue_days: overdueDays(record.due_at, record.returned_at ?? new Date()),
-        // A closed loan's fine is the stored penalty_cost.
-        ...(record.returned_at ? {} : { fine: computeFine(record.due_at) }),
+        ...loanFields(record),
       })),
       pagination: {
         total,
