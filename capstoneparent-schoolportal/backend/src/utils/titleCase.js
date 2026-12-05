@@ -14,4 +14,8 @@ const toTitleCaseName = (value) =>
     ? value.normalize("NFC").trim().split(/\s+/).map(titleCaseWord).join(" ")
     : value;
 
-module.exports = { toTitleCaseName };
+/** UPPERCASE for a student's name. Non-strings are returned unchanged. */
+const toUpperCaseName = (value) =>
+  typeof value === "string" ? value.normalize("NFC").trim().replace(/\s+/g, " ").toUpperCase() : value;
+
+module.exports = { toTitleCaseName, toUpperCaseName };

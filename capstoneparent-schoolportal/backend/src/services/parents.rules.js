@@ -59,10 +59,11 @@ function validateDecision({ status, remarks, missing_documents }) {
     if (!hasRemarks) {
       throw new Error("Remarks are required when requesting a revision");
     }
+    // Marking documents is optional; when given, every key must be valid.
     if (
-      !Array.isArray(missing_documents) ||
-      missing_documents.length === 0 ||
-      missing_documents.some((d) => !MISSING_DOCUMENT_KEYS.includes(d))
+      missing_documents != null &&
+      (!Array.isArray(missing_documents) ||
+        missing_documents.some((d) => !MISSING_DOCUMENT_KEYS.includes(d)))
     ) {
       throw new Error("Select at least one missing or invalid document");
     }

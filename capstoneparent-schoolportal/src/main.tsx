@@ -198,7 +198,7 @@ const App = () => {
           path="/managestudents"
           element={
             <ProtectedRoute
-              allowedRoles={["admin", "teacher", "principal"]}
+              allowedRoles={["teacher", "principal"]}
             >
               <ManageStudents />
             </ProtectedRoute>
@@ -223,7 +223,7 @@ const App = () => {
         <Route
           path="/managesubjects"
           element={
-            <ProtectedRoute allowedRoles={["admin", "principal"]}>
+            <ProtectedRoute allowedRoles={["principal"]}>
               <ManageSubjects />
             </ProtectedRoute>
           }

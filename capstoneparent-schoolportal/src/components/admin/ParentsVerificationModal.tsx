@@ -22,6 +22,7 @@ export interface ParentVerificationRecord {
 	studentNames: string[];
 	status: ParentRegistrationStatus;
 	submittedAt: string;
+	reviewerName?: string;
 	remarks?: string;
 	missingDocuments?: string[];
 	uploadedFiles: ParentVerificationFile[];

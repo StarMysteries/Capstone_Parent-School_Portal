@@ -94,6 +94,20 @@ router.post('/materials/:id/copies',
   libraryController.addCopy
 );
 
+// List copies (Lost/Given maintenance tab)
+router.get('/copies',
+  authorize('Librarian', 'Admin'),
+  [
+    query('item_type').optional().isIn(['Learning_Resource', 'Book']),
+    query('status').optional().isIn(['AVAILABLE', 'BORROWED', 'LOST', 'GIVEN']),
+    query('search').optional().isString().isLength({ max: 100 }),
+    query('page').optional().isInt({ min: 1 }),
+    query('limit').optional().isInt({ min: 1, max: 100 })
+  ],
+  validate,
+  libraryController.listCopies
+);
+
 // Update copy status
 router.patch('/copies/:copyId/status',
   authorize('Librarian', 'Admin'),

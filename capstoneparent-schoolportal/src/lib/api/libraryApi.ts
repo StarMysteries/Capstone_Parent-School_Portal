@@ -116,6 +116,17 @@ export const libraryApi = {
       successMessage: "Copies added successfully",
     }),
 
+  listCopies: (params: { item_type?: ItemType; status?: MaterialStatus; search?: string; page?: number; limit?: number }) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== "") query.append(key, String(value));
+    });
+    return apiFetch<ApiPaginatedData<MaterialCopy & { item: Pick<LearningMaterial, "item_id" | "item_name" | "item_type"> }>>(
+      `/library/copies?${query.toString()}`,
+      { headers: bearerHeaders() }
+    );
+  },
+
   updateCopyStatus: (
     copyId: number,
     data: { status: MaterialStatus; condition?: string }

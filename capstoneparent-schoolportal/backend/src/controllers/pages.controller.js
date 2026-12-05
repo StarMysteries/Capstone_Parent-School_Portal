@@ -1,5 +1,6 @@
 const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
+const { runInBackground } = require("../utils/backgroundJobs");
 const { uploadFile, deleteFileQuietly } = require("../utils/supabaseStorage");
 
 exports.getContactUs = async (req, res) => {
@@ -135,7 +136,9 @@ exports.updateHistory = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      runInBackground("pages.controller delete previous file", () =>
+        deleteFileQuietly(previousFileUrl, "pages.controller"),
+      );
     }
 
 
@@ -211,7 +214,9 @@ exports.updateTransparency = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      runInBackground("pages.controller delete previous file", () =>
+        deleteFileQuietly(previousFileUrl, "pages.controller"),
+      );
     }
 
 
@@ -292,7 +297,9 @@ exports.updateSchoolCalendar = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      runInBackground("pages.controller delete previous file", () =>
+        deleteFileQuietly(previousFileUrl, "pages.controller"),
+      );
     }
 
 
@@ -402,7 +409,9 @@ exports.updateOrgChart = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      runInBackground("pages.controller delete previous file", () =>
+        deleteFileQuietly(previousFileUrl, "pages.controller"),
+      );
     }
 
 

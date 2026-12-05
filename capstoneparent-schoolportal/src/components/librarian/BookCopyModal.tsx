@@ -4,7 +4,7 @@ import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import AddBookCopyModal from "./AddBookCopyModal";
 import { Pager, CopySearch } from "./CopyPager";
-import { MAX_COPIES_PER_TITLE, pageCopies } from "@/lib/libraryHelpers";
+import { MAX_COPIES_PER_TITLE, formatCopyCode, pageCopies } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial, MaterialCopy } from "@/lib/api/types";
@@ -58,6 +58,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
     copies.filter((copy) => filterStatus === "Status" || copy.status === filterStatus),
     search,
     page,
+    material.item_type,
   );
 
   return (
@@ -134,7 +135,12 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <p className="font-semibold text-gray-900">Copy {copy.copy_code}</p>
+                        <p className="font-semibold text-gray-900">
+                          Copy {copy.copy_code}{" "}
+                          <span className="rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                            ID: {formatCopyCode(material.item_type, copy.item_id, copy.copy_code)}
+                          </span>
+                        </p>
                         <p className="text-sm text-gray-600">
                           {copy.status === "AVAILABLE"
                             ? `Added: ${new Date(copy.added_at).toLocaleDateString()}`

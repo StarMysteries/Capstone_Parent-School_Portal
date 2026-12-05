@@ -13,6 +13,7 @@ import {
   type MissingDocumentKey,
   type ParentRegistrationStatus,
 } from "@/lib/api/parentsApi";
+import { useAuthStore } from "@/lib/store/authStore";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
 
@@ -23,6 +24,7 @@ const isVerificationStatus = (
 ): value is VerificationStatus => value !== "all";
 
 export const ManageParentVerification = () => {
+  const isAdmin = useAuthStore((state) => state.user?.role) === "admin";
   const [verifications, setVerifications] = useState<ParentVerificationRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ParentRegistrationStatus | "all">("all");
@@ -178,10 +180,6 @@ export const ManageParentVerification = () => {
       );
       return;
     }
-    if (nextStatus === "NEEDS_REVISION" && missingDocuments.length === 0) {
-      showError("Select at least one missing or invalid document");
-      return;
-    }
     if (nextStatus === "DENIED" && !confirmed) {
       setIsConfirmingReject(true);
       return;
@@ -242,10 +240,17 @@ export const ManageParentVerification = () => {
   return (
     <div className="min-h-screen">
       <RoleAwareNavbar />
-      <div className="mx-auto max-w-6xl px-4 py-12">
+      <div className="px-4 pt-10 text-center sm:pt-12">
+        <h1 className="text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
+          Manage Parent Verification
+        </h1>
+        <p className="mt-3 text-base text-gray-600">
+          Review parent account verification requests and approve, deny or request revisions.
+        </p>
+      </div>
+      <div className="mx-auto max-w-6xl px-4 py-8">
         <div className="rounded-lg bg-white p-8 shadow-md">
           <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-            <h1 className="text-3xl font-bold">Manage Parent Verification</h1>
             <div className="flex flex-wrap items-center gap-4">
               <input
                 type="text"
@@ -341,18 +346,23 @@ export const ManageParentVerification = () => {
                   <th className="px-6 py-4 text-left font-semibold text-gray-700">
                     Date Submitted
                   </th>
+                  {isAdmin && (
+                    <th className="px-6 py-4 text-left font-semibold text-gray-700">
+                      Reviewed By
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center text-gray-500">
+                    <td colSpan={isAdmin ? 4 : 3} className="py-8 text-center text-gray-500">
                       Loading parent registrations...
                     </td>
                   </tr>
                 ) : filteredVerifications.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center text-gray-500">
+                    <td colSpan={isAdmin ? 4 : 3} className="py-8 text-center text-gray-500">
                       No verifications found
                     </td>
                   </tr>
@@ -370,6 +380,9 @@ export const ManageParentVerification = () => {
                           : REGISTRATION_STATUS_LABELS[verification.status]}
                       </td>
                       <td className="px-6 py-4">{formatDate(verification.submittedAt)}</td>
+                      {isAdmin && (
+                        <td className="px-6 py-4">{verification.reviewerName || "-"}</td>
+                      )}
                     </tr>
                   ))
                 )}

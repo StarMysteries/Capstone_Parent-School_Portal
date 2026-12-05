@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/librarian/PageHeader";
 import { NavbarLibrarian } from "@/components/librarian/NavbarLibrarian";
 import AddLearningResourceModal from "@/components/librarian/AddLearningResourceModal";
 import EditLearningResourceModal from "@/components/librarian/EditLearningResourceModal";
@@ -124,8 +125,11 @@ export const ManageLearningResources = () => {
         <NavbarLibrarian />
         <main className="mx-auto max-w-6xl px-4 py-12">
           <div className="rounded-lg bg-white p-8 shadow-md">
-            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <h1 className="text-3xl font-bold">Manage Learning Materials</h1>
+            <PageHeader
+              title="Manage Learning Resources"
+              description="Add, edit, and track learning resources and their copies in the library."
+            />
+            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-end">
               <Button
                 className={`${BTN_PRIMARY} ${BTN_PAGE}`}
                 onClick={() => setIsAddLearningResourceModalOpen(true)}

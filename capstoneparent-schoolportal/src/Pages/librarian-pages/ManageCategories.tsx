@@ -3,6 +3,8 @@ import AddCategoryModal from "@/components/librarian/AddCategoryModal";
 import EditCategoryModal from "@/components/librarian/EditCategoryModal";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { LostGivenPanel } from "@/components/librarian/LostGivenPanel";
+import { PageHeader } from "@/components/librarian/PageHeader";
 import { useLibraryStore } from "@/lib/store/libraryStore";
 import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
@@ -14,7 +16,43 @@ import { paginate } from "@/lib/libraryHelpers";
 import type { CategoryStatus, LibraryCategory } from "@/lib/api/types";
 
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, ICON_BTN, INPUT_CLS } from "@/components/librarian/styles";
+const TABS = [
+  { id: "categories", label: "Manage Categories" },
+  { id: "lostGiven", label: "Manage Lost/Given Items" },
+] as const;
+
 export const ManageCategories = () => {
+  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("categories");
+  return (
+    <div className="min-h-screen">
+      <NavbarLibrarian />
+      <main className="max-w-6xl mx-auto py-12 px-4">
+        <div className="bg-white rounded-lg shadow-md p-8">
+          <nav aria-label="Maintenance" className="mb-6 flex flex-wrap gap-2 border-b border-gray-200">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                aria-current={tab === t.id ? "page" : undefined}
+                className={`border-b-2 px-4 py-2 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--button-green) ${
+                  tab === t.id
+                    ? "border-(--button-green) text-gray-900"
+                    : "border-transparent text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+          {tab === "categories" ? <CategoriesPanel /> : <LostGivenPanel />}
+        </div>
+      </main>
+    </div>
+  );
+};
+
+const CategoriesPanel = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
   const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
@@ -71,15 +109,13 @@ export const ManageCategories = () => {
   const hasActiveFilters = searchQuery.trim() !== "" || statusFilter !== "all";
 
   return (
-    <div className="min-h-screen">
-      <NavbarLibrarian />
-      <main className="max-w-6xl mx-auto py-12 px-4">
-        <div className="bg-white rounded-lg shadow-md p-8">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-6">
-            <div>
-              <h1 className="text-3xl font-bold">Maintenance</h1>
-              <p className="text-gray-600">Library reference data: categories</p>
-            </div>
+    <div>
+      <PageHeader
+        title="Manage Categories"
+        description="Maintain the categories used to organize books and learning resources."
+      />
+      <div>
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-end mb-6">
             <button
               className={`${BTN_PRIMARY} ${BTN_SM}`}
               type="button"
@@ -164,7 +200,6 @@ export const ManageCategories = () => {
             <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </div>
         </div>
-      </main>
 
       <ActionConfirmationModal
         isOpen={toggling !== null}

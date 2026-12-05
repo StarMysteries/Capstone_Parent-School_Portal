@@ -3,6 +3,7 @@ const { createNumberedCopies } = require("./copyNumbering");
 const { checkBorrowEligibility } = require("./borrowEligibility");
 const { overdueDays, computeFine, startOfManilaDay } = require("./libraryFine");
 const { loanStatus, loanStatusWhere } = require("./libraryLoanStatus");
+const { parseCopyCode } = require("./copyCodeSearch");
 
 const LIBRARY_BORROWER_USER_ROLES = ["Teacher", "Admin", "Librarian", "Principal"];
 const LIBRARY_BORROWER_ROLE_PRIORITY = ["Admin", "Principal", "Teacher", "Librarian"];
@@ -324,6 +325,35 @@ const libraryService = {
   async addCopy({ item_id, condition }) {
     const [copy] = await createNumberedCopies(item_id, 1, condition);
     return copy;
+  },
+
+  /** Lists copies with their title, for the Lost/Given maintenance tab. */
+  async listCopies({ item_type, status, search, page = 1, limit = 10 }) {
+    const where = {};
+    if (status) where.status = status;
+    if (item_type) where.item = { item_type };
+    const text = String(search || "").trim();
+    if (text) {
+      const byCode = parseCopyCode(text);
+      if (byCode) Object.assign(where, byCode);
+      else where.item = { ...where.item, item_name: { contains: text, mode: "insensitive" } };
+    }
+    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * take;
+    const [copies, total] = await Promise.all([
+      prisma.materialCopy.findMany({
+        where,
+        include: { item: { select: { item_id: true, item_name: true, item_type: true } } },
+        orderBy: [{ item: { item_name: "asc" } }, { item_id: "asc" }, { copy_code: "asc" }],
+        skip,
+        take,
+      }),
+      prisma.materialCopy.count({ where }),
+    ]);
+    return {
+      copies,
+      pagination: { total, page: parseInt(page), limit: take, totalPages: Math.ceil(total / take) },
+    };
   },
 
   async updateCopyStatus(copyId, updateData) {

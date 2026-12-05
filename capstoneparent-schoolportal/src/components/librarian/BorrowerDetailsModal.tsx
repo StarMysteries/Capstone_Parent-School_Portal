@@ -2,7 +2,7 @@ import React from "react";
 import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import type { BorrowRecord, MaterialStatus } from "@/lib/api/types";
-import { formatGradeLevel } from "@/lib/libraryHelpers";
+import { formatCopyCode, formatGradeLevel } from "@/lib/libraryHelpers";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { formatDate, getBorrowerName, LOAN_STATUS_LABELS } from "./loanDisplay";
 import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY, INPUT_CLS } from "./styles";
@@ -36,7 +36,7 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
     ...(student ? [["Grade Level", formatGradeLevel(student.gl_id)] as [string, string]] : []),
     ...(student?.section ? [["Section", student.section] as [string, string]] : []),
     ["Title", record.copy?.item?.item_name],
-    ["Copy ID", record.copy?.copy_code],
+    ["Copy ID", record.copy?.item ? formatCopyCode(record.copy.item.item_type, record.copy.item_id, record.copy.copy_code) : record.copy?.copy_code],
     ["Status", LOAN_STATUS_LABELS[record.loan_status ?? "BORROWED"]],
     ["Borrowed", formatDate(record.borrowed_at)],
     ["Due", formatDate(record.due_at)],

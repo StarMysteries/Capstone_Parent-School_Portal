@@ -32,7 +32,7 @@ export const QuarterlyAverages = ({ classId }: { classId: number }) => {
           <thead className="bg-gray-100">
             <tr>
               {HEADERS.map((header) => (
-                <th key={header} className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
+                <th key={header} className={`px-6 py-3 ${header === 'LRN' ? 'text-left' : 'text-center'} text-sm font-bold text-gray-900 uppercase tracking-wider`}>
                   {header}
                 </th>
               ))}
@@ -48,8 +48,8 @@ export const QuarterlyAverages = ({ classId }: { classId: number }) => {
             ) : (
               pager.pageItems.map((row) => (
                 <tr key={row.student_id} className="hover:bg-gray-50 text-sm text-gray-900">
-                  <td className="px-6 py-4 whitespace-nowrap text-center">{row.lrn_number}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-left">{`${row.fname} ${row.lname}`}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-left">{row.lrn_number}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-center">{`${row.fname} ${row.lname}`}</td>
                   {QUARTERS.map((quarter) => (
                     <td key={quarter} className="px-6 py-4 text-center">
                       {row[quarter] ?? '\u2014'}

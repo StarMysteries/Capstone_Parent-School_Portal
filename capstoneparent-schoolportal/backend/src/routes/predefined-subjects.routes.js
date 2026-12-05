@@ -7,7 +7,7 @@ const { authenticate, authorize } = require("../middlewares/auth");
 const router = express.Router();
 
 router.use(authenticate);
-router.use(authorize("Admin", "Principal"));
+router.use(authorize("Principal"));
 
 router.get("/", predefinedSubjectsController.getAllSubjects);
 

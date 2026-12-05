@@ -76,7 +76,7 @@ export const SectionFormModal = ({
             maxLength={50}
             placeholder="Section name"
             value={formData.name}
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value.toUpperCase() })}
             className={getFieldClassName("name")}
           />
           {renderError("name")}

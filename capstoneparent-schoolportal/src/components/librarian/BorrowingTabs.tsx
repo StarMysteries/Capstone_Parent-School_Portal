@@ -1,14 +1,15 @@
 import { NavLink } from "react-router-dom";
+import { PageHeader } from "./PageHeader";
 
 const TABS = [
-  { to: "/borrowedresources", label: "Borrow Records" },
   { to: "/borrowresources", label: "Borrow a Resource" },
+  { to: "/borrowedresources", label: "Returns" },
 ];
 
-export const BorrowingTabs = () => (
+export const BorrowingTabs = ({ title, description }: { title: string; description: string }) => (
   <div className="mb-6">
-    <h1 className="mb-3 text-3xl font-bold">Borrowing</h1>
-    <nav aria-label="Borrowing" className="flex flex-wrap gap-2 border-b border-gray-200">
+    <PageHeader title={title} description={description} />
+    <nav aria-label="Borrowing and Return" className="flex flex-wrap gap-2 border-b border-gray-200">
       {TABS.map((tab) => (
         <NavLink
           key={tab.to}

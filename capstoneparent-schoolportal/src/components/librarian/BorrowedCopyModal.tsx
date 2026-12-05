@@ -11,7 +11,7 @@ import type {
   LoanStatus,
   MaterialStatus,
 } from "@/lib/api/types";
-import { GRADE_LEVELS, PAGE_SIZE } from "@/lib/libraryHelpers";
+import { GRADE_LEVELS, PAGE_SIZE, formatCopyCode } from "@/lib/libraryHelpers";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { Loader } from "../ui/Loader";
 import { ActionConfirmationModal } from "../general/ActionConfirmationModal";
@@ -303,7 +303,18 @@ const BorrowedCopyModal: React.FC = () => {
                       <td className={`${cell} font-medium`}>{getBorrowerName(record)}</td>
                       <td className={cell}>{record.student?.lrn_number || "\u2014"}</td>
                       <td className={cell}>{record.copy?.item?.item_name}</td>
-                      <td className={cell}>{record.copy?.copy_code}</td>
+                      <td className={cell}>
+                        {record.copy?.item ? (
+                          <>
+                            <p>Copy {record.copy.copy_code}</p>
+                            <p className="text-xs text-gray-500">
+                              ID: {formatCopyCode(record.copy.item.item_type, record.copy.item_id, record.copy.copy_code)}
+                            </p>
+                          </>
+                        ) : (
+                          record.copy?.copy_code
+                        )}
+                      </td>
                       <td className={cell}>
                         <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${LOAN_STATUS_STYLES[status]}`}>
                           {LOAN_STATUS_LABELS[status]}
@@ -354,7 +365,7 @@ const BorrowedCopyModal: React.FC = () => {
         onClose={() => setPendingStatus(null)}
         onConfirm={() => void confirmStatusChange()}
         title="Change Status"
-        message={`Change "${selected?.copy?.item?.item_name}" (Copy ${selected?.copy?.copy_code}) to ${pendingStatus}?`}
+        message={`Change "${selected?.copy?.item?.item_name}" (Copy ${selected?.copy?.copy_code}${selected?.copy?.item ? `, ID: ${formatCopyCode(selected.copy.item.item_type, selected.copy.item_id, selected.copy.copy_code)}` : ""}) to ${pendingStatus}?`}
         confirmVariant={pendingStatus === "LOST" ? "destructive" : "primary"}
         isLoading={isSaving}
       />

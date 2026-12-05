@@ -69,12 +69,28 @@ export const defaultBookCategoryId = (categories: CategoryLike[]) => {
   return (named ?? active[0])?.category_id;
 };
 
-/** Filters copies by copy number text and slices the current page. */
-export const pageCopies = <T extends { copy_code: number }>(
+const COPY_PREFIX: Record<string, string> = { Book: "BK", Learning_Resource: "LM" };
+
+/** Printed copy ID, e.g. BK-0012-01 or LM-0015-01. */
+export const formatCopyCode = (itemType: string, itemId: number, copyCode: number) =>
+  `${COPY_PREFIX[itemType] ?? "XX"}-${String(itemId).padStart(4, "0")}-${String(copyCode).padStart(2, "0")}`;
+
+/** Filters copies by copy number or formatted ID (case-insensitive) and slices the current page. */
+export const pageCopies = <T extends { copy_code: number; item_id: number }>(
   copies: T[],
   search: string,
   page: number,
+  itemType: string,
 ) => {
-  const q = search.trim();
-  return paginate(q ? copies.filter((c) => String(c.copy_code).includes(q)) : copies, page);
+  const q = search.trim().toLowerCase();
+  return paginate(
+    q
+      ? copies.filter(
+          (c) =>
+            String(c.copy_code).includes(q) ||
+            formatCopyCode(itemType, c.item_id, c.copy_code).toLowerCase().includes(q),
+        )
+      : copies,
+    page,
+  );
 };

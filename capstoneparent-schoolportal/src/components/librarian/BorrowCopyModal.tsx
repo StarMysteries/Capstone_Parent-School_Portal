@@ -3,7 +3,7 @@ import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import BorrowerModal from "./BorrowerModal";
 import { Pager, CopySearch } from "./CopyPager";
-import { pageCopies } from "@/lib/libraryHelpers";
+import { formatCopyCode, pageCopies } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial } from "@/lib/api/types";
@@ -27,7 +27,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
 
   // Only copies that can actually be borrowed are ever shown.
   const available = (material.copies || []).filter((copy) => copy.status === "AVAILABLE");
-  const { total, rows, page: currentPage } = pageCopies(available, search, page);
+  const { total, rows, page: currentPage } = pageCopies(available, search, page, material.item_type);
 
   const handleBorrow = async (borrower: { student_id?: number; user_id?: number }) => {
     if (!selectedCopyId) return;
@@ -69,7 +69,12 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
                   key={copy.copy_id}
                   className="flex items-center justify-between gap-3 rounded-md border border-gray-200 p-4 transition-colors hover:bg-gray-50"
                 >
-                  <p className="font-semibold text-gray-900">Copy {copy.copy_code}</p>
+                  <p className="font-semibold text-gray-900">
+                    Copy {copy.copy_code}{" "}
+                    <span className="rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                      ID: {formatCopyCode(material.item_type, copy.item_id, copy.copy_code)}
+                    </span>
+                  </p>
                   <Button
                     type="button"
                     onClick={() => setSelectedCopyId(copy.copy_id)}

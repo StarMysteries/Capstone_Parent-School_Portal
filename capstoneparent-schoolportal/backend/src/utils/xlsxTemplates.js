@@ -11,7 +11,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { downloadFileBuffer } = require("./supabaseStorage");
 const { loadTemplate, writeTemplate, fillRows } = require("./spreadsheet");
-const { toTitleCaseName } = require("./titleCase");
+const { toUpperCaseName } = require("./titleCase");
 
 const templateBucket = () =>
   process.env.SUPABASE_BUCKET_TEMPLATES || process.env.SUPABASE_BUCKET_TEACHER || "teacher-files";
@@ -193,8 +193,8 @@ const buildStudentList = async (rows, extraHeaders = []) => {
 };
 
 const studentListRow = (student) => [
-  toTitleCaseName(student.fname ?? ""),
-  toTitleCaseName(student.lname ?? ""),
+  toUpperCaseName(student.fname ?? ""),
+  toUpperCaseName(student.lname ?? ""),
   SEX_LABELS[student.sex] ?? "",
   String(student.lrn_number ?? ""),
   student.grade_level?.grade_level ?? "",

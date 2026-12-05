@@ -172,36 +172,6 @@ export const fetchTeachers = async (): Promise<TeacherItem[]> => {
   }
 };
 
-export interface AvailableSubject {
-  subject_id: number;
-  name: string;
-}
-
-export const fetchAvailableSubjects = async (classId: number): Promise<AvailableSubject[]> => {
-  const result = await apiFetch<{ data: AvailableSubject[] }>(
-    `/classes/${classId}/available-subjects`,
-    { method: 'GET', headers: bearerHeaders() },
-  );
-  return result.data;
-};
-
-export const addSubjectToClass = async (classId: number, subject: AvailableSubject): Promise<void> => {
-  await apiFetch<{ data: any }>(`/classes/${classId}/subjects`, {
-    method: 'POST',
-    headers: { ...bearerHeaders(), 'Content-Type': 'application/json' },
-    successMessage: `Subject ${subject.name} added successfully.`,
-    body: JSON.stringify({ subject_id: subject.subject_id }),
-  });
-};
-
-export const removeSubjectFromClass = async (classId: number, subjectRecordId: number): Promise<void> => {
-  await apiFetch<void>(`/classes/${classId}/subjects/${subjectRecordId}`, {
-    method: 'DELETE',
-    headers: bearerHeaders(),
-    successMessage: 'Subject removed successfully.',
-  });
-};
-
 // ==================== MUTATIONS ====================
 
 export const addClass = async (classData: {

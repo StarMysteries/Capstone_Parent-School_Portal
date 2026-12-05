@@ -1,6 +1,6 @@
 const { Prisma } = require("@prisma/client");
 const prisma = require("../config/database");
-const { toTitleCaseName } = require("../utils/titleCase");
+const { toUpperCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
 const {
   normalizeSubjectTitle,
@@ -50,7 +50,7 @@ const validateSectionInput = async (data = {}) => {
   }
 
   const sectionName =
-    typeof data.section_name === "string" ? data.section_name.trim() : "";
+    typeof data.section_name === "string" ? data.section_name.trim().toUpperCase() : "";
   if (sectionName.length < 1 || sectionName.length > SECTION_NAME_MAX_LENGTH) {
     throw httpError(
       400,
@@ -1452,6 +1452,9 @@ const classesService = {
     const section_id = Number(classData.section_id);
     const syear_start = Number(classData.syear_start);
     const syear_end = Number(classData.syear_end);
+    if (syear_start < new Date().getFullYear()) {
+      throw httpError(400, "School year start cannot be earlier than the current year");
+    }
     const class_adviser =
       classData.class_adviser === undefined || classData.class_adviser === null
         ? classData.class_adviser
@@ -1892,8 +1895,8 @@ const classesService = {
           student = await tx.student.update({
             where: { student_id: existingStudent.student_id },
             data: {
-              fname: toTitleCaseName(String(fname)),
-              lname: toTitleCaseName(String(lname)),
+              fname: toUpperCaseName(String(fname)),
+              lname: toUpperCaseName(String(lname)),
               sex: normalizeSex(sex),
               syear_start: targetStartYear,
               syear_end: targetEndYear,
@@ -1903,8 +1906,8 @@ const classesService = {
         } else {
           student = await tx.student.create({
             data: {
-              fname: toTitleCaseName(String(fname)),
-              lname: toTitleCaseName(String(lname)),
+              fname: toUpperCaseName(String(fname)),
+              lname: toUpperCaseName(String(lname)),
               sex: normalizeSex(sex),
               lrn_number: String(lrn_number).trim(),
               gl_id: classData.gl_id,
@@ -2548,8 +2551,8 @@ const classesService = {
 
       normalizedRows.push({
         rowNumber,
-        fname: toTitleCaseName(fname),
-        lname: toTitleCaseName(lname),
+        fname: toUpperCaseName(fname),
+        lname: toUpperCaseName(lname),
         sex,
         lrn_number: lrn,
         syear_start,

@@ -745,10 +745,10 @@ export const ClassList = () => {
                           <table className="w-full min-w-150">
                             <thead className="bg-gray-100">
                               <tr>
-                                <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
+                                <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
                                   LRN
                                 </th>
-                                <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
+                                <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                   Student Name
                                 </th>
                                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
@@ -772,11 +772,11 @@ export const ClassList = () => {
                                     key={student.student_id}
                                     className="hover:bg-gray-50 cursor-pointer"
                                     onClick={() => handleSelectStudent(student)}
-                                  >                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                  >                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
                                       {student.lrn_number}
                                     </td>
 
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
                                       {student.name}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
@@ -949,10 +949,10 @@ export const ClassList = () => {
                         <table className="w-full min-w-150">
                           <thead className="bg-gray-100">
                             <tr>
-                              <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
+                              <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 LRN
                               </th>
-                              <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
+                              <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 Student Name
                               </th>
                               <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
@@ -984,11 +984,11 @@ export const ClassList = () => {
                                       handleSelectStudent(matchingStudent);
                                     }
                                   }}
-                                >                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                >                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
                                     {student.lrn}
                                   </td>
 
-                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
+                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
                                     {student.name}
                                   </td>
                                   <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">

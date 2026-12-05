@@ -6,6 +6,7 @@ import type { PendingUploads, UploadedDoc } from "@/components/parent/parentModa
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { Info } from "lucide-react";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { useParentStore } from "@/lib/store/parentStore";
 import { useAuthStore } from "@/lib/store/authStore";
@@ -45,7 +46,7 @@ const statusLabel = (status: string) =>
 
 export const ParentView = () => {
   const navigate = useNavigate();
-  const { showError, clearFeedback, showSuccess } = useApiFeedbackStore();
+  const { showError, clearFeedback } = useApiFeedbackStore();
   const { children, registrations, fetchChildren, fetchMyRegistrations, setActiveChild, submitRegistration, resubmitRegistration, loading } = useParentStore();
   
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
@@ -156,10 +157,11 @@ export const ParentView = () => {
       (pendingUploads.parentBirthCertificate || pendingUploads.governmentId)
   );
 
-  // Resubmitting a Needs Revision registration needs at least one new document
-  // plus the profile fields.
+  // Resubmitting needs one new upload per document the reviewer marked
+  // missing/invalid (none marked = no uploads needed), plus the profile fields.
+  const requiredUploadCount = activeLocalChild?.missing_documents?.length ?? 0;
   const isDeniedFormValid = Boolean(
-    deniedUploads.length > 0 &&
+    deniedUploads.length >= requiredUploadCount &&
       deniedProfile.fname.trim() &&
       deniedProfile.lname.trim() &&
       deniedProfile.contact_num.trim() &&
@@ -277,7 +279,6 @@ export const ParentView = () => {
       await submitRegistration(formData);
       setIsApplyModalOpen(false);
       resetApplyForm();
-      showSuccess("Application sent successfully.");
     } catch (err: unknown) {
       // apiFetch already shows API errors; only cover failures it did not report.
       if (!wasFeedbackShown(err)) {
@@ -311,7 +312,6 @@ export const ParentView = () => {
       }
       
       setIsDeniedModalOpen(false);
-      showSuccess("Registration resubmitted successfully.");
       
       // Reset denied uploads
       setDeniedUploads([]);
@@ -375,15 +375,18 @@ export const ParentView = () => {
         <div className="max-w-6xl mx-auto">
           <h1 className="text-4xl font-extrabold mb-8 text-center text-black tracking-wide">Select a Child</h1>
 
-          {/* Notes */}
-          <div className="mb-8 italic text-gray-600">
-            <p className="mb-1">Notes:</p>
-            <ul className="space-y-1 text-sm list-disc pl-6 leading-relaxed">
-              <li>Parents need to register their child first and wait for verification before they can access the child's class schedule, grades, and library records.</li>
-              <li>You can also select a child with a Pending registration status to view further details of your application.</li>
-              <li>If your registration needs revision, select that child to see which documents to re-upload and resubmit.</li>
-              <li>A rejected registration is final and cannot be resubmitted.</li>
-              <li>The Administrator or Principal approves registrations. Updates are sent by email. If you do not see them, check your Spam or Junk folder.</li>
+          {/* Important Notes */}
+          <div className="mb-8 rounded-lg border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 sm:p-5 text-gray-800">
+            <div className="mb-3 flex items-center gap-2">
+              <Info className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+              <h2 className="text-base sm:text-lg font-bold not-italic text-amber-950">Important Notes</h2>
+            </div>
+            <ul className="space-y-2 text-sm sm:text-base list-disc pl-5 sm:pl-6 leading-relaxed text-amber-950">
+              <li><strong>Verification required:</strong> Parents need to register their child first and wait for verification before accessing class schedules, grades, and library records.</li>
+              <li><strong>Pending:</strong> You can select a child with a <strong>Pending</strong> registration status to view further details of your application.</li>
+              <li><strong>Needs Revision:</strong> Select that child to see which documents to re-upload and resubmit.</li>
+              <li><strong>Rejected:</strong> A rejected registration is <strong>final</strong> and cannot be resubmitted.</li>
+              <li><strong>Email Updates:</strong> The Administrator or Class Adviser approves registrations. Updates are sent by email—if you do not see them, check your <strong>Spam or Junk</strong> folder.</li>
             </ul>
           </div>
 

@@ -392,11 +392,18 @@ export const ManageStudents = () => {
   return (
     <div className="min-h-screen">
       <RoleAwareNavbar />
-      <div className="mx-auto max-w-7xl px-4 py-12">
+      <div className="px-4 pt-10 text-center sm:pt-12">
+        <h1 className="text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
+          Manage Students
+        </h1>
+        <p className="mt-3 text-base text-gray-600">
+          View, add, update and import student records and their enrollment status.
+        </p>
+      </div>
+      <div className="mx-auto max-w-7xl px-4 py-8">
         <div className="rounded-lg bg-white p-8 shadow-md">
           <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h1 className="text-3xl font-bold">Manage Students</h1>
               {!canManageStudents && (
                 <p className="mt-2 text-sm text-gray-500">
                   Student records are managed here through updates to student
@@ -418,7 +425,7 @@ export const ManageStudents = () => {
                       ) : (
                         <Download className="mr-2 h-4 w-4" />
                       )}
-                      Download XLSX
+                      Download Student List
                     </Button>
                     <Button
                       className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
@@ -430,7 +437,7 @@ export const ManageStudents = () => {
                       ) : (
                         <Download className="mr-2 h-4 w-4" />
                       )}
-                      {isDownloadingTemplate ? "Downloading Template..." : "Blank Template (.xlsx)"}
+                      {isDownloadingTemplate ? "Downloading Template..." : "Batch Add Student Template"}
                     </Button>
                     <Button
                       className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"

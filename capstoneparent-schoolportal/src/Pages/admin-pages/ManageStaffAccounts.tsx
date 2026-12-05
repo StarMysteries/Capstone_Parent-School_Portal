@@ -409,10 +409,17 @@ export const ManageStaffAccounts = () => {
   return (
     <div className="min-h-screen">
       <NavbarAdmin />
-      <div className="max-w-6xl mx-auto py-12 px-4">
+      <div className="px-4 pt-10 text-center sm:pt-12">
+        <h1 className="text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
+          Manage Faculty Accounts
+        </h1>
+        <p className="mt-3 text-base text-gray-600">
+          Create, update and manage faculty and staff accounts and their roles.
+        </p>
+      </div>
+      <div className="max-w-6xl mx-auto py-8 px-4">
         <div className="bg-white rounded-lg shadow-md p-8">
           <div className="flex justify-between items-center mb-8">
-            <h1 className="text-3xl font-bold">Faculty Accounts</h1>
             <Button
               className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-6 py-2"
               onClick={() => {

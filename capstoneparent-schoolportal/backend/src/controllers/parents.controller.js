@@ -35,7 +35,7 @@ const parentsController = {
       });
 
       res.status(201).json({
-        message: "Registration submitted successfully",
+        message: "Application sent successfully",
         data: registration,
       });
     } catch (error) {
@@ -66,9 +66,6 @@ const parentsController = {
       if (!Number.isInteger(parseInt(id))) {
         files.forEach((f) => fs.unlink(f.path, () => {}));
         return res.status(400).json({ message: "Invalid registration id" });
-      }
-      if (files.length === 0) {
-        return res.status(400).json({ message: "Upload at least one document to resubmit" });
       }
 
       let file_ids = undefined;
@@ -104,7 +101,7 @@ const parentsController = {
       }
       if (
         error.message === "Only registrations that need revision can be resubmitted" ||
-        error.message === "Upload at least one document to resubmit"
+        error.message === "Upload a file for each document marked missing or invalid"
       ) {
         return res.status(400).json({ message: error.message });
       }

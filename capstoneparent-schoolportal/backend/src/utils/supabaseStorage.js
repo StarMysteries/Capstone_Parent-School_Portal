@@ -1,3 +1,4 @@
+const { runInBackground } = require("./backgroundJobs");
 const { createClient } = require("@supabase/supabase-js");
 const fs = require("fs");
 const path = require("path");
@@ -467,7 +468,9 @@ const applyFileReplacement = async ({
   }
 
   if (nextFileUrl && previousFileUrl && previousFileUrl !== nextFileUrl) {
-    await deleteFileQuietly(previousFileUrl, logContext);
+    runInBackground(`delete previous file (${logContext})`, () =>
+      deleteFileQuietly(previousFileUrl, logContext),
+    );
   }
 
   return result;
@@ -509,7 +512,9 @@ const deleteOrphanedFiles = async (
 
   const paths = orphaned.map((f) => f.file_path);
   if (!deferStorage) {
-    await Promise.all(paths.map((p) => deleteFileQuietly(p, logContext)));
+    paths.forEach((p) =>
+      runInBackground(`delete orphan file (${logContext})`, () => deleteFileQuietly(p, logContext)),
+    );
   }
   return paths;
 };

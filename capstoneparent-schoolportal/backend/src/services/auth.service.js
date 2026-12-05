@@ -15,6 +15,7 @@ const {
   sendPasswordResetEmail,
   sendStaffAccountCreatedEmail,
 } = require("../utils/emailUtil");
+const { runInBackground } = require("../utils/backgroundJobs");
 const usersService = require("./users.service");
 
 // ─── Trusted Devices ────────────────────────────────────────────────────────
@@ -323,16 +324,18 @@ const authService = {
       return createdUser;
     });
 
-    const emailSent = await sendStaffAccountCreatedEmail(email, {
-      name: `${fname} ${lname}`.trim(),
-      roles: resolvedRoles,
-      temporaryPassword: password,
-    });
+    // Background: account exists already; a failed send is logged (admin can reset the password).
+    runInBackground(`staff account email ${email}`, () =>
+      sendStaffAccountCreatedEmail(email, {
+        name: `${fname} ${lname}`.trim(),
+        roles: resolvedRoles,
+        temporaryPassword: password,
+      }),
+    );
 
     return {
-      message: emailSent
-        ? "Staff account created successfully. Login details have been sent by email."
-        : "Staff account created successfully, but the email notification could not be sent.",
+      message:
+        "Staff account created successfully. Login details are being sent by email.",
       user,
     };
   },

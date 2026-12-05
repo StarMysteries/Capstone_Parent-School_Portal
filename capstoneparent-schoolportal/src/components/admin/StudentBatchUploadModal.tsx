@@ -123,7 +123,7 @@ export const StudentBatchUploadModal = ({
             Upload a student list file (.xlsx). The file should include these columns:{" "}
             <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>,{" "}
             <strong>LRN Number</strong>, <strong>Grade Level</strong>,{" "}
-            <strong>School Year Start</strong>, and <strong>School Year End</strong>. A downloaded student list can also be uploaded as is.{" "}
+            and <strong>School Year</strong> (for example 2025-2026). A downloaded student list can also be uploaded as is.{" "}
             Use <strong>Kindergarten</strong> or <strong>Grade 1</strong> to <strong>Grade 6</strong>{" "}
             for the grade level values.
           </p>

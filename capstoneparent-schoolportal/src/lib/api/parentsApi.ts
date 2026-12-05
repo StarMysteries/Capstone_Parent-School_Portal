@@ -262,6 +262,9 @@ export function normalizeRegistration(registration: BackendParentRegistration) {
     }),
     status: registration.status,
     submittedAt: registration.submitted_at,
+    reviewerName: registration.verifier
+      ? `${registration.verifier.fname} ${registration.verifier.lname}`.trim()
+      : "",
     remarks: registration.remarks ?? "",
     missingDocuments: registration.missing_documents ?? [],
     uploadedFiles: registration.files.map(({ file }) => ({

@@ -13,17 +13,11 @@ const {
   sendParentNeedsRevisionEmail,
   sendParentRevokedEmail,
 } = require("../utils/emailUtil");
+const { runInBackground } = require("../utils/backgroundJobs");
 const { reviewScopeWhere, validateDecision, nextStatus } = require("./parents.rules");
 
-// Fire-and-forget: emails/storage cleanup must not block or fail the response.
-// emailUtil returns false instead of throwing, so log both outcomes.
-const inBackground = (label, promise) => {
-  Promise.resolve(promise)
-    .then((ok) => {
-      if (ok === false) console.error(`[parents.service] ${label} returned false`);
-    })
-    .catch((error) => console.error(`[parents.service] ${label} failed: ${error.message}`));
-};
+// Fire-and-forget (retry once, log failures): emails/storage cleanup must not block or fail the response.
+const inBackground = (label, fn) => runInBackground(`parents.service ${label}`, fn);
 
 const REGISTRATION_DETAIL_INCLUDE = {
   parent: {
@@ -345,7 +339,7 @@ const parentsService = {
   async resubmitRegistration({ pr_id, parent_id, file_ids, profile = {} }) {
     const registration = await prisma.parentRegistration.findUnique({
       where: { pr_id },
-      select: { parent_id: true, status: true },
+      select: { parent_id: true, status: true, missing_documents: true },
     });
 
     if (!registration) throw new Error("Registration not found");
@@ -355,8 +349,10 @@ const parentsService = {
     if (!nextStatus(registration.status, "resubmit")) {
       throw new Error("Only registrations that need revision can be resubmitted");
     }
-    if (!file_ids || file_ids.length === 0) {
-      throw new Error("Upload at least one document to resubmit");
+    // Uploads are required only for documents the reviewer marked missing/invalid.
+    const required = (registration.missing_documents || []).length;
+    if ((file_ids?.length ?? 0) < required) {
+      throw new Error("Upload a file for each document marked missing or invalid");
     }
 
     // Only the profile fields the parent is allowed to correct on resubmission.
@@ -390,7 +386,7 @@ const parentsService = {
       return tx.parentRegistration.update({
         where: { pr_id },
         data: {
-          files: { create: file_ids.map((fileId) => ({ file_id: fileId })) },
+          files: { create: (file_ids || []).map((fileId) => ({ file_id: fileId })) },
         },
         include: {
           students: { include: { student: true } },
@@ -435,7 +431,7 @@ const parentsService = {
     if (registration.parent?.email) {
       inBackground(
         `revoke email PR_ID ${pr_id}`,
-        sendParentRevokedEmail(registration.parent.email, fullName(registration.parent), remarks),
+        () => sendParentRevokedEmail(registration.parent.email, fullName(registration.parent), remarks),
       );
     }
 
@@ -497,7 +493,7 @@ const parentsService = {
     if (status === "VERIFIED" || status === "DENIED") {
       inBackground(
         `file cleanup PR_ID ${pr_id}`,
-        parentsService.deleteRegistrationFiles(existingRegistration.files || []),
+        () => parentsService.deleteRegistrationFiles(existingRegistration.files || []),
       );
     }
 
@@ -505,7 +501,7 @@ const parentsService = {
     if (email && status === "VERIFIED") {
       inBackground(
         `verified email PR_ID ${pr_id}`,
-        sendParentVerifiedEmail(
+        () => sendParentVerifiedEmail(
           email,
           fullName(registration.parent),
           registration.students.map((s) => fullName(s.student)),
@@ -516,13 +512,13 @@ const parentsService = {
     if (email && status === "DENIED") {
       inBackground(
         `denied email PR_ID ${pr_id}`,
-        sendParentDeniedEmail(email, fullName(registration.parent), remarks),
+        () => sendParentDeniedEmail(email, fullName(registration.parent), remarks),
       );
     }
     if (email && status === "NEEDS_REVISION") {
       inBackground(
         `revision email PR_ID ${pr_id}`,
-        sendParentNeedsRevisionEmail(
+        () => sendParentNeedsRevisionEmail(
           email,
           fullName(registration.parent),
           remarks,

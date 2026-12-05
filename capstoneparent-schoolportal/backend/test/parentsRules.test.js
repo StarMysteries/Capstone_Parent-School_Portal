@@ -57,10 +57,11 @@ test("decision validation", () => {
     () => validateDecision({ status: "NEEDS_REVISION", missing_documents: ["GOVERNMENT_ID"] }),
     /Remarks are required/,
   );
-  assert.throws(
-    () => validateDecision({ status: "NEEDS_REVISION", remarks: "blurry", missing_documents: [] }),
-    /missing or invalid document/,
+  // No documents marked is allowed: parent resubmits without uploads.
+  assert.doesNotThrow(() =>
+    validateDecision({ status: "NEEDS_REVISION", remarks: "blurry", missing_documents: [] }),
   );
+  assert.doesNotThrow(() => validateDecision({ status: "NEEDS_REVISION", remarks: "blurry" }));
   assert.throws(
     () => validateDecision({ status: "NEEDS_REVISION", remarks: "x", missing_documents: ["NOPE"] }),
     /missing or invalid document/,

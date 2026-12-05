@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/librarian/PageHeader";
 import { NavbarLibrarian } from "@/components/librarian/NavbarLibrarian";
 import AddBookModal from "@/components/librarian/AddBookModal";
 import EditBookModal from "@/components/librarian/EditBookModal";
@@ -136,8 +137,11 @@ export const ManageBooks = () => {
         <NavbarLibrarian />
         <main className="mx-auto max-w-6xl px-4 py-12">
           <div className="rounded-lg bg-white p-8 shadow-md">
-            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <h1 className="text-3xl font-bold">Manage Books</h1>
+            <PageHeader
+              title="Manage Books"
+              description="Add, edit, and track books and their copies in the library."
+            />
+            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-end">
               <Button
                 className={`${BTN_PRIMARY} ${BTN_PAGE}`}
                 onClick={() => setIsAddBookModalOpen(true)}

@@ -16,7 +16,7 @@ export const InlineAddSection = ({ gradeLevelId, disabled, onCreated }: InlineAd
   const [isSaving, setIsSaving] = useState(false);
 
   const handleSave = async () => {
-    const sectionName = name.trim();
+    const sectionName = name.trim().toUpperCase();
     if (!gradeLevelId || !sectionName || isSaving) return;
     setIsSaving(true);
     try {
@@ -54,7 +54,7 @@ export const InlineAddSection = ({ gradeLevelId, disabled, onCreated }: InlineAd
         placeholder="New section name"
         maxLength={50}
         value={name}
-        onChange={(event) => setName(event.target.value)}
+        onChange={(event) => setName(event.target.value.toUpperCase())}
         onKeyDown={(event) => {
           if (event.key === 'Enter') void handleSave();
         }}

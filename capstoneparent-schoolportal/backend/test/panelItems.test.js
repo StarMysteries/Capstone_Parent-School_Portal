@@ -53,8 +53,8 @@ test("exported styled .xlsx and two-year layouts both read cleanly", async () =>
   assert.deepEqual(columns.missingYears, []);
   assert.deepEqual(columns.read(data), {
     lrn: "012345678901",
-    fname: "Ana",
-    lname: "Peña",
+    fname: "ANA",
+    lname: "PEÑA",
     sex: "Female",
     syear_start: "2025",
     syear_end: "2026",

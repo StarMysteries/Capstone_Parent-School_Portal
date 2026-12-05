@@ -120,7 +120,9 @@ export const DeniedDetailsModal = ({
         </div>
 
         <div className="text-2xl font-normal mb-6 text-black">
-          Upload Files (at least one required):
+          {(child.missingDocuments?.length ?? 0) > 0
+            ? `Upload Files (${child.missingDocuments!.length} required, one for each document listed above):`
+            : "Upload Files (optional, no documents were marked missing or invalid):"}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-8 mb-8">

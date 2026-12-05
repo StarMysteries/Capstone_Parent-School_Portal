@@ -90,8 +90,8 @@ export const PendingDetailsModal = ({
         </div>
 
         <p className="mb-6 text-sm font-medium text-gray-700">
-          Your registration is waiting for approval by the Administrator or
-          Principal. We will email you when it is reviewed. If you do not see
+          Your registration is waiting for review by the Administrator or
+          Class Adviser. We will email you when it is reviewed. If you do not see
           the email in your inbox, check your Spam or Junk folder.
         </p>
 

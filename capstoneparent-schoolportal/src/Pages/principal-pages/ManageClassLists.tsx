@@ -23,13 +23,9 @@ import { useClassData } from '@/Pages/principal-pages/hooks/useClassData';
 import {
   addClass,
   assignClassAdviser,
-  addSubjectToClass,
   assignTeacherToSubject,
-  fetchAvailableSubjects,
   fetchClasses,
   removeStudentFromClass,
-  removeSubjectFromClass,
-  type AvailableSubject,
   updateClass,
 } from '@/Pages/principal-pages/services/api';
 import type { ClassItem, SubjectItem, Student } from '@/Pages/principal-pages/types';
@@ -323,6 +319,9 @@ export const ManageClassLists = () => {
         : 'No sections available for this grade level';
     }
     if (!addFormData.schoolYearStart) errors.schoolYearStart = 'Please select the school year start.';
+    else if (!/^\d{4}$/.test(addFormData.schoolYearStart) || parseInt(addFormData.schoolYearStart, 10) < new Date().getFullYear()) {
+      errors.schoolYearStart = `School year start must be ${new Date().getFullYear()} or later.`;
+    }
     if (!addFormData.schoolYearEnd) errors.schoolYearEnd = 'Please select the school year end.';
     if (
       addFormData.schoolYearStart &&
@@ -404,33 +403,6 @@ export const ManageClassLists = () => {
   const handleAssignTeacher = (subject: SubjectItem, teacherId: number) =>
     handleAssignSubjectTeacher(subject, teacherId);
 
-  const handleLoadAvailableSubjects = () =>
-    selectedClass ? fetchAvailableSubjects(selectedClass.id) : Promise.resolve([]);
-
-  const handleAddSubject = async (subject: AvailableSubject) => {
-    if (!selectedClass) return false;
-    try {
-      await addSubjectToClass(selectedClass.id, subject);
-      await reloadSubjects();
-      return true;
-    } catch (error) {
-      console.error('Failed to add subject:', error);
-      return false;
-    }
-  };
-
-  const handleRemoveSubject = async (subject: SubjectItem) => {
-    if (!selectedClass) return false;
-    try {
-      await removeSubjectFromClass(selectedClass.id, subject.id);
-      await reloadSubjects();
-      return true;
-    } catch (error) {
-      console.error('Failed to remove subject:', error);
-      return false;
-    }
-  };
-
   const handleRemoveStudent = (student: Student) => {
     if (!selectedClass) return;
     setStudentToRemove(student);
@@ -463,6 +435,7 @@ export const ManageClassLists = () => {
   // Generate year options (current year - 5 to current year + 5)
   const currentYear = new Date().getFullYear();
   const yearOptions = Array.from({ length: 21 }, (_, i) => currentYear - 10 + i);
+  const addStartYearOptions = yearOptions.filter((year) => year >= currentYear);
   const addStartYearNumber = Number.parseInt(addFormData.schoolYearStart, 10);
   const editStartYearNumber = Number.parseInt(editFormData.schoolYearStart, 10);
   const addEndYearOptions = Number.isNaN(addStartYearNumber)
@@ -756,9 +729,6 @@ export const ManageClassLists = () => {
                     onBack={() => setSelectedClass(null)}
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
-                    onLoadAvailableSubjects={handleLoadAvailableSubjects}
-                    onAddSubject={handleAddSubject}
-                    onRemoveSubject={handleRemoveSubject}
                   />
                 </TabsContent>
 
@@ -881,14 +851,20 @@ export const ManageClassLists = () => {
             />
 
             {/* School Year Start */}
-            <Select 
-              value={addFormData.schoolYearStart} 
-              onValueChange={(value) => {
-                const startYear = parseInt(value);
+            <Input
+              type="text"
+              inputMode="numeric"
+              list="add-start-year-options"
+              maxLength={4}
+              placeholder="School Year Start"
+              value={addFormData.schoolYearStart}
+              onChange={(event) => {
+                const value = event.target.value.replace(/\D/g, '');
+                const startYear = parseInt(value, 10);
                 setAddFormData({
-                  ...addFormData, 
+                  ...addFormData,
                   schoolYearStart: value,
-                  schoolYearEnd: (startYear + 1).toString(),
+                  schoolYearEnd: value.length === 4 && startYear >= currentYear ? (startYear + 1).toString() : '',
                 });
                 setAddFormErrors((current) => ({
                   ...current,
@@ -897,18 +873,13 @@ export const ManageClassLists = () => {
                 }));
               }}
               disabled={isSubmitting}
-            >
-              <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.schoolYearStart ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.schoolYearStart)}`}>
-                <SelectValue placeholder="School Year Start" />
-              </SelectTrigger>
-              <SelectContent className="bg-white font-semibold">
-                {yearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              className={`h-12 bg-white ${addFormErrors.schoolYearStart ? 'border-red-500 focus-visible:ring-red-500/50' : getSelectColor(addFormData.schoolYearStart)}`}
+            />
+            <datalist id="add-start-year-options">
+              {addStartYearOptions.map((year) => (
+                <option key={year} value={year} />
+              ))}
+            </datalist>
             <FormInputError message={addFormErrors.schoolYearStart} />
 
             {/* School Year End */}

@@ -51,7 +51,10 @@ export const BorrowResources = () => {
       <NavbarLibrarian />
       <main className="mx-auto max-w-6xl px-4 py-12">
         <div className="rounded-lg bg-white p-8 shadow-md">
-          <BorrowingTabs />
+          <BorrowingTabs
+            title="Borrow Resources"
+            description="Lend an available book or learning material to a student or staff member."
+          />
           <div className="mb-6 flex flex-col gap-4 md:flex-row">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />

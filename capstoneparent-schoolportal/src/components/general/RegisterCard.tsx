@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Trash2, Upload, Plus, Search, X, CheckCircle2 } from "lucide-react";
+import { Trash2, Upload, Plus, Search, X, CheckCircle2, MailCheck, Info } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { authApi, studentsApi, type StudentSearchResult } from "@/lib/api";
 import { ApiError } from "@/lib/api/base";
@@ -55,14 +55,6 @@ const FieldLabel = ({
   </div>
 );
 
-const maskEmail = (email: string): string => {
-  const [local, domain] = email.split("@");
-  if (!domain) return email;
-  if (local.length <= 2) {
-    return local[0] + "*".repeat(local.length - 1) + "@" + domain;
-  }
-  return local.slice(0, 2) + "*".repeat(local.length - 2) + "@" + domain;
-};
 const getErrorMessage = (error: unknown, fallback: string): string => {
   if (error instanceof Error && error.message.trim().length > 0)
     return error.message;
@@ -488,6 +480,7 @@ export const RegisterCard = () => {
       setPendingEmail(formData.email.trim().toLowerCase());
       setStep("otp");
       setOtpCode("");
+      setResendCountdown(60);
       showSuccess(
         result.message || "OTP sent to your email. Enter it below to continue.",
       );
@@ -998,18 +991,36 @@ export const RegisterCard = () => {
             </div>
 
             <form onSubmit={handleVerifyOtp} className="space-y-5">
-              <p className="text-sm text-gray-600">
-                A 6-digit code was sent to{" "}
-                <span className="font-semibold">{maskEmail(pendingEmail)}</span>.
-                Enter it below to verify your email.
-              </p>
-              <p className="text-sm text-gray-600">
-                You can click the automatic verification link from your email, or
-                enter the OTP code manually here.
-              </p>
-              <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                Can't find the email? Check your spam or junk folder.
-              </p>
+              <div
+                role="status"
+                className="rounded-xl border border-green-200 border-l-4 border-l-green-500 bg-green-50 p-4 text-green-950"
+              >
+                <div className="flex items-start gap-3">
+                  <MailCheck className="mt-0.5 h-6 w-6 shrink-0 text-green-600" aria-hidden="true" />
+                  <div className="min-w-0 space-y-1 text-sm">
+                    <p className="font-bold">Verification code sent</p>
+                    <p>
+                      We sent a 6-digit code to{" "}
+                      <span className="break-all font-semibold">{pendingEmail}</span>.
+                    </p>
+                    <p>
+                      Enter it below, or click the verification link in the email.
+                    </p>
+                    {resendCountdown > 0 && (
+                      <p className="text-green-800">
+                        You can request a new code in {resendCountdown}s.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 text-sm text-amber-950">
+                <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+                <p>
+                  <span className="font-bold">Can't find the email?</span> Check your{" "}
+                  <span className="font-bold">Spam or Junk</span> folder.
+                </p>
+              </div>
 
               <div>
                 <Input

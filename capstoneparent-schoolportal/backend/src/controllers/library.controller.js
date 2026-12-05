@@ -183,6 +183,15 @@ const libraryController = {
     }
   },
 
+  async listCopies(req, res, next) {
+    try {
+      const result = await libraryService.listCopies(req.query);
+      res.status(200).json({ data: result.copies, pagination: result.pagination });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async updateCopyStatus(req, res, next) {
     try {
       const { copyId } = req.params;

@@ -1,6 +1,6 @@
 const { generateReportCard } = require("../utils/gradeConfig");
 
-const { toTitleCaseName } = require("../utils/titleCase");
+const { toUpperCaseName } = require("../utils/titleCase");
 const prisma = require("../config/database");
 const {
   createFailure,
@@ -415,8 +415,8 @@ const studentsService = {
 
     const student = await prisma.student.create({
       data: {
-        fname: toTitleCaseName(fname),
-        lname: toTitleCaseName(lname),
+        fname: toUpperCaseName(fname),
+        lname: toUpperCaseName(lname),
         sex: normalizeSex(sex),
         lrn_number,
         gl_id,
@@ -521,8 +521,8 @@ const studentsService = {
       normalizedRows.push({
         rowNumber,
         status,
-        fname: toTitleCaseName(fname),
-        lname: toTitleCaseName(lname),
+        fname: toUpperCaseName(fname),
+        lname: toUpperCaseName(lname),
         sex,
         lrn_number: lrn,
         gl_id,
@@ -665,8 +665,8 @@ const studentsService = {
     for (const field of ["gl_id", "syear_start", "syear_end"]) {
       if (rawUpdateData[field] !== undefined) updateData[field] = Number(rawUpdateData[field]);
     }
-    if (updateData.fname !== undefined) updateData.fname = toTitleCaseName(updateData.fname);
-    if (updateData.lname !== undefined) updateData.lname = toTitleCaseName(updateData.lname);
+    if (updateData.fname !== undefined) updateData.fname = toUpperCaseName(updateData.fname);
+    if (updateData.lname !== undefined) updateData.lname = toUpperCaseName(updateData.lname);
     if (updateData.lrn_number !== undefined) {
       updateData.lrn_number = String(updateData.lrn_number).trim();
     }

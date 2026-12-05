@@ -5,7 +5,7 @@ import { useState, useEffect } from "react";
 import { useParentStore } from "@/lib/store/parentStore";
 import { parentsApi } from "@/lib/api/parentsApi";
 import { fetchAllPages } from "@/lib/api/libraryApi";
-import { paginate } from "@/lib/libraryHelpers";
+import { formatCopyCode, paginate } from "@/lib/libraryHelpers";
 import { Pager } from "@/components/librarian/CopyPager";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { useNavigate } from "react-router-dom";
@@ -212,7 +212,10 @@ export const LibraryRecords = () => {
                         <tr key={rec.mbr_id} className="hover:bg-gray-50">
                           <td className="border border-gray-400 px-3 py-3">
                             <p className="font-medium">{rec.copy?.item?.item_name}</p>
-                            <p className="text-xs text-gray-500">Copy: {rec.copy?.copy_code}</p>
+                            <p className="text-xs text-gray-500">
+                              Copy: {rec.copy?.copy_code}
+                              {rec.copy?.item ? ` (ID: ${formatCopyCode(rec.copy.item.item_type, rec.copy.item_id, rec.copy.copy_code)})` : ""}
+                            </p>
                           </td>
                           <td className="border border-gray-400 px-3 py-3">{formatDate(rec.borrowed_at)}</td>
                           <td className="border border-gray-400 px-3 py-3">{formatDate(rec.due_at)}</td>

@@ -138,7 +138,7 @@ export const ManageSection = () => {
     try {
       await classesApi.createSection({
         gl_id: Number(formData.gl_id),
-        section_name: formData.name.trim(),
+        section_name: formData.name.trim().toUpperCase(),
       });
       setFormData({ name: "", gl_id: "" });
       setIsAddModalOpen(false);
@@ -197,6 +197,9 @@ export const ManageSection = () => {
           <h1 className="text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
             Manage Sections
           </h1>
+          <p className="mt-3 text-base text-gray-600">
+            Add and manage the class sections available for each grade level.
+          </p>
         </div>
 
         <section className="mx-auto max-w-3xl rounded-3xl border border-gray-200 bg-white/95 p-4 shadow-xl sm:p-6">
