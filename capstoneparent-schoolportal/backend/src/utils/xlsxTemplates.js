@@ -47,19 +47,22 @@ const hasExpectedLayout = (workbook, key) =>
     ([sheet, a1]) => String(workbook.getWorksheet(sheet)?.getCell("A1").value ?? "").trim() === a1,
   );
 
-const openTemplate = async (key) => {
+const readTemplateBuffer = async (key) => {
   const storagePath = storagePathOf(key);
-  if (storagePath) {
+  if (storagePath && storagePath.toLowerCase().endsWith(".xlsx")) {
     try {
-      const workbook = await loadTemplate(await downloadFileBuffer(templateBucket(), storagePath));
-      if (hasExpectedLayout(workbook, key)) return workbook;
+      const buffer = await downloadFileBuffer(templateBucket(), storagePath);
+      const workbook = await loadTemplate(buffer);
+      if (hasExpectedLayout(workbook, key)) return buffer;
       console.warn(`Stored template ${storagePath} has an unexpected layout; using the bundled copy.`);
     } catch {
       // Storage not configured or unreachable: use the bundled copy.
     }
   }
-  return loadTemplate(await readBundledTemplate(key));
+  return readBundledTemplate(key);
 };
+
+const openTemplate = async (key) => loadTemplate(await readTemplateBuffer(key));
 
 const SEX_LABELS = { M: "Male", F: "Female" };
 
@@ -200,6 +203,7 @@ const studentListRow = (student) => [
 
 module.exports = {
   readBundledTemplate,
+  readTemplateBuffer,
   buildSubjectTemplate,
   buildAdviserTemplate,
   buildStudentList,

@@ -77,7 +77,7 @@ router.get(
   "/export",
   authorize("Teacher", "Admin", "Principal"),
   [
-    query("format").optional().isIn(["xlsx", "csv"]),
+    query("format").optional().isIn(["xlsx"]),
     query("status")
       .optional()
       .isIn(["ENROLLED", "GRADUATED", "TRANSFERRED", "DROPPED", "SUSPENDED"]),

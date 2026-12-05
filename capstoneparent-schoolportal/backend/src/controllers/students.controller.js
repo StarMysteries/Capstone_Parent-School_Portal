@@ -10,7 +10,7 @@ const {
   toDataUrl,
 } = require("../utils/spreadsheet");
 const {
-  readBundledTemplate,
+  readTemplateBuffer,
   buildStudentList,
   studentListRow,
 } = require("../utils/xlsxTemplates");
@@ -20,7 +20,6 @@ const {
   fileError,
   describeMissingColumns,
 } = require("../utils/importResult");
-const { createSignedUrlForPath } = require("../utils/supabaseStorage");
 
 const normalizeHeader = (value) =>
   String(value ?? "")
@@ -261,32 +260,10 @@ const studentsController = {
 
   async getImportTemplate(req, res, next) {
     try {
-      const bucket =
-        process.env.SUPABASE_BUCKET_TEMPLATES ||
-        process.env.SUPABASE_BUCKET_TEACHER ||
-        "teacher-files";
-      const filePath = process.env.SUPABASE_STUDENT_IMPORT_TEMPLATE_PATH;
-      const fallbackFileName = "StudentList_Template.xlsx";
-
-      if (filePath) {
-        try {
-          const downloadUrl = await createSignedUrlForPath(bucket, filePath, 60 * 10);
-          const fileName = filePath.split("/").pop() || fallbackFileName;
-          return res.status(200).json({
-            data: {
-              downloadUrl,
-              fileName,
-            },
-          });
-        } catch (_) {
-          // Storage not configured or unreachable: serve the bundled styled template.
-        }
-      }
-
       return res.status(200).json({
         data: {
-          downloadUrl: toDataUrl(await readBundledTemplate("studentList")),
-          fileName: fallbackFileName,
+          downloadUrl: toDataUrl(await readTemplateBuffer("studentList")),
+          fileName: "StudentList_Template.xlsx",
         },
       });
     } catch (error) {

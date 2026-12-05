@@ -14,7 +14,7 @@ const {
   toDataUrl,
 } = require("../utils/spreadsheet");
 const {
-  readBundledTemplate,
+  readTemplateBuffer,
   buildSubjectTemplate,
   buildAdviserTemplate,
 } = require("../utils/xlsxTemplates");
@@ -25,7 +25,6 @@ const {
   fileError,
   describeMissingColumns,
 } = require("../utils/importResult");
-const { createSignedUrlForPath } = require("../utils/supabaseStorage");
 
 const sendTemplateFile = (res, filename) => {
   const filePath = path.join(__dirname, "../../templates", filename);
@@ -1461,33 +1460,12 @@ const classesController = {
   async downloadGradeSheetTemplate(req, res, next) {
     try {
       if (await sendBuiltAdviserTemplate(req, res)) return;
-      const bucket =
-        process.env.SUPABASE_BUCKET_TEMPLATES ||
-        process.env.SUPABASE_BUCKET_TEACHER ||
-        "teacher-files";
-      const filePath =
-        process.env.SUPABASE_ADVISER_TEMPLATE_PATH ||
-        "class-adviser/ClassAdviser_Grades-Attendance_Template.xlsx";
-      const fallbackFileName = "ClassAdviser_Grades-Attendance_Template.xlsx";
-
-      try {
-        const downloadUrl = await createSignedUrlForPath(bucket, filePath, 60 * 10);
-        const fileName = filePath.split("/").pop() || fallbackFileName;
-
-        return res.status(200).json({
-          data: {
-            downloadUrl,
-            fileName,
-          },
-        });
-      } catch (_) {
-        return res.status(200).json({
-          data: {
-            downloadUrl: toDataUrl(await readBundledTemplate("adviser")),
-            fileName: fallbackFileName,
-          },
-        });
-      }
+      return res.status(200).json({
+        data: {
+          downloadUrl: toDataUrl(await readTemplateBuffer("adviser")),
+          fileName: "ClassAdviser_Grades-Attendance_Template.xlsx",
+        },
+      });
     } catch (error) {
       if (sendImportError(error, res)) return;
       next(error);
@@ -1500,40 +1478,14 @@ const classesController = {
       const data = Number.isInteger(srecordId)
         ? await classesService.getSubjectTemplateData(srecordId, req.user)
         : null;
-      if (data) {
-        return sendPrefilledTemplate(
-          res,
-          toDataUrl(await buildSubjectTemplate(data)),
-          "SubjectTeacher_Grades_Template.xlsx",
-        );
-      }
-      const bucket =
-        process.env.SUPABASE_BUCKET_TEMPLATES ||
-        process.env.SUPABASE_BUCKET_TEACHER ||
-        "teacher-files";
-      const filePath =
-        process.env.SUPABASE_SUBJECT_TEACHER_TEMPLATE_PATH ||
-        "subject-teacher/SubjectTeacher_Grades_Template.xlsx";
-      const fallbackFileName = "SubjectTeacher_Grades_Template.xlsx";
-
-      try {
-        const downloadUrl = await createSignedUrlForPath(bucket, filePath, 60 * 10);
-        const fileName = filePath.split("/").pop() || fallbackFileName;
-
-        return res.status(200).json({
-          data: {
-            downloadUrl,
-            fileName,
-          },
-        });
-      } catch (_) {
-        return res.status(200).json({
-          data: {
-            downloadUrl: toDataUrl(await readBundledTemplate("subject")),
-            fileName: fallbackFileName,
-          },
-        });
-      }
+      const buffer = data
+        ? await buildSubjectTemplate(data)
+        : await readTemplateBuffer("subject");
+      return sendPrefilledTemplate(
+        res,
+        toDataUrl(buffer),
+        "SubjectTeacher_Grades_Template.xlsx",
+      );
     } catch (error) {
       if (sendImportError(error, res)) return;
       next(error);
@@ -1543,33 +1495,12 @@ const classesController = {
   async downloadAttendanceTemplate(req, res, next) {
     try {
       if (await sendBuiltAdviserTemplate(req, res)) return;
-      const bucket =
-        process.env.SUPABASE_BUCKET_TEMPLATES ||
-        process.env.SUPABASE_BUCKET_TEACHER ||
-        "teacher-files";
-      const filePath =
-        process.env.SUPABASE_ADVISER_TEMPLATE_PATH ||
-        "class-adviser/ClassAdviser_Grades-Attendance_Template.xlsx";
-      const fallbackFileName = "ClassAdviser_Grades-Attendance_Template.xlsx";
-
-      try {
-        const downloadUrl = await createSignedUrlForPath(bucket, filePath, 60 * 10);
-        const fileName = filePath.split("/").pop() || fallbackFileName;
-
-        return res.status(200).json({
-          data: {
-            downloadUrl,
-            fileName,
-          },
-        });
-      } catch (_) {
-        return res.status(200).json({
-          data: {
-            downloadUrl: toDataUrl(await readBundledTemplate("adviser")),
-            fileName: fallbackFileName,
-          },
-        });
-      }
+      return res.status(200).json({
+        data: {
+          downloadUrl: toDataUrl(await readTemplateBuffer("adviser")),
+          fileName: "ClassAdviser_Grades-Attendance_Template.xlsx",
+        },
+      });
     } catch (error) {
       if (sendImportError(error, res)) return;
       next(error);
