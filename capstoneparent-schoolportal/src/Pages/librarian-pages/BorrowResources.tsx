@@ -6,7 +6,7 @@ import { Loader } from "@/components/ui/Loader";
 import { Button } from "@/components/ui/button";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial } from "@/lib/api/types";
-import { formatGradeLevel, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
+import { formatCopyCode, formatGradeLevel, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { BorrowingTabs } from "@/components/librarian/BorrowingTabs";
 import { Pager } from "@/components/librarian/CopyPager";
 import { useFilterPage } from "@/hooks/useFilterPage";
@@ -39,7 +39,10 @@ export const BorrowResources = () => {
   const borrowable = items.filter(
     (m) =>
       (type === "all" || m.item_type === type) &&
-      m.item_name.toLowerCase().includes(search.toLowerCase()) &&
+      (m.item_name.toLowerCase().includes(search.toLowerCase()) ||
+        (m.copies || []).some((c) =>
+          formatCopyCode(m.item_type, m.item_id, c.copy_code).toLowerCase().includes(search.trim().toLowerCase()),
+        )) &&
       (m.copies || []).some((c) => c.status === "AVAILABLE"),
   );
   const [page, setPage] = useFilterPage(`${search}|${type}`);

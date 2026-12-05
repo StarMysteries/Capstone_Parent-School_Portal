@@ -312,6 +312,21 @@ const removeStudentFromClassSubjects = async (db, classId, studentId) => {
   });
 };
 
+// True when any student (or only `studentId`) of the class's subjects already has a quarter grade.
+const classHasGrades = async (db, classId, studentId) =>
+  (await db.subjectRecordStudent.count({
+    where: {
+      ...(studentId !== undefined && { student_id: studentId }),
+      subject_record: { class_lists: { some: { clist_id: classId } } },
+      OR: [
+        { q1_grade: { not: null } },
+        { q2_grade: { not: null } },
+        { q3_grade: { not: null } },
+        { q4_grade: { not: null } },
+      ],
+    },
+  })) > 0;
+
 const GRADE_QUARTERS = ["q1_grade", "q2_grade", "q3_grade", "q4_grade"];
 
 const computeAverageAndRemarks = (grades) => {
@@ -1547,6 +1562,16 @@ const classesService = {
     const nextAdviser = data.class_adviser ?? current.class_adviser;
     const nextYearStart = data.syear_start ?? current.syear_start;
 
+    const changesClassDetails = ["gl_id", "section_id", "syear_start", "class_adviser"].some(
+      (field) => data[field] !== undefined && data[field] !== current[field],
+    );
+    if (changesClassDetails && (await classHasGrades(prisma, classId))) {
+      throw httpError(
+        400,
+        "Cannot edit grade level, section, school year or adviser of a class that already has grades",
+      );
+    }
+
     if (
       data.syear_start !== undefined &&
       data.syear_start !== current.syear_start &&
@@ -1969,6 +1994,10 @@ const classesService = {
 
     if (!classMembership) {
       throw new Error("Student is not enrolled in this class");
+    }
+
+    if (await classHasGrades(prisma, classId, studentId)) {
+      throw httpError(400, "Cannot remove a student who already has grades");
     }
 
     await prisma.$transaction(async (tx) => {

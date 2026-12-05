@@ -130,7 +130,7 @@ export const DeniedDetailsModal = ({
           <div className="flex flex-col gap-3">
             <label
               htmlFor="denied-files-upload"
-              className="flex items-center justify-between cursor-pointer px-4 py-3 font-bold text-black shadow-sm transition-all select-none hover:opacity-90"
+              className="flex w-full max-w-xs items-center justify-between cursor-pointer px-4 py-3 font-bold text-black shadow-sm transition-all select-none hover:opacity-90"
               style={{ backgroundColor: "#C0D53B" }}
             >
               <span className="text-xl">File Upload</span>

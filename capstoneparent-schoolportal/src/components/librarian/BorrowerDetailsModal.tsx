@@ -5,7 +5,7 @@ import type { BorrowRecord } from "@/lib/api/types";
 import { formatCopyCode, formatGradeLevel } from "@/lib/libraryHelpers";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { formatDate, getBorrowerName, LOAN_STATUS_LABELS } from "./loanDisplay";
-import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY, INPUT_CLS } from "./styles";
+import { BTN_DANGER, BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY, INPUT_CLS } from "./styles";
 
 interface BorrowerDetailsModalProps {
   record: BorrowRecord;
@@ -95,7 +95,7 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
           </Button>
           {isOpenLoan && isHeld && (
             <>
-              <Button type="button" onClick={handleMarkLost} disabled={isSaving} className={`${BTN_SECONDARY} ${BTN_MODAL}`}>
+              <Button type="button" onClick={handleMarkLost} disabled={isSaving} className={`${BTN_DANGER} ${BTN_MODAL}`}>
                 Mark as Lost
               </Button>
               <Button type="button" onClick={handleReturn} disabled={isSaving} className={`${BTN_PRIMARY} ${BTN_MODAL}`}>

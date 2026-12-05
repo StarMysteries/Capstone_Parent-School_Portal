@@ -47,8 +47,10 @@ const buildLoanSearch = (search) => {
   const text = String(search || "").trim();
   if (!text) return null;
   const nameFilters = buildNameSearchFilters(text);
+  const byCode = parseCopyCode(text);
   return {
     OR: [
+      ...(byCode ? [{ copy: byCode }] : []),
       { copy: { item: { item_name: { contains: text, mode: "insensitive" } } } },
       { student: { AND: nameFilters } },
       { student: { lrn_number: { contains: text } } },
@@ -790,14 +792,16 @@ const libraryService = {
           fname: true,
           lname: true,
           lrn_number: true,
+          syear_start: true,
           grade_level: {
             select: {
               grade_level: true,
             },
           },
         },
-        orderBy: [{ lname: "asc" }, { fname: "asc" }, { lrn_number: "asc" }],
-        take: 10,
+        // A student has one row per school year: newest first so the dedupe below keeps the latest.
+        orderBy: [{ syear_start: "desc" }, { lname: "asc" }, { fname: "asc" }, { lrn_number: "asc" }],
+        take: 50,
       }),
       prisma.user.findMany({
         where: isNumericLookup
@@ -829,8 +833,19 @@ const libraryService = {
       }),
     ]);
 
+    const seenLrns = new Set();
+    const latestStudents = students
+      .filter((student) => {
+        if (!student.lrn_number) return true;
+        if (seenLrns.has(student.lrn_number)) return false;
+        seenLrns.add(student.lrn_number);
+        return true;
+      })
+      .sort((a, b) => a.lname.localeCompare(b.lname) || a.fname.localeCompare(b.fname))
+      .slice(0, 10);
+
     return [
-      ...students.map((student) => ({
+      ...latestStudents.map((student) => ({
         type: "student",
         id: student.student_id,
         display_name: `${student.fname} ${student.lname}`,

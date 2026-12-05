@@ -46,13 +46,13 @@ interface ParentsVerificationModalProps {
 const getStatusStyles = (status: ParentVerificationRecord["status"]) => {
 	switch (status) {
 		case "PENDING":
-			return "bg-amber-100 text-amber-700";
+			return "text-(--status-pending)";
 		case "VERIFIED":
-			return "bg-emerald-100 text-emerald-700";
+			return "text-(--status-verified)";
 		case "NEEDS_REVISION":
-			return "bg-orange-100 text-orange-700";
+			return "text-orange-600";
 		case "DENIED":
-			return "bg-red-100 text-red-700";
+			return "text-(--status-denied)";
 	}
 };
 

@@ -1,5 +1,5 @@
 import { NavbarTeacher } from "@/components/teacher/NavbarTeacher";
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Select,
@@ -143,6 +143,19 @@ export const ClassList = () => {
     });
     return Array.from(yearsSet).sort().reverse();
   }, [classes]);
+
+  // Default both year filters to the current school year once, when it exists in the data.
+  const defaultedYear = useRef(false);
+  useEffect(() => {
+    if (defaultedYear.current || schoolYears.length === 0) return;
+    defaultedYear.current = true;
+    const y = new Date().getFullYear();
+    const current = `${y}-${y + 1}`;
+    if (schoolYears.includes(current)) {
+      setClassYear(current);
+      setSubjectYear(current);
+    }
+  }, [schoolYears]);
 
   // Students for selected subject (filtered by subject record enrollment)
   const studentsForSelectedSubject = useMemo(() => {

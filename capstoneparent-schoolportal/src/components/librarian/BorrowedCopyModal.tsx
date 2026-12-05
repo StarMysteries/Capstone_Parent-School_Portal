@@ -361,7 +361,7 @@ const BorrowedCopyModal: React.FC = () => {
         onClose={() => setPendingLost(null)}
         onConfirm={() => void confirmMarkLost()}
         title="Mark as Lost"
-        message={`Mark "${selected?.copy?.item?.item_name}"${selected?.copy?.item ? ` (${formatCopyCode(selected.copy.item.item_type, selected.copy.item_id, selected.copy.copy_code)})` : ""} as lost${pendingLost?.fine !== undefined ? ` with a fine of \u20b1${pendingLost.fine.toFixed(2)}` : ""}? It can no longer be returned.`}
+        message={`Mark "${selected?.copy?.item?.item_name}"${selected?.copy?.item ? ` (${formatCopyCode(selected.copy.item.item_type, selected.copy.item_id, selected.copy.copy_code)})` : ""} as lost${pendingLost?.fine !== undefined ? ` with a fine of \u20b1${pendingLost.fine.toFixed(2)}` : ""}?`}
         confirmVariant="destructive"
         isLoading={isSaving}
       />
