@@ -1,7 +1,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { toTitleCaseName } = require("../src/utils/titleCase");
-const { parseSchoolYear, resolveStudentColumns, toCsv, readImportWorkbook, readSheetRows } = require("../src/utils/importValidation");
+const { parseSchoolYear, resolveStudentColumns } = require("../src/utils/importValidation");
+const { readXlsx, firstWorksheet, readSheetRows } = require("../src/utils/spreadsheet");
+const { buildStudentList, studentListRow } = require("../src/utils/xlsxTemplates");
 const { quarterGeneralAverages } = require("../src/utils/gradeConfig");
 
 test("names are saved in Title Case", () => {
@@ -30,14 +32,42 @@ test("school year accepts en dash and hyphen", () => {
   assert.deepEqual(parseSchoolYear("2025/26"), { syear_start: "2025/26", syear_end: "" });
 });
 
-test("exported and two-year layouts both read, including through CSV", () => {
-  const rows = [["LRN", "Student Name", "School Year", "Sex"], ["012345678901", "Peña, Ana", "2025–2026", "Female"]];
-  const sheet = readImportWorkbook({ originalname: "a.csv", buffer: Buffer.from(toCsv(rows)) });
-  const [header, data] = readSheetRows(sheet.Sheets[sheet.SheetNames[0]]);
-  const columns = resolveStudentColumns(header.map((cell) => cell.toLowerCase()));
+test("exported styled .xlsx and two-year layouts both read cleanly", async () => {
+  const student = {
+    fname: "ana",
+    lname: "peña",
+    sex: "F",
+    lrn_number: "012345678901",
+    grade_level: { grade_level: "Grade 1" },
+    syear_start: 2025,
+    syear_end: 2026,
+  };
+  const buffer = await buildStudentList(
+    [[...studentListRow(student), "Rizal", "ENROLLED"]],
+    ["Section", "Status"],
+  );
+  const wb = await readXlsx(buffer);
+  const [header, data] = readSheetRows(firstWorksheet(wb));
+  const columns = resolveStudentColumns(header.map((cell) => String(cell).trim().toLowerCase()));
   assert.deepEqual(columns.missing, []);
+  assert.deepEqual(columns.missingYears, []);
   assert.deepEqual(columns.read(data), {
-    lrn: "012345678901", fname: "Ana", lname: "Peña", sex: "Female", syear_start: "2025", syear_end: "2026",
+    lrn: "012345678901",
+    fname: "Ana",
+    lname: "Peña",
+    sex: "Female",
+    syear_start: "2025",
+    syear_end: "2026",
+  });
+
+  const combined = resolveStudentColumns(["lrn", "student name", "school year", "sex"]);
+  assert.deepEqual(combined.read(["012345678901", "Peña, Ana", "2025–2026", "Female"]), {
+    lrn: "012345678901",
+    fname: "Ana",
+    lname: "Peña",
+    sex: "Female",
+    syear_start: "2025",
+    syear_end: "2026",
   });
 
   const old = resolveStudentColumns(["lrn number", "first name", "last name", "sex", "school year start", "school year end"]);

@@ -11,6 +11,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { downloadFileBuffer } = require("./supabaseStorage");
 const { loadTemplate, writeTemplate, fillRows } = require("./spreadsheet");
+const { toTitleCaseName } = require("./titleCase");
 
 const templateBucket = () =>
   process.env.SUPABASE_BUCKET_TEMPLATES || process.env.SUPABASE_BUCKET_TEACHER || "teacher-files";
@@ -99,14 +100,18 @@ const fitSubjectBlocks = (sheet, subjects) => {
       continue;
     }
     if (k >= templateBlocks) {
+      const sourceBlock =
+        templateBlocks >= 2
+          ? FIRST_SUBJECT_COL + (k % 2) * 4
+          : lastBlock;
       sheet.eachRow({ includeEmpty: true }, (row) => {
         for (let j = 0; j < 4; j += 1) {
-          const source = row.findCell(lastBlock + j);
+          const source = row.findCell(sourceBlock + j);
           if (source) row.getCell(col + j).style = clone(source.style);
         }
       });
       for (let j = 0; j < 4; j += 1) {
-        sheet.getColumn(col + j).width = sheet.getColumn(lastBlock + j).width;
+        sheet.getColumn(col + j).width = sheet.getColumn(sourceBlock + j).width;
         sheet.getCell(2, col + j).value = `Q${j + 1}`;
       }
       sheet.mergeCells(1, col, 1, col + 3);
@@ -134,6 +139,10 @@ const buildAdviserTemplate = async ({ subjects = [], students = [] } = {}) => {
   const workbook = await openTemplate("adviser");
   const grades = workbook.getWorksheet("Grades Template");
   const rows = studentRows(students);
+  // A3 in the source template lost its border/font from an edit; match A4 before copying row 3 styles.
+  if (grades.getCell("A4").style?.border && !grades.getCell("A3").style?.border?.top) {
+    grades.getCell("A3").style = clone(grades.getCell("A4").style);
+  }
   fitSubjectBlocks(grades, subjects);
   fillRows(grades, GRADE_DATA_ROW, rows);
 
@@ -163,19 +172,26 @@ const buildStudentList = async (rows, extraHeaders = []) => {
   const workbook = await openTemplate("studentList");
   const sheet = workbook.getWorksheet("main");
   const lastCol = sheet.getRow(1).cellCount;
+  const templateColumn = sheet.getColumn(lastCol);
   extraHeaders.forEach((header, j) => {
-    const cell = sheet.getCell(1, lastCol + 1 + j);
+    const colIndex = lastCol + 1 + j;
+    const col = sheet.getColumn(colIndex);
+    col.style = clone(templateColumn.style);
+    col.width = templateColumn.width;
+    const cell = sheet.getCell(1, colIndex);
     cell.value = header;
     cell.style = clone(sheet.getCell(1, lastCol).style);
-    sheet.getColumn(lastCol + 1 + j).width = sheet.getColumn(lastCol).width;
+    sheet.getCell(STUDENT_LIST_DATA_ROW, colIndex).style = clone(
+      sheet.getCell(STUDENT_LIST_DATA_ROW, lastCol).style,
+    );
   });
   fillRows(sheet, STUDENT_LIST_DATA_ROW, rows);
   return writeTemplate(workbook);
 };
 
 const studentListRow = (student) => [
-  student.fname,
-  student.lname,
+  toTitleCaseName(student.fname ?? ""),
+  toTitleCaseName(student.lname ?? ""),
   SEX_LABELS[student.sex] ?? "",
   String(student.lrn_number ?? ""),
   student.grade_level?.grade_level ?? "",

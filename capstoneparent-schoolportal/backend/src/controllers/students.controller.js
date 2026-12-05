@@ -1,13 +1,19 @@
 const studentsService = require("../services/students.service");
-const XLSX = require("xlsx");
 const {
   getUploadExtensionError,
-  readImportWorkbook,
-  readSheetRows,
-  toCsvDataUrl,
   resolveStudentColumns,
 } = require("../utils/importValidation");
-const { toTitleCaseName } = require("../utils/titleCase");
+const {
+  readXlsx,
+  firstWorksheet,
+  readSheetRows,
+  toDataUrl,
+} = require("../utils/spreadsheet");
+const {
+  readBundledTemplate,
+  buildStudentList,
+  studentListRow,
+} = require("../utils/xlsxTemplates");
 const {
   buildImportBody,
   sendImportError,
@@ -24,45 +30,14 @@ const normalizeHeader = (value) =>
 
 const toCellValue = (value) => String(value ?? "").trim();
 
-const STUDENT_TEMPLATE_ROWS = [
-  [
-    "First Name",
-    "Last Name",
-    "Sex",
-    "LRN Number",
-    "Grade Level",
-    "School Year Start",
-    "School Year End",
-  ],
+const STUDENT_EXPECTED_COLUMNS = [
+  "First Name",
+  "Last Name",
+  "Sex",
+  "LRN Number",
+  "Grade Level",
+  "School Year",
 ];
-
-const toXlsxDataUrl = (rows, sheetName) => {
-  const workbook = XLSX.utils.book_new();
-  // aoa_to_sheet stores strings as text cells, so a name can never run as a formula.
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), sheetName);
-
-  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
-  return `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${buffer.toString("base64")}`;
-};
-
-const SEX_LABELS = { M: "Male", F: "Female" };
-
-// Same columns as the web table (class view when classView), plus Sex so the file can be re-imported.
-// Names are "Last, First" so the importer can split them again.
-const studentExportRows = (students, classView) => {
-  const columns = [
-    ["LRN", (s) => String(s.lrn_number)],
-    ["Student Name", (s) => `${toTitleCaseName(s.lname)}, ${toTitleCaseName(s.fname)}`],
-    !classView && [
-      "Grade - Section",
-      (s) => [s.grade_level?.grade_level ?? "Unknown", s.section_name].filter(Boolean).join(" - "),
-    ],
-    ["School Year", (s) => `${s.syear_start}\u2013${s.syear_end}`],
-    !classView && ["Status", (s) => s.status],
-    ["Sex", (s) => SEX_LABELS[s.sex] ?? ""],
-  ].filter(Boolean);
-  return [columns.map(([header]) => header), ...students.map((s) => columns.map(([, value]) => value(s)))];
-};
 
 // shortcut: one unpaged query, enough for one school; stream or batch beyond this.
 const EXPORT_LIMIT = 100000;
@@ -71,7 +46,7 @@ const studentsController = {
   /** GET /students/export: every student matching the table filters, all pages. */
   async exportStudents(req, res, next) {
     try {
-      const { status, grade_level, syear_start, clist_id, search, name_contains, format } = req.query;
+      const { status, grade_level, syear_start, clist_id, search, name_contains } = req.query;
       let { students } = await studentsService.getAllStudents({
         page: 1,
         limit: EXPORT_LIMIT,
@@ -89,12 +64,18 @@ const studentsController = {
           (s) => `${s.fname} ${s.lname}`.toLowerCase().includes(needle) || s.lrn_number.includes(needle),
         );
       }
-      const rows = studentExportRows(students, Boolean(clist_id));
-      const csv = format === "csv";
+      const classView = Boolean(clist_id);
+      const extraHeaders = classView ? [] : ["Section", "Status"];
+      const rows = students.map((s) =>
+        classView
+          ? studentListRow(s)
+          : [...studentListRow(s), s.section_name ?? "", s.status ?? ""],
+      );
+      const buffer = await buildStudentList(rows, extraHeaders);
       res.status(200).json({
         data: {
-          downloadUrl: csv ? toCsvDataUrl(rows) : toXlsxDataUrl(rows, "Students"),
-          fileName: `StudentList.${csv ? "csv" : "xlsx"}`,
+          downloadUrl: toDataUrl(buffer),
+          fileName: "StudentList.xlsx",
         },
       });
     } catch (error) {
@@ -204,30 +185,22 @@ const studentsController = {
       if (!req.file) {
         return fileError(
           res,
-          "No file uploaded. Choose an .xlsx or .csv student list and upload it in the 'file' field.",
+          "No file uploaded. Choose an .xlsx student list and upload it in the 'file' field.",
         );
       }
 
       const extensionError = getUploadExtensionError(req.file.originalname);
       if (extensionError) return fileError(res, extensionError);
 
-      let worksheetRows = [];
-      try {
-        const workbook = readImportWorkbook(req.file);
-        const firstSheetName = workbook.SheetNames[0];
-        if (!firstSheetName) {
-          return fileError(
-            res,
-            "The workbook has no worksheets. Upload a valid .xlsx or .csv student list.",
-          );
-        }
-        worksheetRows = readSheetRows(workbook.Sheets[firstSheetName]);
-      } catch {
+      const workbook = await readXlsx(req.file.buffer);
+      const sheet = firstWorksheet(workbook);
+      if (!sheet) {
         return fileError(
           res,
-          "The file is corrupt or not a valid .xlsx or .csv file. Open it in Excel, save it again and upload it.",
+          "The workbook has no worksheets. Upload a valid .xlsx student list.",
         );
       }
+      const worksheetRows = readSheetRows(sheet);
 
       if (!worksheetRows.some((cols) => cols.some((cell) => toCellValue(cell)))) {
         return fileError(
@@ -253,7 +226,7 @@ const studentsController = {
       ];
 
       if (missingColumns.length > 0) {
-        return fileError(res, describeMissingColumns(missingColumns, STUDENT_TEMPLATE_ROWS[0]));
+        return fileError(res, describeMissingColumns(missingColumns, STUDENT_EXPECTED_COLUMNS));
       }
 
       const rows = [];
@@ -288,14 +261,6 @@ const studentsController = {
 
   async getImportTemplate(req, res, next) {
     try {
-      if (String(req.query.format ?? "").toLowerCase() === "csv") {
-        return res.status(200).json({
-          data: {
-            downloadUrl: toCsvDataUrl(STUDENT_TEMPLATE_ROWS),
-            fileName: "StudentList_Template.csv",
-          },
-        });
-      }
       const bucket =
         process.env.SUPABASE_BUCKET_TEMPLATES ||
         process.env.SUPABASE_BUCKET_TEACHER ||
@@ -303,22 +268,25 @@ const studentsController = {
       const filePath = process.env.SUPABASE_STUDENT_IMPORT_TEMPLATE_PATH;
       const fallbackFileName = "StudentList_Template.xlsx";
 
-      if (!filePath) {
-        return res.status(200).json({
-          data: {
-            downloadUrl: toXlsxDataUrl(STUDENT_TEMPLATE_ROWS, "Template"),
-            fileName: fallbackFileName,
-          },
-        });
+      if (filePath) {
+        try {
+          const downloadUrl = await createSignedUrlForPath(bucket, filePath, 60 * 10);
+          const fileName = filePath.split("/").pop() || fallbackFileName;
+          return res.status(200).json({
+            data: {
+              downloadUrl,
+              fileName,
+            },
+          });
+        } catch (_) {
+          // Storage not configured or unreachable: serve the bundled styled template.
+        }
       }
 
-      const downloadUrl = await createSignedUrlForPath(bucket, filePath, 60 * 10);
-      const fileName = filePath.split("/").pop() || fallbackFileName;
-
-      res.status(200).json({
+      return res.status(200).json({
         data: {
-          downloadUrl,
-          fileName,
+          downloadUrl: toDataUrl(await readBundledTemplate("studentList")),
+          fileName: fallbackFileName,
         },
       });
     } catch (error) {

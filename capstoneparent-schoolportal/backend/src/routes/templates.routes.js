@@ -1,7 +1,7 @@
 const express = require('express');
-const XLSX = require('xlsx');
 const { authenticate, authorize } = require('../middlewares/auth');
-const { toCsv, CSV_MIME_TYPE } = require('../utils/importValidation');
+const { writeXlsx, XLSX_MIME_TYPE } = require('../utils/spreadsheet');
+const { readBundledTemplate } = require('../utils/xlsxTemplates');
 
 const router = express.Router();
 
@@ -9,51 +9,39 @@ const router = express.Router();
 router.use(authenticate);
 router.use(authorize('Admin', 'Principal', 'Teacher'));
 
-// ?format=xlsx (default) or ?format=csv
-const sendTemplate = (res, rows, baseName) => {
-  const format = String(res.req.query.format ?? 'xlsx').toLowerCase();
-  if (format === 'csv') {
-    res.setHeader('Content-Type', CSV_MIME_TYPE);
-    res.setHeader('Content-Disposition', `attachment; filename="${baseName}.csv"`);
-    return res.send(toCsv(rows));
-  }
+// Templates are .xlsx only; an explicit request for any other format is rejected.
+const requireXlsxFormat = (req, res, next) => {
+  const format = String(req.query.format ?? 'xlsx').toLowerCase();
   if (format !== 'xlsx') {
     return res.status(400).json({
       success: false,
-      message: `Unsupported format "${res.req.query.format}". This template is available as .xlsx or .csv.`,
+      message: `Unsupported format "${req.query.format}". This template is only available as .xlsx.`,
     });
   }
+  next();
+};
 
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Template');
-  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
-
-  res.setHeader(
-    'Content-Type',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-  );
-  res.setHeader('Content-Disposition', `attachment; filename="${baseName}.xlsx"`);
+const sendBuffer = (res, buffer, downloadName) => {
+  res.setHeader('Content-Type', XLSX_MIME_TYPE);
+  res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
   return res.send(buffer);
 };
 
+const sendWorkbookTemplate = async (res, rows, downloadName) => {
+  const buffer = await writeXlsx([['Template', rows]]);
+  return sendBuffer(res, buffer, downloadName);
+};
+
 /**
- * GET /api/templates/student-list
+ * GET /api/templates/student-list (always .xlsx)
  */
-router.get('/student-list', (req, res) =>
-  sendTemplate(
-    res,
-    [[
-      'First Name',
-      'Last Name',
-      'Sex',
-      'LRN Number',
-      'Grade Level',
-      'School Year Start',
-      'School Year End',
-    ]],
-    'student-list-template'
-  )
-);
+router.get('/student-list', requireXlsxFormat, async (req, res, next) => {
+  try {
+    return sendBuffer(res, await readBundledTemplate('studentList'), 'student-list-template.xlsx');
+  } catch (error) {
+    return next(error);
+  }
+});
 
 const GRADES_TEMPLATE_ROWS = [
   ["Subject Title", "LRN Number", "Q1", "Q2", "Q3", "Q4"],
@@ -73,50 +61,21 @@ const ATTENDANCE_TEMPLATE_ROWS = [
   ["LRN Number", "No. of Days Absent", "", "", "", "", "", "", "", "", "", "TOTAL ABSENCES"],
   ["", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", ""],
   ["NUMBER OF SCHOOL DAYS", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
-  ["", "", "", "", "", "", "", "", "", "", "", 0],
+  ...Array.from({ length: 30 }, () => ["", "", "", "", "", "", "", "", "", "", "", 0]),
 ];
 
 /**
  * GET /api/templates/grades
  */
-router.get('/grades', (req, res) =>
-  sendTemplate(res, GRADES_TEMPLATE_ROWS, 'grades-import-template')
+router.get('/grades', requireXlsxFormat, (req, res, next) =>
+  sendWorkbookTemplate(res, GRADES_TEMPLATE_ROWS, 'grades-import-template.xlsx').catch(next)
 );
 
 /**
  * GET /api/templates/attendance
  */
-router.get('/attendance', (req, res) =>
-  sendTemplate(res, ATTENDANCE_TEMPLATE_ROWS, 'attendance-template')
+router.get('/attendance', requireXlsxFormat, (req, res, next) =>
+  sendWorkbookTemplate(res, ATTENDANCE_TEMPLATE_ROWS, 'attendance-template.xlsx').catch(next)
 );
 
 module.exports = router;
