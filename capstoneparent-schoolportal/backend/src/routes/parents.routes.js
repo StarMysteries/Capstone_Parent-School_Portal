@@ -91,7 +91,7 @@ router.post(
   parentsController.submitRegistration,
 );
 
-// Resubmit a denied registration (updates existing record)
+// Resubmit a registration that needs revision (updates existing record)
 router.patch(
   "/registrations/:id/resubmit",
   upload.array("attachments", 10),
@@ -114,7 +114,7 @@ router.get(
   "/registrations",
   authorize("Admin", "Teacher", "Principal"),
   [
-    query("status").optional().isIn(["VERIFIED", "PENDING", "DENIED"]),
+    query("status").optional().isIn(["VERIFIED", "PENDING", "DENIED", "NEEDS_REVISION"]),
     query("page").optional().isInt({ min: 1 }),
     query("limit").optional().isInt({ min: 1, max: 100 }),
   ],
@@ -122,7 +122,7 @@ router.get(
   parentsController.getAllRegistrations,
 );
 
-// Get parent registration by ID
+// Get parent registration by ID (owner, or reviewer in scope)
 router.get(
   "/registrations/:id",
   param("id").isInt(),
@@ -136,8 +136,9 @@ router.patch(
   authorize("Admin", "Teacher", "Principal"),
   [
     param("id").isInt(),
-    body("status").isIn(["VERIFIED", "DENIED"]),
-    body("remarks").optional(),
+    body("status").isIn(["VERIFIED", "NEEDS_REVISION", "DENIED"]),
+    body("remarks").optional().isString(),
+    body("missing_documents").optional().isArray(),
   ],
   validate,
   parentsController.verifyRegistration,

@@ -6,6 +6,7 @@ import type { LibraryCategory } from '@/lib/api/types';
 import { GRADE_LEVELS } from '@/lib/libraryHelpers';
 import { ActionConfirmationModal } from '../general/ActionConfirmationModal';
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface EditLearningResourceModalProps {
 	onClose: () => void;
 	onSave?: (resource: { title: string; category_id: number; gl_id: number }) => Promise<void> | void;
@@ -63,14 +64,14 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title="Edit Learning Resource">
+		<Modal isOpen={true} onClose={onClose} title="Edit Learning Material">
 			<div className="space-y-4">
 				<div>
 					<input
 						type="text"
 						value={resourceTitle}
 						onChange={(event) => setResourceTitle(event.target.value)}
-						placeholder="Name of Learning Resource"
+						placeholder="Name of Learning Material"
 						className={`w-full px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all placeholder-gray-400 ${
 							errors.title ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 						}`}
@@ -82,7 +83,7 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 						<select
 							value={categoryId}
 							onChange={(event) => setCategoryId(Number(event.target.value))}
-							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all ${
+							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.category ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}
 						>
@@ -99,7 +100,7 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 						<select
 							value={glId}
 							onChange={(event) => setGlId(Number(event.target.value))}
-							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all ${
+							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.gradeLevel ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}
 						>
@@ -118,7 +119,7 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 						type="button"
 						onClick={onClose}
 						disabled={isSubmitting}
-						className="bg-red-600 hover:bg-red-700 text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 					>
 						Cancel
 					</Button>
@@ -126,7 +127,7 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 						type="button"
 						onClick={handleSaveClick}
 						disabled={isSubmitting}
-						className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full disabled:bg-gray-400 disabled:text-white disabled:hover:bg-gray-400"
+						className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 					>
 						{isSubmitting ? "Saving..." : "Save"}
 					</Button>
@@ -138,7 +139,7 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 				onClose={() => setShowConfirm(false)}
 				onConfirm={() => void handleSaveConfirm()}
 				title="Confirm Save Changes"
-				message="Are you sure you want to save the changes to this learning resource?"
+				message="Are you sure you want to save the changes to this learning material?"
 				confirmLabel="Save Changes"
 				isLoading={isSubmitting}
 			/>

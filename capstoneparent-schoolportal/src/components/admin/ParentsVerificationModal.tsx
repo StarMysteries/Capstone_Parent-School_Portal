@@ -1,5 +1,11 @@
 import { useMemo } from "react";
 import { FileText, X } from "lucide-react";
+import {
+	MISSING_DOCUMENT_OPTIONS,
+	REGISTRATION_STATUS_LABELS as STATUS_LABELS,
+	type MissingDocumentKey,
+	type ParentRegistrationStatus,
+} from "@/lib/api/parentsApi";
 
 export interface ParentVerificationFile {
 	name: string;
@@ -14,9 +20,10 @@ export interface ParentVerificationRecord {
 	contactNumber: string;
 	address: string;
 	studentNames: string[];
-	status: "PENDING" | "DENIED" | "VERIFIED";
+	status: ParentRegistrationStatus;
 	submittedAt: string;
 	remarks?: string;
+	missingDocuments?: string[];
 	uploadedFiles: ParentVerificationFile[];
 }
 
@@ -24,9 +31,12 @@ interface ParentsVerificationModalProps {
 	isOpen: boolean;
 	verification: ParentVerificationRecord | null;
 	remarks: string;
-	submittingState: "approving" | "denying" | "revoking" | null;
+	submittingState: "approving" | "revising" | "denying" | "revoking" | null;
+	missingDocuments: MissingDocumentKey[];
 	onRemarksChange: (value: string) => void;
+	onMissingDocumentsChange: (value: MissingDocumentKey[]) => void;
 	onApprove: () => void;
+	onRequestRevision: () => void;
 	onDeny: () => void;
 	onRevoke: () => void;
 	onClose: () => void;
@@ -38,6 +48,8 @@ const getStatusStyles = (status: ParentVerificationRecord["status"]) => {
 			return "bg-amber-100 text-amber-700";
 		case "VERIFIED":
 			return "bg-emerald-100 text-emerald-700";
+		case "NEEDS_REVISION":
+			return "bg-orange-100 text-orange-700";
 		case "DENIED":
 			return "bg-red-100 text-red-700";
 	}
@@ -66,8 +78,11 @@ export const ParentsVerificationModal = ({
 	verification,
 	remarks,
 	submittingState,
+	missingDocuments,
 	onRemarksChange,
+	onMissingDocumentsChange,
 	onApprove,
+	onRequestRevision,
 	onDeny,
 	onRevoke,
 	onClose,
@@ -125,7 +140,7 @@ export const ParentsVerificationModal = ({
                   verification.status,
                 )}`}
               >
-                {verification.status}
+                {STATUS_LABELS[verification.status]}
               </span>
             </div>
 
@@ -135,10 +150,43 @@ export const ParentsVerificationModal = ({
                 value={remarks}
                 onChange={(event) => onRemarksChange(event.target.value)}
                 readOnly={!isPending && !isVerified}
-                placeholder={isPending ? "Type here..." : isVerified ? "Reason for revoking (required)..." : "No remarks provided"}
+                placeholder={isPending ? "Required for Needs Revision or Reject..." : isVerified ? "Reason for revoking (required)..." : "No remarks provided"}
                 className="h-32 w-full rounded-sm border border-black/50 bg-white px-3 py-2 text-base text-black outline-none placeholder:text-neutral-400 focus:border-neutral-700"
               />
             </div>
+
+            {(isPending || verification.status === "NEEDS_REVISION") && (
+              <>
+                <div className="font-bold text-black">Missing / invalid documents:</div>
+                <fieldset className="space-y-1 text-base text-black" disabled={!isPending}>
+                  <legend className="sr-only">Missing or invalid documents</legend>
+                  {MISSING_DOCUMENT_OPTIONS.map(({ key, label }) => {
+                    const checked = isPending
+                      ? missingDocuments.includes(key)
+                      : (verification.missingDocuments ?? []).includes(key);
+                    return (
+                      <label key={key} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) =>
+                            onMissingDocumentsChange(
+                              event.target.checked
+                                ? [...missingDocuments, key]
+                                : missingDocuments.filter((d) => d !== key),
+                            )
+                          }
+                        />
+                        {label}
+                      </label>
+                    );
+                  })}
+                  {isPending && (
+                    <p className="text-sm text-neutral-600">Required for Needs Revision.</p>
+                  )}
+                </fieldset>
+              </>
+            )}
           </div>
 
           <div className="mt-8">
@@ -207,12 +255,21 @@ export const ParentsVerificationModal = ({
               </button>
               <button
                 type="button"
+                onClick={onRequestRevision}
+                disabled={!isPending || submittingState !== null}
+                className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
+                style={{ backgroundColor: "#d97706" }}
+              >
+                {submittingState === "revising" ? "Sending..." : "Needs Revision"}
+              </button>
+              <button
+                type="button"
                 onClick={onDeny}
                 disabled={!isPending || submittingState !== null}
                 className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
                 style={{ backgroundColor: "#cd301e" }}
               >
-                {submittingState === "denying" ? "Denying..." : "Deny Registration"}
+                {submittingState === "denying" ? "Rejecting..." : "Reject (final)"}
               </button>
             </>
           )}

@@ -211,6 +211,7 @@ model ParentRegistration {
   submitted_at DateTime                    @default(now())
   verified_at  DateTime?
   verified_by  Int?
+  missing_documents String[]               @default([])
   files        ParentChildFile[]
   students     ParentRegistrationStudent[]
   parent       User                        @relation("ParentUser", fields: [parent_id], references: [user_id], onDelete: Cascade)
@@ -290,6 +291,7 @@ model ClassList {
   @@index([gl_id, section_id, syear_start])
   @@index([section_id])
   @@index([created_by])
+  @@index([syear_start])
   @@map("class_lists")
 }
 
@@ -301,6 +303,7 @@ model ClassListStudent {
   student    Student   @relation(fields: [student_id], references: [student_id], onDelete: Cascade)
 
   @@unique([clist_id, student_id])
+  @@index([student_id, clist_id])
   @@map("class_list_students")
 }
 
@@ -324,6 +327,7 @@ model GradeLevelSubject {
   subject      Subject    @relation(fields: [subject_id], references: [subject_id], onDelete: Cascade)
 
   @@unique([gl_id, subject_id])
+  @@index([subject_id, gl_id])
   @@map("grade_level_subjects")
 }
 
@@ -339,6 +343,7 @@ model SubjectRecord {
   subject         Subject?                 @relation(fields: [subject_id], references: [subject_id])
   teacher         User?                    @relation(fields: [subject_teacher], references: [user_id])
 
+  @@index([subject_teacher, subject_id])
   @@index([subject_teacher])
   @@index([subject_id])
   @@map("subject_records")
@@ -364,6 +369,7 @@ model ClassListSubjectRecord {
   class_list     ClassList     @relation(fields: [clist_id], references: [clist_id], onDelete: Cascade)
   subject_record SubjectRecord @relation(fields: [srecord_id], references: [srecord_id], onDelete: Cascade)
 
+  @@index([clist_id, srecord_id])
   @@index([clist_id])
   @@index([srecord_id])
   @@map("class_list_subject_records")
@@ -502,6 +508,7 @@ enum RegistrationStatus {
   VERIFIED
   PENDING
   DENIED
+  NEEDS_REVISION
 }
 
 enum Sex {

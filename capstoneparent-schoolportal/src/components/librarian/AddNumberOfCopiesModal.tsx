@@ -3,6 +3,7 @@ import { Modal } from '../ui/modal';
 import { Button } from '../ui/button';
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface AddNumberOfCopiesModalProps {
 	onClose: () => void;
 	onAdd?: (numberOfCopies: number) => void;
@@ -32,20 +33,20 @@ const AddNumberOfCopiesModal: React.FC<AddNumberOfCopiesModalProps> = ({ onClose
 					value={numberOfCopies}
 					onChange={(event) => setNumberOfCopies(event.target.value)}
 					placeholder="Input Number of Copies"
-					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) placeholder-gray-400"
+					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
 				<div className="flex justify-end gap-3">
 					<Button
 						type="button"
 						onClick={onClose}
-						className="bg-red-600 hover:bg-red-700 text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 					>
 						Cancel
 					</Button>
 					<Button
 						type="button"
 						onClick={handleAdd}
-						className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 					>
 						Add
 					</Button>

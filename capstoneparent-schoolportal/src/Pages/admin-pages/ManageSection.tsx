@@ -8,7 +8,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
-import { NavbarAdmin } from "../../components/admin/NavbarAdmin";
+import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import { Button } from "../../components/ui/button";
 import { SectionFormModal } from "../../components/admin/SectionFormModal";
 import { SectionDeleteModal } from "../../components/admin/SectionDeleteModal";
@@ -190,7 +190,7 @@ export const ManageSection = () => {
 
   return (
     <div className="min-h-screen bg-[#efefef]">
-      <NavbarAdmin />
+      <RoleAwareNavbar />
 
       <main className="mx-auto max-w-5xl px-4 pb-20 pt-10 sm:pt-12">
         <div className="mb-8 text-center">

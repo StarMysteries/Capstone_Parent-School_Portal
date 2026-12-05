@@ -1,7 +1,25 @@
 import { apiFetch, bearerHeaders, resolveMediaUrl } from "./base";
 import type { ApiData, PaginationMeta, ApiPaginatedData } from "./types";
 
-export type ParentRegistrationStatus = "PENDING" | "VERIFIED" | "DENIED";
+export type ParentRegistrationStatus = "PENDING" | "VERIFIED" | "DENIED" | "NEEDS_REVISION";
+
+/** Document flags a reviewer can mark when requesting a revision (keys match the backend). */
+export const MISSING_DOCUMENT_OPTIONS = [
+  { key: "PARENT_BIRTH_CERTIFICATE", label: "Parent's Birth Certificate" },
+  { key: "GOVERNMENT_ID", label: "Government-issued ID" },
+  { key: "CHILD_BIRTH_CERTIFICATE", label: "Child's Birth Certificate" },
+] as const;
+export type MissingDocumentKey = (typeof MISSING_DOCUMENT_OPTIONS)[number]["key"];
+
+export const REGISTRATION_STATUS_LABELS: Record<ParentRegistrationStatus, string> = {
+  PENDING: "Pending",
+  VERIFIED: "Approved",
+  NEEDS_REVISION: "Needs Revision",
+  DENIED: "Rejected",
+};
+
+export const missingDocumentLabel = (key: string) =>
+  MISSING_DOCUMENT_OPTIONS.find((o) => o.key === key)?.label ?? key;
 
 export interface BackendParentRegistrationFile {
   file: {
@@ -29,6 +47,7 @@ export interface BackendParentRegistration {
   parent_id: number;
   status: ParentRegistrationStatus;
   remarks?: string | null;
+  missing_documents?: string[];
   submitted_at: string;
   verified_at?: string | null;
   verified_by?: number | null;
@@ -55,8 +74,9 @@ export interface ParentRegistrationsResponse {
 }
 
 export interface VerifyRegistrationPayload {
-  status: "VERIFIED" | "DENIED";
+  status: "VERIFIED" | "NEEDS_REVISION" | "DENIED";
   remarks?: string;
+  missing_documents?: MissingDocumentKey[];
 }
 
 export interface VerifyRegistrationOptions {
@@ -84,6 +104,7 @@ export interface ParentRegistrationEntry {
   pr_id: number;
   status: ParentRegistrationStatus;
   remarks?: string | null;
+  missing_documents?: string[];
   submitted_at: string;
   verified_at?: string | null;
   students: {
@@ -242,6 +263,7 @@ export function normalizeRegistration(registration: BackendParentRegistration) {
     status: registration.status,
     submittedAt: registration.submitted_at,
     remarks: registration.remarks ?? "",
+    missingDocuments: registration.missing_documents ?? [],
     uploadedFiles: registration.files.map(({ file }) => ({
       name: file.file_name,
       filePath: file.file_path ? resolveMediaUrl(file.file_path) : undefined,

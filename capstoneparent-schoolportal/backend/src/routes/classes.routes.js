@@ -107,7 +107,7 @@ router.get('/grade-levels/all',
 
 // Create section
 router.post('/sections',
-  authorize('Admin', 'Principal'),
+  authorize('Principal'),
   [
     body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
     body('section_name').isString().trim().isLength({ min: 1, max: 50 })
@@ -119,7 +119,7 @@ router.post('/sections',
 
 // Delete section
 router.delete('/sections/:id',
-  authorize('Admin', 'Principal'),
+  authorize('Principal'),
   param('id').isInt(),
   validate,
   classesController.deleteSection

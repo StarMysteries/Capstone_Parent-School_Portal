@@ -10,7 +10,7 @@ interface StudentListProps {
   onBack: () => void;
   onRemoveStudent: (student: Student) => void;
   onAddStudent: () => void;
-  onDownloadTemplate: () => void;
+  onDownloadTemplate: (format: 'xlsx' | 'csv') => void;
   isDownloadingTemplate?: boolean;
 }
 
@@ -70,7 +70,7 @@ export const StudentList = ({
         <div className="flex gap-3 flex-wrap">
           <Button
             className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
-            onClick={onDownloadTemplate}
+            onClick={() => onDownloadTemplate('xlsx')}
             disabled={isDownloadingTemplate}
           >
             {isDownloadingTemplate ? (
@@ -79,6 +79,14 @@ export const StudentList = ({
               <Download className="mr-2 h-4 w-4" />
             )}
             {isDownloadingTemplate ? 'Downloading Template...' : 'Download Student List Template'}
+          </Button>
+          <Button
+            className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
+            onClick={() => onDownloadTemplate('csv')}
+            disabled={isDownloadingTemplate}
+          >
+            <Download className="mr-2 h-4 w-4" />
+            CSV Template
           </Button>
           <Button 
             className="bg-(--button-green) hover:bg-green-700 text-white"

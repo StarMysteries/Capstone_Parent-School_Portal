@@ -12,6 +12,7 @@ import { formatGradeLevel, GRADE_LEVELS } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
 import { ActionConfirmationModal } from "../general/ActionConfirmationModal";
 import BorrowerDetailsModal from "./BorrowerDetailsModal";
+import { INPUT_CLS } from "./styles";
 
 const STATUS_FILTER_OPTIONS: Array<{
   value: "All" | MaterialStatus;
@@ -45,6 +46,8 @@ const BorrowedCopyModal: React.FC = () => {
     record: BorrowRecord;
     status: MaterialStatus;
   } | null>(null);
+  const [returning, setReturning] = React.useState<BorrowRecord | null>(null);
+  const [fineInput, setFineInput] = React.useState("");
   const [isUpdatingStatus, setIsUpdatingStatus] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [categories, setCategories] = React.useState<LibraryCategory[]>([]);
@@ -75,6 +78,7 @@ const BorrowedCopyModal: React.FC = () => {
   const handleStatusChange = async (
     record: BorrowRecord,
     status: MaterialStatus,
+    penaltyCost?: number,
   ) => {
     clearFeedback();
     setIsUpdatingStatus(true);
@@ -84,6 +88,7 @@ const BorrowedCopyModal: React.FC = () => {
 
       if (status === "AVAILABLE") {
         await libraryApi.returnMaterial(record.mbr_id, {
+          penalty_cost: penaltyCost,
           remarks: "Returned via Librarian Dashboard",
         });
         setSelectedItem(null);
@@ -150,6 +155,22 @@ const BorrowedCopyModal: React.FC = () => {
     return "Unknown Borrower";
   };
 
+  const openReturn = (record: BorrowRecord) => {
+    setFineInput(String(record.fine ?? 0));
+    setReturning(record);
+  };
+
+  const confirmReturn = async () => {
+    if (!returning) return;
+    const fine = Number(fineInput);
+    if (fineInput.trim() === "" || !Number.isFinite(fine) || fine < 0) {
+      showError("Fine must be zero or more.");
+      return;
+    }
+    await handleStatusChange(returning, "AVAILABLE", fine);
+    setReturning(null);
+  };
+
   const getDateAndTime = (isoString?: string | null) => {
     if (!isoString) return { date: "N/A", time: "N/A" };
     const date = new Date(isoString);
@@ -170,7 +191,7 @@ const BorrowedCopyModal: React.FC = () => {
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
               placeholder="Search item"
-              className="w-full rounded-md border border-gray-300 py-3 pl-10 pr-4 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+              className="w-full rounded-md border border-gray-300 py-3 pl-10 pr-4 focus:outline-none focus:ring-2 focus:ring-(--button-green) cursor-pointer transition-colors hover:border-gray-400"
             />
           </div>
 
@@ -180,7 +201,7 @@ const BorrowedCopyModal: React.FC = () => {
                 <select
                   value={categoryFilter}
                   onChange={(event) => setCategoryFilter(event.target.value)}
-                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green) cursor-pointer transition-colors hover:border-gray-400"
                 >
                   <option value="All">All Categories</option>
                   {categories.map((category) => (
@@ -199,7 +220,7 @@ const BorrowedCopyModal: React.FC = () => {
                 <select
                   value={subjectFilter}
                   onChange={(event) => setSubjectFilter(event.target.value)}
-                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green) cursor-pointer transition-colors hover:border-gray-400"
                 >
                   <option value="All">All Subjects</option>
                   {subjects.map((subject) => (
@@ -218,7 +239,7 @@ const BorrowedCopyModal: React.FC = () => {
                 <select
                   value={gradeFilter}
                   onChange={(event) => setGradeFilter(event.target.value)}
-                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green) cursor-pointer transition-colors hover:border-gray-400"
                 >
                   <option value="All">All Grade Levels</option>
                   {GRADE_LEVELS.map((grade) => (
@@ -238,7 +259,7 @@ const BorrowedCopyModal: React.FC = () => {
                       event.target.value as "All" | MaterialStatus,
                     )
                   }
-                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+                  className="w-full appearance-none rounded-md border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-(--button-green) cursor-pointer transition-colors hover:border-gray-400"
                 >
                   {STATUS_FILTER_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -260,7 +281,7 @@ const BorrowedCopyModal: React.FC = () => {
                   setGradeFilter("All");
                   setStatusFilter("BORROWED");
                 }}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 sm:shrink-0"
+                className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 sm:shrink-0"
               >
                 Clear Filter
               </button>
@@ -279,10 +300,7 @@ const BorrowedCopyModal: React.FC = () => {
 
               {filteredItems.map((record) => {
                 const status = record.copy?.status ?? "BORROWED";
-                const isOverdue =
-                  status !== "AVAILABLE" &&
-                  Boolean(record.due_at) &&
-                  new Date(record.due_at) < new Date();
+                const isOverdue = (record.overdue_days ?? 0) > 0;
 
                 return (
                   <div
@@ -293,7 +311,7 @@ const BorrowedCopyModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setSelectedItem(record)}
-                        className="cursor-pointer text-left"
+                        className="cursor-pointer text-left transition-colors hover:text-(--button-green) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--button-green) rounded-md"
                       >
                         <h3 className="text-lg font-bold text-gray-900">
                           {record.copy?.item?.item_name} (Copy{" "}
@@ -315,12 +333,10 @@ const BorrowedCopyModal: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() =>
-                            setPendingChange({ record, status: "AVAILABLE" })
-                          }
+                          onClick={() => openReturn(record)}
                           className="w-full cursor-pointer rounded-full border-2 border-green-700 bg-green-600 px-4 py-2 text-center text-sm font-bold text-white shadow-sm transition-colors hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-400 active:scale-[0.98]"
                         >
-                          Click to mark as returned
+                          Return
                         </button>
                         {record.due_at && (
                           <p
@@ -330,6 +346,11 @@ const BorrowedCopyModal: React.FC = () => {
                           >
                             Due: {getDateAndTime(record.due_at).date}{" "}
                             {getDateAndTime(record.due_at).time}
+                          </p>
+                        )}
+                        {isOverdue && (
+                          <p className="text-xs font-bold text-red-600">
+                            {record.overdue_days} day(s) overdue · Fine: ₱{(record.fine ?? 0).toFixed(2)}
                           </p>
                         )}
                       </div>
@@ -358,7 +379,7 @@ const BorrowedCopyModal: React.FC = () => {
           borrowerName={getBorrowerName(selectedItem)}
           gradeLevel={
             selectedItem.student
-              ? formatGradeLevel(selectedItem.copy?.item?.gl_id || 0)
+              ? formatGradeLevel(selectedItem.student.gl_id)
               : "N/A"
           }
           section="N/A"
@@ -377,14 +398,55 @@ const BorrowedCopyModal: React.FC = () => {
         title="Change Status"
         message={
           pendingChange
-            ? pendingChange.status === "AVAILABLE"
-              ? `Mark "${pendingChange.record.copy?.item?.item_name}" (Copy ${pendingChange.record.copy?.copy_code}) as returned?`
-              : `Change "${pendingChange.record.copy?.item?.item_name}" (Copy ${pendingChange.record.copy?.copy_code}) to ${pendingChange.status}?`
+            ? `Change "${pendingChange.record.copy?.item?.item_name}" (Copy ${pendingChange.record.copy?.copy_code}) to ${pendingChange.status}?`
             : ""
         }
         confirmVariant={pendingChange?.status === "LOST" ? "destructive" : "primary"}
         isLoading={isUpdatingStatus}
       />
+
+      <ActionConfirmationModal
+        isOpen={returning !== null}
+        onClose={() => setReturning(null)}
+        onConfirm={() => void confirmReturn()}
+        title="Return Book"
+        message="Review the borrow details before checking this item in."
+        confirmLabel="Return Book"
+        isLoading={isUpdatingStatus}
+      >
+        {returning && (
+          <div className="space-y-4 text-sm text-gray-900">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              {[
+                ["Borrower", getBorrowerName(returning)],
+                ["LRN", returning.student?.lrn_number || "N/A"],
+                ["Title", returning.copy?.item?.item_name ?? "N/A"],
+                ["Copy", returning.copy?.copy_code ?? "N/A"],
+                ["Borrowed", getDateAndTime(returning.borrowed_at).date],
+                ["Due", getDateAndTime(returning.due_at).date],
+                ["Days late", returning.overdue_days ?? 0],
+              ].map(([label, value]) => (
+                <React.Fragment key={label}>
+                  <dt className="font-bold">{label}</dt>
+                  <dd>{value}</dd>
+                </React.Fragment>
+              ))}
+            </dl>
+            <label className="block font-bold">
+              Fine (₱)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={fineInput}
+                onChange={(event) => setFineInput(event.target.value)}
+                disabled={isUpdatingStatus}
+                className={`mt-1 block w-full ${INPUT_CLS} px-4 py-2 font-normal`}
+              />
+            </label>
+          </div>
+        )}
+      </ActionConfirmationModal>
     </>
   );
 };

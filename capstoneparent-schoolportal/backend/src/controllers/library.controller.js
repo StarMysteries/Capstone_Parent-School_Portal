@@ -34,7 +34,8 @@ const libraryController = {
   async getMaterialById(req, res, next) {
     try {
       const { id } = req.params;
-      const material = await libraryService.getMaterialById(parseInt(id));
+      const includeLoans = req.user.roles.some((r) => ["Librarian", "Admin"].includes(r.role));
+      const material = await libraryService.getMaterialById(parseInt(id), { includeLoans });
 
       res.status(200).json({
         data: material,
@@ -187,6 +188,9 @@ const libraryController = {
       if (error.message === "Material copy not found") {
         return res.status(404).json({ message: error.message });
       }
+      if (error.message.startsWith("This copy has ")) {
+        return res.status(409).json({ message: error.message });
+      }
       next(error);
     }
   },
@@ -215,6 +219,9 @@ const libraryController = {
       }
       if (error.message === "User not found") {
         return res.status(404).json({ message: error.message });
+      }
+      if (error.message.startsWith("This student cannot borrow:")) {
+        return res.status(403).json({ message: error.message });
       }
       next(error);
     }

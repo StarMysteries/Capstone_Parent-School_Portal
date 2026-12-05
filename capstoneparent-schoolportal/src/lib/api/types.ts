@@ -140,7 +140,9 @@ export interface BorrowRecord {
   due_at: string;
   returned_at?: string | null;
   remarks?: string | null;
+  overdue_days?: number; // open loans only, computed by the server
+  fine?: number; // open loans only, computed by the server
   copy?: MaterialCopy & { item?: LearningMaterial };
-  student?: { fname: string; lname: string };
+  student?: { fname: string; lname: string; gl_id: number; lrn_number?: string | null };
   user?: { fname: string; lname: string };
 }

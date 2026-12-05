@@ -3,6 +3,7 @@ import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import { ActionConfirmationModal } from "../general/ActionConfirmationModal";
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface EditCategoryModalProps {
 	onClose: () => void;
 	onEdit?: (categoryName: string) => Promise<void> | void;
@@ -50,14 +51,14 @@ const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
 					value={categoryName}
 					onChange={(event) => setCategoryName(event.target.value)}
 					placeholder="Category name"
-					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) placeholder-gray-400"
+					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
 				<div className="flex justify-end gap-3">
 					<Button
 						type="button"
 						onClick={onClose}
 						disabled={isSubmitting}
-						className="bg-red-600 hover:bg-red-700 text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 					>
 						Cancel
 					</Button>
@@ -65,7 +66,7 @@ const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
 						type="button"
 						onClick={handleEditClick}
 						disabled={isSubmitting}
-						className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full disabled:bg-gray-400 disabled:text-white disabled:hover:bg-gray-400"
+						className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 					>
 						{isSubmitting ? "Saving..." : "Save"}
 					</Button>

@@ -7,6 +7,7 @@ const {
   validateStudentFields,
   LRN_PATTERN,
 } = require("../utils/importResult");
+const { describeIdentityMismatch, describeLrnProblem } = require("../utils/importValidation");
 const {
   buildStudentGradePdf,
   sanitizeFileName,
@@ -98,6 +99,27 @@ const studentsService = {
   async canAccessStudent(user, _studentId) {
     const roles = (user?.roles || []).map((r) => r.role);
     return ["Admin", "Principal", "Teacher"].some((role) => roles.includes(role));
+  },
+
+  /**
+   * Report cards: Admin/Principal export any student; a Teacher only students in a
+   * class they advise or a subject they teach.
+   */
+  async canExportStudent(user, studentId) {
+    const roles = (user?.roles || []).map((r) => r.role);
+    if (roles.includes("Admin") || roles.includes("Principal")) return true;
+    if (!roles.includes("Teacher")) return false;
+    const match = await prisma.student.findFirst({
+      where: {
+        student_id: studentId,
+        OR: [
+          { class_lists: { some: { class_list: { class_adviser: user.user_id } } } },
+          { subject_records: { some: { subject_record: { subject_teacher: user.user_id } } } },
+        ],
+      },
+      select: { student_id: true },
+    });
+    return Boolean(match);
   },
 
   /**
@@ -438,7 +460,7 @@ const studentsService = {
         continue;
       }
       if (!LRN_PATTERN.test(lrn)) {
-        fail("LRN Number", `LRN must be exactly 12 digits (got "${lrn}").`);
+        fail("LRN Number", describeLrnProblem(lrn) ?? `LRN must be exactly 12 digits (got "${lrn}").`);
         continue;
       }
       if (!fname) {
@@ -488,6 +510,7 @@ const studentsService = {
       firstRowByLrn.set(fileKey, rowNumber);
 
       normalizedRows.push({
+        rowNumber,
         fname,
         lname,
         sex,
@@ -528,6 +551,13 @@ const studentsService = {
       ]),
     );
 
+    // Latest record per LRN, used when the row's school year has no record yet.
+    const latestByLrn = new Map(
+      [...existingStudents]
+        .sort((a, b) => a.syear_start - b.syear_start)
+        .map((student) => [student.lrn_number, student]),
+    );
+
     const importSummary = await prisma.$transaction(async (tx) => {
       const ids = [];
       let added = 0;
@@ -549,7 +579,17 @@ const studentsService = {
         const rowKey = studentYearKey(row.lrn_number, row.syear_start, row.syear_end);
         const existingStudent = existingStudentByKey.get(rowKey);
 
+        const owner = existingStudent ?? latestByLrn.get(row.lrn_number);
+        const mismatch = owner && describeIdentityMismatch(owner, row);
+        if (mismatch) {
+          failures.push(createFailure({ row: row.rowNumber, identifier: row.lrn_number, ...mismatch }));
+          continue;
+        }
+
         if (existingStudent) {
+          // Identity matches apart from case or spacing: keep the stored spelling.
+          const { fname, lname, sex } = existingStudent;
+          Object.assign(payload, { fname, lname, sex });
           if (isImportedStudentUnchanged(existingStudent, payload)) {
             ids.push(existingStudent.student_id);
             unchanged += 1;
@@ -582,6 +622,8 @@ const studentsService = {
         ids.push(createdStudent.student_id);
         added += 1;
       }
+
+      assertSomethingImportable({ added, replaced, unchanged }, failures);
 
       return { ids, added, replaced, unchanged };
     }, { timeout: 60000, maxWait: 10000 });

@@ -93,6 +93,9 @@ setInterval(() => {
 
 // ─── Password Reset Token Store ─────────────────────────────────────────────
 const RESET_TOKEN_TTL_MS = 10 * 60 * 1000; // 10 minutes
+// Only the sha256 of a reset token is stored; the raw token lives in the email link.
+const hashResetToken = (token) =>
+  crypto.createHash("sha256").update(String(token ?? "")).digest("hex");
 
 // ─── Pending Registration Helpers ───────────────────────────────────────────
 
@@ -612,7 +615,7 @@ const authService = {
     await prisma.userPasswordResetToken.create({
       data: {
         user_id: user.user_id,
-        token: rawToken,
+        token: hashResetToken(rawToken),
         expires_at: expiresAt,
       },
     });
@@ -639,7 +642,7 @@ const authService = {
     }
 
     const entry = await prisma.userPasswordResetToken.findUnique({
-      where: { token },
+      where: { token: hashResetToken(token) },
       include: { user: true },
     });
 
@@ -678,7 +681,7 @@ const authService = {
   //http://localhost:5000/api/auth/reset-password-info?token=
   async getResetPasswordInfo(token) {
     const entry = await prisma.userPasswordResetToken.findUnique({
-      where: { token },
+      where: { token: hashResetToken(token) },
       include: { user: true },
     });
 

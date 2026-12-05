@@ -120,8 +120,9 @@ export const studentsApi = {
     );
   },
 
-  getImportTemplate() {
-    return apiFetch<StudentImportTemplateResponse>("/students/import-template", {
+  getImportTemplate(format: "xlsx" | "csv" = "xlsx") {
+    const query = format === "csv" ? "?format=csv" : "";
+    return apiFetch<StudentImportTemplateResponse>(`/students/import-template${query}`, {
       method: "GET",
       headers: bearerHeaders(),
     });
@@ -158,8 +159,8 @@ export const studentsApi = {
   },
 };
 
-export async function downloadStudentImportTemplate() {
-  const response = await studentsApi.getImportTemplate();
+export async function downloadStudentImportTemplate(format: "xlsx" | "csv" = "xlsx") {
+  const response = await studentsApi.getImportTemplate(format);
   const fileName = response.data.fileName || "StudentList_Template.xlsx";
   const downloadResponse = await fetch(response.data.downloadUrl);
 

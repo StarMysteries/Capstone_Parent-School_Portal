@@ -64,7 +64,11 @@ const parentsController = {
       const files = req.files || [];
 
       if (!Number.isInteger(parseInt(id))) {
+        files.forEach((f) => fs.unlink(f.path, () => {}));
         return res.status(400).json({ message: "Invalid registration id" });
+      }
+      if (files.length === 0) {
+        return res.status(400).json({ message: "Upload at least one document to resubmit" });
       }
 
       let file_ids = undefined;
@@ -98,7 +102,10 @@ const parentsController = {
       if (error.message === "Access denied: You do not own this registration") {
         return res.status(403).json({ message: error.message });
       }
-      if (error.message === "Only denied registrations can be resubmitted") {
+      if (
+        error.message === "Only registrations that need revision can be resubmitted" ||
+        error.message === "Upload at least one document to resubmit"
+      ) {
         return res.status(400).json({ message: error.message });
       }
       next(error);
@@ -112,6 +119,7 @@ const parentsController = {
         page,
         limit,
         status,
+        user: req.user,
       });
 
       res.status(200).json({
@@ -119,6 +127,9 @@ const parentsController = {
         pagination: result.pagination,
       });
     } catch (error) {
+      if (error.message === "Insufficient permissions") {
+        return res.status(403).json({ message: error.message });
+      }
       next(error);
     }
   },
@@ -126,18 +137,11 @@ const parentsController = {
   async getRegistrationById(req, res, next) {
     try {
       const { id } = req.params;
+      // Owner, or a reviewer in scope (shared guard in the service).
       const registration = await parentsService.getRegistrationById(
         parseInt(id),
+        req.user,
       );
-
-      // Parents may only read their own registration; staff roles may read any.
-      const userRoles = (req.user.roles || []).map((r) => r.role);
-      const isStaff = ["Admin", "Principal", "Teacher"].some((role) =>
-        userRoles.includes(role),
-      );
-      if (!isStaff && registration.parent?.user_id !== req.user.user_id) {
-        return res.status(403).json({ message: "Insufficient permissions" });
-      }
 
       res.status(200).json({
         data: registration,
@@ -146,6 +150,9 @@ const parentsController = {
       if (error.message === "Registration not found") {
         return res.status(404).json({ message: error.message });
       }
+      if (error.message === "Insufficient permissions") {
+        return res.status(403).json({ message: error.message });
+      }
       next(error);
     }
   },
@@ -153,25 +160,18 @@ const parentsController = {
   async verifyRegistration(req, res, next) {
     try {
       const { id } = req.params;
-      const { status, remarks } = req.body;
-
-      if (status === "DENIED" && (!remarks || !remarks.trim())) {
-        return res.status(400).json({
-          message: "Remarks are required when denying registration",
-        });
-      }
-
-      const verified_by = req.user.user_id;
+      const { status, remarks, missing_documents } = req.body;
 
       const registration = await parentsService.verifyRegistration({
         pr_id: parseInt(id),
         status,
         remarks,
-        verified_by,
+        missing_documents,
+        user: req.user,
       });
 
       res.status(200).json({
-        message: "Registration verified successfully",
+        message: "Registration updated successfully",
         data: registration,
       });
     } catch (error) {
@@ -181,8 +181,15 @@ const parentsController = {
       if (error.message === "Registration has already been processed") {
         return res.status(409).json({ message: error.message });
       }
-      if (error.message === "Verifier not found") {
-        return res.status(404).json({ message: error.message });
+      if (error.message === "Insufficient permissions") {
+        return res.status(403).json({ message: error.message });
+      }
+      if (
+        error.message === "Invalid review decision" ||
+        error.message.startsWith("Remarks are required") ||
+        error.message === "Select at least one missing or invalid document"
+      ) {
+        return res.status(400).json({ message: error.message });
       }
       next(error);
     }
@@ -202,7 +209,7 @@ const parentsController = {
       const registration = await parentsService.revokeRegistration({
         pr_id: parseInt(id),
         remarks: remarks.trim(),
-        revoked_by: req.user.user_id,
+        user: req.user,
       });
 
       res.status(200).json({
@@ -215,6 +222,9 @@ const parentsController = {
       }
       if (error.message === "Only verified registrations can be revoked") {
         return res.status(409).json({ message: error.message });
+      }
+      if (error.message === "Insufficient permissions") {
+        return res.status(403).json({ message: error.message });
       }
       next(error);
     }

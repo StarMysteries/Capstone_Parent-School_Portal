@@ -142,5 +142,6 @@ export const useClassData = () => {
     reloadClasses,
     reloadSubjects,
     reloadStudents,
+    reloadSections: loadSections,
   };
 };

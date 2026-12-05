@@ -43,14 +43,20 @@ for (const [name, file] of [["grades", "grades-import-template.xlsx"], ["attenda
     }
   });
 
-  test(`/${name}?format=csv is rejected with 400`, async () => {
-    for (const format of ["csv", "CSV", "pdf"]) {
+  test(`/${name}?format=csv returns a CSV file`, async () => {
+    for (const format of ["csv", "CSV"]) {
       const res = await fetch(`${base}/${name}?format=${format}`);
-      assert.equal(res.status, 400);
-      const body = await res.json();
-      assert.equal(body.success, false);
-      assert.match(body.message, /only available as \.xlsx/);
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get("content-type"), /^text\/csv/);
+      assert.match(res.headers.get("content-disposition"), /\.csv"$/);
+      assert.match(await res.text(), /LRN Number/);
     }
+  });
+
+  test(`/${name} rejects other formats with 400`, async () => {
+    const res = await fetch(`${base}/${name}?format=pdf`);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).success, false);
   });
 }
 

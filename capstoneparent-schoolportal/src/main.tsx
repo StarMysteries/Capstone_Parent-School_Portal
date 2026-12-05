@@ -207,7 +207,7 @@ const App = () => {
         <Route
           path="/managesections"
           element={
-            <ProtectedRoute allowedRoles={["admin", "principal"]}>
+            <ProtectedRoute allowedRoles={["principal"]}>
               <ManageSection />
             </ProtectedRoute>
           }

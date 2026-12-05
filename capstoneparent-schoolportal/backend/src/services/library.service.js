@@ -1,8 +1,12 @@
 const prisma = require("../config/database");
 const { createNumberedCopies } = require("./copyNumbering");
+const { checkBorrowEligibility } = require("./borrowEligibility");
+const { overdueDays, computeFine, startOfManilaDay } = require("./libraryFine");
 
 const LIBRARY_BORROWER_USER_ROLES = ["Teacher", "Admin", "Librarian", "Principal"];
 const LIBRARY_BORROWER_ROLE_PRIORITY = ["Admin", "Principal", "Teacher", "Librarian"];
+
+const MATERIAL_UPDATE_FIELDS = ["item_name", "author", "item_type", "category_id", "gl_id", "subject_id"];
 
 const buildNameSearchFilters = (queryText) => {
   const nameTokens = String(queryText || "")
@@ -85,7 +89,7 @@ const libraryService = {
     };
   },
 
-  async getMaterialById(materialId) {
+  async getMaterialById(materialId, { includeLoans = false } = {}) {
     const material = await prisma.learningMaterial.findUnique({
       where: { item_id: materialId },
       include: {
@@ -99,25 +103,28 @@ const libraryService = {
             lname: true,
           },
         },
-        copies: {
-          include: {
-            borrow_records: {
+        // Borrow records carry borrower details, so only library staff get them.
+        copies: includeLoans
+          ? {
               include: {
-                student: true,
-                user: {
-                  select: {
-                    user_id: true,
-                    fname: true,
-                    lname: true,
+                borrow_records: {
+                  include: {
+                    student: true,
+                    user: {
+                      select: {
+                        user_id: true,
+                        fname: true,
+                        lname: true,
+                      },
+                    },
+                  },
+                  orderBy: {
+                    borrowed_at: "desc",
                   },
                 },
               },
-              orderBy: {
-                borrowed_at: "desc",
-              },
-            },
-          },
-        },
+            }
+          : true,
       },
     });
 
@@ -202,7 +209,11 @@ const libraryService = {
     return material;
   },
 
-  async updateMaterial(materialId, updateData) {
+  async updateMaterial(materialId, body) {
+    const updateData = Object.fromEntries(
+      MATERIAL_UPDATE_FIELDS.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]),
+    );
+
     // Check if material exists
     const existingMaterial = await prisma.learningMaterial.findUnique({
       where: { item_id: materialId },
@@ -302,12 +313,23 @@ const libraryService = {
       throw new Error("Material copy not found");
     }
 
-    const copy = await prisma.materialCopy.update({
-      where: { copy_id: copyId },
-      data: { status, condition },
+    return prisma.$transaction(async (tx) => {
+      // Update first: it locks the copy row, so a concurrent borrow cannot slip past the loan check.
+      const copy = await tx.materialCopy.update({
+        where: { copy_id: copyId },
+        data: { status, condition },
+      });
+      const openLoans = await tx.materialBorrowRecord.count({
+        where: { copy_id: copyId, returned_at: null },
+      });
+      if (status === "AVAILABLE" && openLoans > 0) {
+        throw new Error("This copy has an open loan. Return it instead.");
+      }
+      if (status === "BORROWED" && openLoans === 0) {
+        throw new Error("This copy has no open loan. Borrow it instead.");
+      }
+      return copy;
     });
-
-    return copy;
   },
 
   async borrowMaterial(borrowData) {
@@ -334,9 +356,19 @@ const libraryService = {
     if (hasStudentBorrower) {
       const student = await prisma.student.findUnique({
         where: { student_id },
+        include: {
+          class_lists: { select: { class_list: { select: { syear_start: true } } } },
+        },
       });
       if (!student) {
         throw new Error("Student not found");
+      }
+      const eligibility = checkBorrowEligibility([
+        student.syear_start,
+        ...student.class_lists.map((cls) => cls.class_list.syear_start),
+      ]);
+      if (!eligibility.allowed) {
+        throw new Error(eligibility.message);
       }
     }
 
@@ -365,6 +397,15 @@ const libraryService = {
 
     // Create borrow record
     return prisma.$transaction(async (tx) => {
+      // Claim the copy atomically; only one concurrent borrow can flip it from AVAILABLE.
+      const claimed = await tx.materialCopy.updateMany({
+        where: { copy_id, status: "AVAILABLE" },
+        data: { status: "BORROWED" },
+      });
+      if (claimed.count === 0) {
+        throw new Error("Material copy is not available for borrowing");
+      }
+
       const record = await tx.materialBorrowRecord.create({
         data: {
           copy_id,
@@ -389,11 +430,6 @@ const libraryService = {
         },
       });
 
-      await tx.materialCopy.update({
-        where: { copy_id },
-        data: { status: "BORROWED" },
-      });
-
       return record;
     });
   },
@@ -414,14 +450,23 @@ const libraryService = {
       throw new Error("Material has already been returned");
     }
 
+    const returnedAt = new Date();
+
     return prisma.$transaction(async (tx) => {
-      const record = await tx.materialBorrowRecord.update({
-        where: { mbr_id: borrowId },
+      const closed = await tx.materialBorrowRecord.updateMany({
+        where: { mbr_id: borrowId, returned_at: null },
         data: {
-          returned_at: new Date(),
-          penalty_cost: penalty_cost || 0,
+          returned_at: returnedAt,
+          penalty_cost: penalty_cost ?? computeFine(existingRecord.due_at, returnedAt),
           remarks,
         },
+      });
+      if (closed.count === 0) {
+        throw new Error("Material has already been returned");
+      }
+
+      const record = await tx.materialBorrowRecord.findUnique({
+        where: { mbr_id: borrowId },
         include: {
           copy: true,
           student: true,
@@ -462,7 +507,7 @@ const libraryService = {
       where.returned_at = { not: null };
     } else if (status === "overdue") {
       where.returned_at = null;
-      where.due_at = { lt: new Date() };
+      where.due_at = { lt: startOfManilaDay() };
     }
 
     if (copy_status) {
@@ -504,7 +549,11 @@ const libraryService = {
     ]);
 
     return {
-      records,
+      records: records.map((record) =>
+        record.returned_at
+          ? record
+          : { ...record, overdue_days: overdueDays(record.due_at), fine: computeFine(record.due_at) },
+      ),
       pagination: {
         total,
         page: parseInt(page),

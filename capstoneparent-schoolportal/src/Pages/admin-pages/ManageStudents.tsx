@@ -339,10 +339,10 @@ export const ManageStudents = () => {
     }
   };
 
-  const handleDownloadTemplate = async () => {
+  const handleDownloadTemplate = async (format: "xlsx" | "csv") => {
     setIsDownloadingTemplate(true);
     try {
-      await downloadStudentImportTemplate();
+      await downloadStudentImportTemplate(format);
     } catch (err) {
       showError(
         err instanceof Error
@@ -391,7 +391,7 @@ export const ManageStudents = () => {
                   <>
                     <Button
                       className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
-                      onClick={handleDownloadTemplate}
+                      onClick={() => void handleDownloadTemplate("xlsx")}
                       disabled={isDownloadingTemplate}
                     >
                       {isDownloadingTemplate ? (
@@ -400,6 +400,14 @@ export const ManageStudents = () => {
                         <Download className="mr-2 h-4 w-4" />
                       )}
                       {isDownloadingTemplate ? "Downloading Template..." : "Download XLSX Template"}
+                    </Button>
+                    <Button
+                      className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
+                      onClick={() => void handleDownloadTemplate("csv")}
+                      disabled={isDownloadingTemplate}
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      Download CSV Template
                     </Button>
                     <Button
                       className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"

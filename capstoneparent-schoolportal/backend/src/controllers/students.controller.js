@@ -1,6 +1,12 @@
 const studentsService = require("../services/students.service");
 const XLSX = require("xlsx");
-const { getUploadExtensionError } = require("../utils/importValidation");
+const {
+  getUploadExtensionError,
+  readImportWorkbook,
+  readSheetRows,
+  toLrnCellValue,
+  toCsvDataUrl,
+} = require("../utils/importValidation");
 const {
   buildImportBody,
   sendImportError,
@@ -17,28 +23,21 @@ const normalizeHeader = (value) =>
 
 const toCellValue = (value) => String(value ?? "").trim();
 
-const toLrnValue = (value) => {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Math.trunc(value).toString();
-  }
-  return toCellValue(value);
-};
+const STUDENT_TEMPLATE_ROWS = [
+  [
+    "First Name",
+    "Last Name",
+    "Sex",
+    "LRN Number",
+    "Grade Level",
+    "School Year Start",
+    "School Year End",
+  ],
+];
 
 const createStudentTemplateDataUrl = () => {
   const workbook = XLSX.utils.book_new();
-  const worksheet = XLSX.utils.aoa_to_sheet([
-    [
-      "First Name",
-      "Last Name",
-      "Sex",
-      "LRN Number",
-      "Grade Level",
-      "School Year Start",
-      "School Year End",
-    ],
-  ]);
-
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Template");
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(STUDENT_TEMPLATE_ROWS), "Template");
 
   const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
   return `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${buffer.toString("base64")}`;
@@ -146,34 +145,28 @@ const studentsController = {
       if (!req.file) {
         return fileError(
           res,
-          "No file uploaded. Choose an .xlsx student list and upload it in the 'file' field.",
+          "No file uploaded. Choose an .xlsx or .csv student list and upload it in the 'file' field.",
         );
       }
 
-      const extensionError = getUploadExtensionError(req.file.originalname, ".xlsx");
+      const extensionError = getUploadExtensionError(req.file.originalname);
       if (extensionError) return fileError(res, extensionError);
 
       let worksheetRows = [];
       try {
-        const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+        const workbook = readImportWorkbook(req.file);
         const firstSheetName = workbook.SheetNames[0];
         if (!firstSheetName) {
           return fileError(
             res,
-            "The workbook has no worksheets. Upload a valid .xlsx student list.",
+            "The workbook has no worksheets. Upload a valid .xlsx or .csv student list.",
           );
         }
-        worksheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
-          header: 1,
-          defval: "",
-          raw: true,
-          blankrows: true,
-          range: 0,
-        });
+        worksheetRows = readSheetRows(workbook.Sheets[firstSheetName]);
       } catch {
         return fileError(
           res,
-          "The file is corrupt or not a valid .xlsx workbook. Open it in Excel, save it again as .xlsx and upload it.",
+          "The file is corrupt or not a valid .xlsx or .csv file. Open it in Excel, save it again and upload it.",
         );
       }
 
@@ -215,7 +208,7 @@ const studentsController = {
           fname: toCellValue(cols[columns["First Name"]]),
           lname: toCellValue(cols[columns["Last Name"]]),
           sex: toCellValue(cols[columns.Sex]),
-          lrn: toLrnValue(cols[columns["LRN Number"]]),
+          lrn: toLrnCellValue(cols[columns["LRN Number"]]),
           grade_level: toCellValue(cols[columns["Grade Level"]]),
           syear_start: toCellValue(cols[columns["School Year Start"]]),
           syear_end: toCellValue(cols[columns["School Year End"]]),
@@ -240,6 +233,14 @@ const studentsController = {
 
   async getImportTemplate(req, res, next) {
     try {
+      if (String(req.query.format ?? "").toLowerCase() === "csv") {
+        return res.status(200).json({
+          data: {
+            downloadUrl: toCsvDataUrl(STUDENT_TEMPLATE_ROWS),
+            fileName: "StudentList_Template.csv",
+          },
+        });
+      }
       const bucket =
         process.env.SUPABASE_BUCKET_TEMPLATES ||
         process.env.SUPABASE_BUCKET_TEACHER ||
@@ -336,7 +337,7 @@ const studentsController = {
   async exportQuarterlyGrades(req, res, next) {
     try {
       const { id } = req.params;
-      if (!(await studentsService.canAccessStudent(req.user, parseInt(id, 10)))) {
+      if (!(await studentsService.canExportStudent(req.user, parseInt(id, 10)))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
       const exportedFile = await studentsService.exportQuarterlyGrades(

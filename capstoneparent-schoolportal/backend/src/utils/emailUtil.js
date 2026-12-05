@@ -260,7 +260,7 @@ const sendParentDeniedEmail = async (email, parentName, remarks) => {
             <h3 style="margin: 0 0 8px 0; font-size: 16px; color: #991b1b;">Remarks from Administrator:</h3>
             <p style="margin: 0; color: #b91c1c;">${reasonText}</p>
           </div>
-          <p style="margin-top: 20px;">If you believe this was an error or you would like to try again with corrected information/documents, you may log in to the portal to submit a resubmission.</p>
+          <p style="margin-top: 20px;">This decision is final for this application. If you believe this was an error, please contact the school.</p>
           <p>Thank you for your understanding.</p>
         </div>
       `,
@@ -282,6 +282,40 @@ const sendParentDeniedEmail = async (email, parentName, remarks) => {
 /**
  * Send email when an admin revokes a previously verified parent-child verification
  */
+const sendParentNeedsRevisionEmail = async (email, parentName, remarks, documents) => {
+  try {
+    const escape = (v) =>
+      String(v).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const items = documents
+      .map((d) => `<li>${escape(d.replace(/_/g, " ").toLowerCase())}</li>`)
+      .join("");
+    const { error } = await resend.emails.send({
+      from: FROM_ADDRESS,
+      to: email,
+      subject: "Your Parent Registration Needs Revision",
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; color: #374151;">
+          <h2 style="color: #d97706; margin-top: 0;">Revision Needed</h2>
+          <p>Hello ${escape(parentName?.trim() || "Parent")},</p>
+          <p>Your registration is incomplete. Please re-upload the following:</p>
+          <ul>${items}</ul>
+          <p><strong>Remarks:</strong> ${escape(remarks?.trim() || "")}</p>
+          <p><a href="${LOGIN_URL}">Log in to the portal</a> within 7 days to resubmit.</p>
+        </div>
+      `,
+    });
+
+    if (error) {
+      console.error("[emailUtil] Resend email error:", error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("[emailUtil] Failed to send revision email:", err);
+    return false;
+  }
+};
+
 const sendParentRevokedEmail = async (email, parentName, remarks) => {
   try {
     const safeName = parentName?.trim() || "Parent";
@@ -322,5 +356,6 @@ module.exports = {
   sendStaffAccountCreatedEmail,
   sendParentVerifiedEmail,
   sendParentDeniedEmail,
+  sendParentNeedsRevisionEmail,
   sendParentRevokedEmail,
 };

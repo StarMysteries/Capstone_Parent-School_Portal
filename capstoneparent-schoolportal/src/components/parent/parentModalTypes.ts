@@ -1,7 +1,7 @@
 export interface Child {
   id: string;
   name: string;
-  status: "VERIFIED" | "PENDING" | "DENIED";
+  status: "VERIFIED" | "PENDING" | "DENIED" | "NEEDS_REVISION";
   lrn?: string;
   gradeLevel?: string;
   section?: string;
@@ -9,6 +9,7 @@ export interface Child {
   classAdviser?: string;
   dateSubmitted?: string;
   remarks?: string;
+  missingDocuments?: string[];
   uploadedFiles?: Array<{ name: string; url?: string }>;
 }
 

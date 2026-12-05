@@ -37,6 +37,7 @@ import { NavbarPrincipal } from '@/components/principal/NavbarPrincipal';
 import { Subjects } from '@/Pages/principal-pages/Subjects';
 import { StudentList } from '@/Pages/principal-pages/StudentList';
 import { StudentAddModal } from '@/Pages/principal-pages/StudentAddModal';
+import { InlineAddSection } from '@/Pages/principal-pages/InlineAddSection';
 import { ActionConfirmationModal } from '@/components/general/ActionConfirmationModal';
 import { downloadStudentListTemplate, uploadStudentList } from '@/Pages/principal-pages/services/fileService';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
@@ -104,6 +105,7 @@ export const ManageClassLists = () => {
     filterClasses,
     reloadClasses,
     reloadSubjects,
+    reloadSections,
   } = useClassData();
 
   // The class list is paginated, so load every class to know which advisers are taken.
@@ -515,10 +517,10 @@ export const ManageClassLists = () => {
     ]);
   };
 
-  const handleDownloadStudentTemplate = async () => {
+  const handleDownloadStudentTemplate = async (format: 'xlsx' | 'csv') => {
     setIsDownloadingStudentTemplate(true);
     try {
-      await downloadStudentListTemplate();
+      await downloadStudentListTemplate(format);
     } catch (error) {
       showError(
         error instanceof Error
@@ -851,6 +853,15 @@ export const ManageClassLists = () => {
               <p className="text-sm text-red-600">No sections available for this grade level</p>
             ) : null}
             <FormInputError message={addFormErrors.section} />
+            <InlineAddSection
+              gradeLevelId={gradeLevels.find((item) => item.name === addFormData.gradeLevel)?.id}
+              disabled={isSubmitting}
+              onCreated={async (name) => {
+                await reloadSections();
+                setAddFormData((current) => ({ ...current, section: name }));
+                setAddFormErrors((current) => ({ ...current, section: '' }));
+              }}
+            />
 
             {/* School Year Start */}
             <Select 
@@ -1058,6 +1069,14 @@ export const ManageClassLists = () => {
                 ))}
               </SelectContent>
             </Select>
+            <InlineAddSection
+              gradeLevelId={gradeLevels.find((item) => item.name === editFormData.gradeLevel)?.id}
+              disabled={isSubmitting}
+              onCreated={async (name) => {
+                await reloadSections();
+                setEditFormData((current) => ({ ...current, section: name }));
+              }}
+            />
 
             {/* School Year Start */}
             <Select 

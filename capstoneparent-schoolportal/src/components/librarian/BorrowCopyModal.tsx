@@ -8,6 +8,7 @@ import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial } from "@/lib/api/types";
 
+import { BTN_PRIMARY } from "@/components/librarian/styles";
 interface BorrowCopyModalProps {
   onClose: () => void;
   material: LearningMaterial;
@@ -72,7 +73,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
                   <Button
                     type="button"
                     onClick={() => setSelectedCopyId(copy.copy_id)}
-                    className="bg-(--button-green) text-white hover:bg-(--button-hover-green)"
+                    className={BTN_PRIMARY}
                   >
                     Borrow
                   </Button>

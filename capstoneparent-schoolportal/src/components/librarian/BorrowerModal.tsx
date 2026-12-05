@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import type { BorrowerLookupResult } from '@/lib/api/types';
 import { Loader } from '../ui/Loader';
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface BorrowerModalProps {
 	onClose: () => void;
 	onConfirm?: (borrower: BorrowerLookupResult) => void | Promise<void>;
@@ -94,6 +95,8 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 		try {
 			await onConfirm?.(chosenBorrower);
 			onClose();
+		} catch {
+			// apiFetch already showed the error; keep the modal open.
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -112,7 +115,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 						}
 					}}
 					placeholder={placeholder}
-					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) placeholder-gray-400"
+					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
 				<div className="max-h-60 overflow-y-auto rounded-md border border-gray-200">
 					{isSearching && (
@@ -134,7 +137,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 									setSelectedBorrower(borrower);
 									setBorrowerName(borrower.display_name);
 								}}
-								className={`flex w-full items-start justify-between gap-4 px-4 py-3 text-left hover:bg-gray-50 ${
+								className={`flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none cursor-pointer ${
 									isSelected ? 'bg-green-50' : ''
 								}`}
 							>
@@ -157,7 +160,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 					<Button
 						type="button"
 						onClick={onClose}
-						className="bg-red-600 hover:bg-red-700 text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 					>
 						{cancelLabel}
 					</Button>
@@ -165,7 +168,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 						type="button"
 						onClick={() => void handleConfirm()}
 						disabled={!resolveBorrower(borrowerName) || isSubmitting}
-						className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 					>
 						{confirmLabel}
 					</Button>

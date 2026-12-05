@@ -1074,6 +1074,10 @@ export const RegisterCard = () => {
               Please wait for an administrator or teacher to check your
               registration.
             </p>
+            <p className="mt-3 text-sm font-medium text-gray-700">
+              We will email you when your registration is reviewed. If you do
+              not see it in your inbox, check your Spam or Junk folder.
+            </p>
             <div className="pt-8 text-center">
               <Button
                 type="button"

@@ -9,9 +9,12 @@ import {
 import {
   parentsApi,
   normalizeRegistration,
+  REGISTRATION_STATUS_LABELS,
+  type MissingDocumentKey,
   type ParentRegistrationStatus,
 } from "@/lib/api/parentsApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
 
 type VerificationStatus = ParentVerificationRecord["status"];
 
@@ -27,7 +30,9 @@ export const ManageParentVerification = () => {
   const [toDate, setToDate] = useState("");
   const [selectedVerificationId, setSelectedVerificationId] = useState<number | null>(null);
   const [modalRemarks, setModalRemarks] = useState("");
-  const [submittingState, setSubmittingState] = useState<"approving" | "denying" | "revoking" | null>(null);
+  const [missingDocuments, setMissingDocuments] = useState<MissingDocumentKey[]>([]);
+  const [isConfirmingReject, setIsConfirmingReject] = useState(false);
+  const [submittingState, setSubmittingState] = useState<"approving" | "revising" | "denying" | "revoking" | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const { showSuccess, showError, clearFeedback } = useApiFeedbackStore();
 
@@ -117,6 +122,8 @@ export const ManageParentVerification = () => {
     switch (status) {
       case "PENDING":
         return "text-(--status-pending)";
+      case "NEEDS_REVISION":
+        return "text-orange-600";
       case "DENIED":
         return "text-(--status-denied)";
       case "VERIFIED":
@@ -129,11 +136,21 @@ export const ManageParentVerification = () => {
   const openVerification = (verification: ParentVerificationRecord) => {
     setSelectedVerificationId(verification.id);
     setModalRemarks(verification.remarks ?? "");
+    setMissingDocuments([]);
+    // Document links are signed for 10 minutes: refetch so they are fresh on open.
+    parentsApi
+      .getRegistrationById(verification.id)
+      .then((res) => {
+        const fresh = normalizeRegistration(res.data);
+        setVerifications((prev) => prev.map((v) => (v.id === fresh.id ? fresh : v)));
+      })
+      .catch(() => undefined);
   };
 
   const closeVerification = () => {
     setSelectedVerificationId(null);
     setModalRemarks("");
+    setMissingDocuments([]);
   };
 
   const clearFilters = () => {
@@ -148,27 +165,50 @@ export const ManageParentVerification = () => {
     fromDate !== "" ||
     toDate !== "";
 
-  const updateVerification = async (nextStatus: "VERIFIED" | "DENIED") => {
+  const updateVerification = async (
+    nextStatus: "VERIFIED" | "NEEDS_REVISION" | "DENIED",
+    confirmed = false,
+  ) => {
     if (!selectedVerification) return;
-    if (nextStatus === "DENIED" && !modalRemarks.trim()) {
-      showError("Remarks are required when denying registration");
+    if (nextStatus !== "VERIFIED" && !modalRemarks.trim()) {
+      showError(
+        nextStatus === "DENIED"
+          ? "Remarks are required when rejecting a registration"
+          : "Remarks are required when requesting a revision",
+      );
+      return;
+    }
+    if (nextStatus === "NEEDS_REVISION" && missingDocuments.length === 0) {
+      showError("Select at least one missing or invalid document");
+      return;
+    }
+    if (nextStatus === "DENIED" && !confirmed) {
+      setIsConfirmingReject(true);
       return;
     }
 
-    setSubmittingState(nextStatus === "VERIFIED" ? "approving" : "denying");
+    setSubmittingState(
+      nextStatus === "VERIFIED" ? "approving" : nextStatus === "DENIED" ? "denying" : "revising",
+    );
     try {
       await parentsApi.verifyRegistration(
         selectedVerification.id,
-        { status: nextStatus, remarks: modalRemarks.trim() || undefined },
+        {
+          status: nextStatus,
+          remarks: modalRemarks.trim() || undefined,
+          missing_documents: nextStatus === "NEEDS_REVISION" ? missingDocuments : undefined,
+        },
         { skipSuccessFeedback: true },
       );
       // Reload silently so the success toast is not cleared
       await loadRegistrations(true);
       closeVerification();
       if (nextStatus === "VERIFIED") {
-        showSuccess("Registration approved. A confirmation email has been sent to the parent.");
+        showSuccess("Registration approved. A confirmation email is being sent to the parent.");
+      } else if (nextStatus === "DENIED") {
+        showSuccess("Registration rejected. A notification email is being sent to the parent.");
       } else {
-        showSuccess("Registration denied. A notification email has been sent to the parent.");
+        showSuccess("Revision requested. The parent will see the flagged documents in the portal.");
       }
     } catch (error) {
       showError(
@@ -191,7 +231,7 @@ export const ManageParentVerification = () => {
       await parentsApi.revokeRegistration(selectedVerification.id, modalRemarks.trim());
       await loadRegistrations(true);
       closeVerification();
-      showSuccess("Verification revoked. The parent has been notified by email.");
+      showSuccess("Verification revoked. A notification email is being sent to the parent.");
     } catch (error) {
       showError(error instanceof Error ? error.message : "Failed to revoke verification");
     } finally {
@@ -227,13 +267,18 @@ export const ManageParentVerification = () => {
                     className: "text-(--status-pending)",
                   },
                   {
+                    value: "NEEDS_REVISION",
+                    label: "Needs Revision",
+                    className: "text-orange-600",
+                  },
+                  {
                     value: "DENIED",
-                    label: "Denied",
+                    label: "Rejected",
                     className: "text-(--status-denied)",
                   },
                   {
                     value: "VERIFIED",
-                    label: "Verified",
+                    label: "Approved",
                     className: "text-(--status-verified)",
                   },
                 ]}
@@ -322,7 +367,7 @@ export const ManageParentVerification = () => {
                       <td className={`px-6 py-4 font-bold ${getStatusColor(verification.status)}`}>
                         {verification.status === "PENDING"
                           ? "Pending Verification"
-                          : verification.status}
+                          : REGISTRATION_STATUS_LABELS[verification.status]}
                       </td>
                       <td className="px-6 py-4">{formatDate(verification.submittedAt)}</td>
                     </tr>
@@ -339,11 +384,27 @@ export const ManageParentVerification = () => {
         verification={selectedVerification}
         remarks={modalRemarks}
         submittingState={submittingState}
+        missingDocuments={missingDocuments}
         onRemarksChange={setModalRemarks}
+        onMissingDocumentsChange={setMissingDocuments}
         onApprove={() => void updateVerification("VERIFIED")}
+        onRequestRevision={() => void updateVerification("NEEDS_REVISION")}
         onDeny={() => void updateVerification("DENIED")}
         onRevoke={() => void revokeVerification()}
         onClose={closeVerification}
+      />
+
+      <ActionConfirmationModal
+        isOpen={isConfirmingReject}
+        onClose={() => setIsConfirmingReject(false)}
+        onConfirm={() => {
+          setIsConfirmingReject(false);
+          void updateVerification("DENIED", true);
+        }}
+        title="Reject Registration"
+        message="Rejecting is final. The parent cannot resubmit this registration. Use Needs Revision if documents only need fixing."
+        confirmLabel="Reject"
+        confirmVariant="destructive"
       />
     </div>
   );

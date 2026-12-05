@@ -10,7 +10,12 @@ import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { useParentStore } from "@/lib/store/parentStore";
 import { useAuthStore } from "@/lib/store/authStore";
 import { usersApi } from "@/lib/api/usersApi";
-import type { ParentRegistrationEntry } from "@/lib/api/parentsApi";
+import {
+  REGISTRATION_STATUS_LABELS,
+  missingDocumentLabel,
+  type ParentRegistrationEntry,
+  type ParentRegistrationStatus,
+} from "@/lib/api/parentsApi";
 import { validateFiles } from "@/lib/fileValidation";
 import { resolveMediaUrl, wasFeedbackShown } from "@/lib/api/base";
 import type { StudentSearchResult } from "@/lib/api";
@@ -30,14 +35,18 @@ interface ChildCard {
   // For pending/denied — comes from the registration record
   date_submitted?: string;
   remarks?: string | null;
+  missing_documents?: string[];
   uploadedFiles?: { name: string; url?: string }[];
   pr_id?: number;
 }
 
+const statusLabel = (status: string) =>
+  REGISTRATION_STATUS_LABELS[status as ParentRegistrationStatus] ?? status;
+
 export const ParentView = () => {
   const navigate = useNavigate();
   const { showError, clearFeedback, showSuccess } = useApiFeedbackStore();
-  const { children, registrations, fetchChildren, setActiveChild, submitRegistration, resubmitRegistration, loading } = useParentStore();
+  const { children, registrations, fetchChildren, fetchMyRegistrations, setActiveChild, submitRegistration, resubmitRegistration, loading } = useParentStore();
   
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
@@ -95,6 +104,7 @@ export const ParentView = () => {
         status: reg.status,
         date_submitted: reg.submitted_at,
         remarks: reg.remarks,
+        missing_documents: reg.missing_documents ?? [],
         uploadedFiles: reg.files.map(({ file }) => ({
           name: file.file_name,
           url: file.file_path ? resolveMediaUrl(file.file_path) : undefined,
@@ -132,6 +142,8 @@ export const ParentView = () => {
         return "text-[#4caf50] font-bold";
       case "PENDING":
         return "text-[#fbc02d] font-bold";
+      case "NEEDS_REVISION":
+        return "text-orange-600 font-bold";
       case "DENIED":
         return "text-[#d32f2f] font-bold";
       default:
@@ -144,10 +156,11 @@ export const ParentView = () => {
       (pendingUploads.parentBirthCertificate || pendingUploads.governmentId)
   );
 
-  // Files are optional on resubmission (the parent may only be fixing profile details),
-  // but a name and contact number are still required.
+  // Resubmitting a Needs Revision registration needs at least one new document
+  // plus the profile fields.
   const isDeniedFormValid = Boolean(
-    deniedProfile.fname.trim() &&
+    deniedUploads.length > 0 &&
+      deniedProfile.fname.trim() &&
       deniedProfile.lname.trim() &&
       deniedProfile.contact_num.trim() &&
       deniedProfile.address.trim()
@@ -311,8 +324,16 @@ export const ParentView = () => {
     }
   };
 
+  // Re-read the active card from the latest registrations so document links
+  // (signed for 10 minutes) are the ones from the most recent fetch.
+  const activeCard =
+    allCards.find(
+      (c) => c.pr_id === activeLocalChild?.pr_id && c.student_id === activeLocalChild?.student_id,
+    ) ?? activeLocalChild;
+
   const handleChildCardClick = (card: ChildCard) => {
     setActiveLocalChild(card);
+    if (card.pr_id) void fetchMyRegistrations();
 
     if (card.status === "VERIFIED" || card.status === "ENROLLED") {
       // Cast back to ParentChild shape for the store
@@ -327,7 +348,7 @@ export const ParentView = () => {
       return;
     }
 
-    if (card.status === "DENIED") {
+    if (card.status === "DENIED" || card.status === "NEEDS_REVISION") {
       setIsDeniedModalOpen(true);
     }
   };
@@ -360,7 +381,9 @@ export const ParentView = () => {
             <ul className="space-y-1 text-sm list-disc pl-6 leading-relaxed">
               <li>Parents need to register their child first and wait for verification before they can access the child's class schedule, grades, and library records.</li>
               <li>You can also select a child with a Pending registration status to view further details of your application.</li>
-              <li>If your registration is denied, please select that child to view further details.</li>
+              <li>If your registration needs revision, select that child to see which documents to re-upload and resubmit.</li>
+              <li>A rejected registration is final and cannot be resubmitted.</li>
+              <li>Updates are sent by email. If you do not see them, check your Spam or Junk folder.</li>
             </ul>
           </div>
 
@@ -411,7 +434,7 @@ export const ParentView = () => {
                     <span
                       className={`text-sm tracking-wide uppercase ${getStatusBadgeColor(status)}`}
                     >
-                      {status}
+                      {statusLabel(status)}
                     </span>
                   </div>
 
@@ -458,8 +481,8 @@ export const ParentView = () => {
                     </div>
                   )}
 
-                  {/* Child Details - Denied Status */}
-                  {status === "DENIED" && (
+                  {/* Child Details - Rejected / Needs Revision Status */}
+                  {(status === "DENIED" || status === "NEEDS_REVISION") && (
                     <div className="text-sm space-y-1 text-black">
                       <p>
                         <span className="font-bold">Date Submitted:</span>{" "}
@@ -469,6 +492,12 @@ export const ParentView = () => {
                         <p>
                           <span className="font-bold">Remarks:</span>{" "}
                           {card.remarks}
+                        </p>
+                      )}
+                      {status === "NEEDS_REVISION" && (card.missing_documents?.length ?? 0) > 0 && (
+                        <p>
+                          <span className="font-bold">Re-upload:</span>{" "}
+                          {card.missing_documents!.map(missingDocumentLabel).join(", ")}
                         </p>
                       )}
                     </div>
@@ -499,17 +528,17 @@ export const ParentView = () => {
 
       <PendingDetailsModal
         isOpen={isPendingModalOpen}
-        child={activeLocalChild?.status === "PENDING" ? {
-          id: String(activeLocalChild.student_id),
-          name: `${activeLocalChild.fname} ${activeLocalChild.lname}`,
+        child={activeCard?.status === "PENDING" ? {
+          id: String(activeCard.student_id),
+          name: `${activeCard.fname} ${activeCard.lname}`,
           status: "PENDING",
-          dateSubmitted: activeLocalChild.date_submitted
-            ? new Date(activeLocalChild.date_submitted).toLocaleDateString()
+          dateSubmitted: activeCard.date_submitted
+            ? new Date(activeCard.date_submitted).toLocaleDateString()
             : undefined,
-          remarks: activeLocalChild.remarks ?? undefined,
-          uploadedFiles: activeLocalChild.uploadedFiles,
+          remarks: activeCard.remarks ?? undefined,
+          uploadedFiles: activeCard.uploadedFiles,
         } : null}
-        files={(activeLocalChild?.uploadedFiles ?? []).map((doc) => ({ name: doc.name, url: doc.url }))}
+        files={(activeCard?.uploadedFiles ?? []).map((doc) => ({ name: doc.name, url: doc.url }))}
         selectedPreviewName={selectedPreviewName}
         selectedPreviewUrl={selectedPreviewUrl}
         onPreview={handlePendingPreview}
@@ -522,15 +551,16 @@ export const ParentView = () => {
 
       <DeniedDetailsModal
         isOpen={isDeniedModalOpen}
-        child={activeLocalChild?.status === "DENIED" ? {
-          id: String(activeLocalChild.student_id),
-          name: `${activeLocalChild.fname} ${activeLocalChild.lname}`,
-          status: "DENIED",
-          dateSubmitted: activeLocalChild.date_submitted
-            ? new Date(activeLocalChild.date_submitted).toLocaleDateString()
+        child={activeCard && (activeCard.status === "DENIED" || activeCard.status === "NEEDS_REVISION") ? {
+          id: String(activeCard.student_id),
+          name: `${activeCard.fname} ${activeCard.lname}`,
+          status: activeCard.status,
+          dateSubmitted: activeCard.date_submitted
+            ? new Date(activeCard.date_submitted).toLocaleDateString()
             : undefined,
-          remarks: activeLocalChild.remarks ?? undefined,
-          uploadedFiles: activeLocalChild.uploadedFiles,
+          remarks: activeCard.remarks ?? undefined,
+          missingDocuments: activeCard.missing_documents,
+          uploadedFiles: activeCard.uploadedFiles,
         } : null}
         deniedUploads={deniedUploads}
         isFormValid={isDeniedFormValid}

@@ -5,6 +5,7 @@ import { Modal } from '../ui/modal';
 import { Button } from '../ui/button';
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface AddBookCopyModalProps {
 	onClose: () => void;
 	bookTitle?: string;
@@ -56,7 +57,7 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 							type="button"
 							onClick={() => setIsAddNumberModalOpen(true)}
 							disabled={isSaving}
-							className="bg-(--button-green) hover:bg-(--button-hover-green) text-white"
+							className={BTN_PRIMARY}
 						>
 							<Plus className="h-4 w-4" />
 							Add Copy
@@ -74,7 +75,7 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 								type="button"
 								onClick={() => setQuantity(0)}
 								disabled={isSaving}
-								className="cursor-pointer text-sm font-semibold text-red-600 hover:text-red-700"
+								className="cursor-pointer text-sm font-semibold text-red-600 transition-colors hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								Clear
 							</button>
@@ -85,7 +86,7 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 							type="button"
 							onClick={onClose}
 							disabled={isSaving}
-							className="bg-gray-400 hover:bg-gray-500 text-white px-8 py-3 text-lg rounded-full"
+							className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 						>
 							Cancel
 						</Button>
@@ -93,7 +94,7 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 							type="button"
 							onClick={handleSave}
 							disabled={isSaving || quantity === 0}
-							className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full disabled:opacity-50"
+							className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 						>
 							{isSaving ? `Saving ${copyLabel(quantity)}...` : `Save ${itemLabel} Copies`}
 						</Button>

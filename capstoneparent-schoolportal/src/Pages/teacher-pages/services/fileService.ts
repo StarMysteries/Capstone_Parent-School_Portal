@@ -74,9 +74,18 @@ const errorFromResponse = async (response: Response, fallback: string): Promise<
 
 // Download functions
 // When clist_id is given the server pre-fills the template with the class's students and subjects.
-export const downloadGradeSheetTemplate = async (clist_id?: number) => {
+// A CSV holds a single sheet, so grades and attendance are downloaded separately.
+export type CsvSheet = 'grades' | 'attendance';
+
+export const downloadGradeSheetTemplate = async (clist_id?: number, csvSheet?: CsvSheet) => {
   try {
-    const query = clist_id ? `?clist_id=${clist_id}` : '';
+    const params = new URLSearchParams();
+    if (clist_id) params.set('clist_id', String(clist_id));
+    if (csvSheet) {
+      params.set('format', 'csv');
+      params.set('sheet', csvSheet);
+    }
+    const query = params.size ? `?${params}` : '';
     const response = await apiFetch<TemplateDownloadResponse>(`/classes/grade-sheet-template${query}`, {
       method: 'GET',
     });
@@ -207,9 +216,12 @@ export const uploadSubjectGradeSheet = async (srecord_id: number, file: File) =>
 };
 
 // When srecord_id is given the server pre-fills the template with the subject's students.
-export const downloadSubjectGradeSheetTemplate = async (srecord_id?: number) => {
+export const downloadSubjectGradeSheetTemplate = async (srecord_id?: number, csv = false) => {
   try {
-    const query = srecord_id ? `?srecord_id=${srecord_id}` : '';
+    const params = new URLSearchParams();
+    if (srecord_id) params.set('srecord_id', String(srecord_id));
+    if (csv) params.set('format', 'csv');
+    const query = params.size ? `?${params}` : '';
     const response = await apiFetch<TemplateDownloadResponse>(`/classes/subject-grade-sheet-template${query}`, {
       method: 'GET',
     });

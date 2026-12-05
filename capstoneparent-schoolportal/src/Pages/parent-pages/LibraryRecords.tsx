@@ -6,6 +6,10 @@ import { useParentStore } from "@/lib/store/parentStore";
 import { parentsApi } from "@/lib/api/parentsApi";
 import { useNavigate } from "react-router-dom";
 
+// Overdue is a calendar-date comparison in school time; due today is not overdue.
+const manilaDate = (value: string | Date) =>
+  new Date(value).toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+
 export const LibraryRecords = () => {
   const navigate = useNavigate();
   const { activeChild, children, setActiveChild } = useParentStore();
@@ -52,7 +56,7 @@ export const LibraryRecords = () => {
 
   const filteredRecords = records.filter((rec) => {
     const matchesSearch = rec.copy?.item?.item_name?.toLowerCase().includes(searchQuery.toLowerCase());
-    const status = rec.returned_at ? "RETURNED" : (new Date(rec.due_at) < new Date() ? "OVERDUE" : "BORROWED");
+    const status = rec.returned_at ? "RETURNED" : (manilaDate(rec.due_at) < manilaDate(new Date()) ? "OVERDUE" : "BORROWED");
     const matchesStatus = statusFilter === "all" || status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -194,7 +198,7 @@ export const LibraryRecords = () => {
                   </thead>
                   <tbody>
                     {filteredRecords.map((rec) => {
-                      const status = rec.returned_at ? "RETURNED" : (new Date(rec.due_at) < new Date() ? "OVERDUE" : "BORROWED");
+                      const status = rec.returned_at ? "RETURNED" : (manilaDate(rec.due_at) < manilaDate(new Date()) ? "OVERDUE" : "BORROWED");
                       return (
                         <tr key={rec.mbr_id} className="hover:bg-gray-50">
                           <td className="border border-gray-400 px-3 py-3">

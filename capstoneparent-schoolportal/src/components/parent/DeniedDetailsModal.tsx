@@ -1,5 +1,6 @@
 import { X, Trash2, Loader2 } from "lucide-react";
 import type { Child } from "./parentModalTypes";
+import { missingDocumentLabel } from "@/lib/api/parentsApi";
 
 export interface DeniedProfileForm {
   fname: string;
@@ -40,6 +41,8 @@ export const DeniedDetailsModal = ({
   onProfileChange,
 }: DeniedDetailsModalProps) => {
   if (!isOpen || !child) return null;
+  // Only Needs Revision can be resubmitted; Rejected is final.
+  const canResubmit = child.status === "NEEDS_REVISION";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
@@ -63,7 +66,12 @@ export const DeniedDetailsModal = ({
             Student name: <span className="font-bold">{child.name}</span>
           </p>
           <p>
-            Status: <span className="text-red-600 font-bold">DENIED</span>
+            Status:{" "}
+            {canResubmit ? (
+              <span className="text-orange-600 font-bold">NEEDS REVISION</span>
+            ) : (
+              <span className="text-red-600 font-bold">REJECTED</span>
+            )}
           </p>
           <p>
             Date Submitted: {child.dateSubmitted || "-"}
@@ -71,8 +79,26 @@ export const DeniedDetailsModal = ({
           <p className="leading-tight">
             Remarks: {child.remarks || "No remarks provided."}
           </p>
+          {canResubmit && (child.missingDocuments?.length ?? 0) > 0 && (
+            <div className="leading-tight">
+              <p>Please re-upload:</p>
+              <ul className="list-disc pl-8 font-bold text-orange-700">
+                {child.missingDocuments!.map((doc) => (
+                  <li key={doc}>{missingDocumentLabel(doc)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {!canResubmit && (
+            <p className="text-lg italic text-gray-700">
+              This decision is final and cannot be resubmitted. Please contact the school if you
+              have questions.
+            </p>
+          )}
         </div>
 
+        {canResubmit && (
+          <>
         <div className="text-2xl font-normal mb-4 text-black">Your Information:</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
           {([
@@ -94,7 +120,7 @@ export const DeniedDetailsModal = ({
         </div>
 
         <div className="text-2xl font-normal mb-6 text-black">
-          Uploaded Files (optional):
+          Upload Files (at least one required):
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-8 mb-8">
@@ -169,6 +195,8 @@ export const DeniedDetailsModal = ({
             )}
           </button>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

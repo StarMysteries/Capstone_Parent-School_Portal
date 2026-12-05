@@ -18,6 +18,7 @@ import type { LearningMaterial, LibraryCategory } from "@/lib/api/types";
 import { formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
 
+import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
 export const ManageLearningResources = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -127,9 +128,9 @@ export const ManageLearningResources = () => {
         <main className="mx-auto max-w-6xl px-4 py-12">
           <div className="rounded-lg bg-white p-8 shadow-md">
             <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <h1 className="text-3xl font-bold">Manage Learning Resources</h1>
+              <h1 className="text-3xl font-bold">Manage Learning Materials</h1>
               <Button
-                className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"
+                className={`${BTN_PRIMARY} ${BTN_PAGE}`}
                 onClick={() => setIsAddLearningResourceModalOpen(true)}
               >
                 Add Item
@@ -143,13 +144,13 @@ export const ManageLearningResources = () => {
                   placeholder="Search item..."
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  className="rounded-md border border-gray-300 py-2 pl-10 pr-4 focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className={`${INPUT_CLS} py-2 pl-10 pr-4`}
                 />
               </div>
 
               <div className="flex gap-2">
                 <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Category" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -166,7 +167,7 @@ export const ManageLearningResources = () => {
                 </Select>
 
                 <Select value={gradeFilter} onValueChange={setGradeFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Grade Level" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -181,7 +182,7 @@ export const ManageLearningResources = () => {
                 {hasActiveFilters ? (
                   <Button
                     type="button"
-                    className="bg-(--status-inactive) text-white hover:brightness-110"
+                    className={BTN_DANGER}
                     onClick={() => {
                       setSearchQuery("");
                       setCategoryFilter("all");
@@ -201,7 +202,7 @@ export const ManageLearningResources = () => {
                 filteredResources.map((resource) => (
                   <div
                     key={resource.item_id}
-                    className="cursor-pointer border-b border-gray-200 px-4 py-4 last:border-b-0 hover:bg-gray-50"
+                    className={LIST_ROW}
                     onClick={() => {
                       setSelectedResourceId(resource.item_id);
                       setIsLearningResourceCopyModalOpen(true);
@@ -221,7 +222,7 @@ export const ManageLearningResources = () => {
                             event.stopPropagation();
                             handleOpenEditLearningResourceModal(resource.item_id);
                           }}
-                          className="box-content cursor-pointer rounded-md p-1.5 text-(--button-green) transition-colors hover:bg-green-100 hover:text-(--button-hover-green)"
+                          className={ICON_BTN}
                           size={18}
                         />
                       </div>

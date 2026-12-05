@@ -9,6 +9,7 @@ import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial, MaterialCopy } from "@/lib/api/types";
 
+import { BTN_DANGER, BTN_PRIMARY } from "@/components/librarian/styles";
 interface BookCopyModalProps {
   onClose: () => void;
   material: LearningMaterial;
@@ -80,7 +81,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
             <Button
               type="button"
               onClick={() => setIsAddCopyModalOpen(true)}
-              className="bg-(--button-green) text-white hover:bg-(--button-hover-green)"
+              className={BTN_PRIMARY}
             >
               <Plus className="h-4 w-4" />
               Add Copy
@@ -106,6 +107,19 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
               <option value="LOST">Lost</option>
               <option value="GIVEN">Given</option>
             </select>
+            {search.trim() !== "" || filterStatus !== "Status" ? (
+              <Button
+                type="button"
+                className={BTN_DANGER}
+                onClick={() => {
+                  setSearch("");
+                  setFilterStatus("Status");
+                  setPage(1);
+                }}
+              >
+                Reset Filters
+              </Button>
+            ) : null}
           </div>
 
           <div className="space-y-3">
@@ -153,7 +167,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
         <AddBookCopyModal
           onClose={() => setIsAddCopyModalOpen(false)}
           bookTitle={material.item_name}
-          itemLabel={material.item_type === "Book" ? "Book" : "Learning Resource"}
+          itemLabel={material.item_type === "Book" ? "Book" : "Learning Material"}
           onAddCopies={handleAddCopies}
         />
       )}

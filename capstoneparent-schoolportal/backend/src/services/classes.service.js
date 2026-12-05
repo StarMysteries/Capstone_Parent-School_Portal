@@ -1,7 +1,11 @@
 const { Prisma } = require("@prisma/client");
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
-const { normalizeSubjectTitle } = require("../utils/importValidation");
+const {
+  normalizeSubjectTitle,
+  describeIdentityMismatch,
+  describeLrnProblem,
+} = require("../utils/importValidation");
 const { applyFileReplacement, refreshSignedUrl } = require("../utils/supabaseStorage");
 const {
   createZipBuffer,
@@ -418,6 +422,11 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
       );
       continue;
     }
+    const lrnProblem = describeLrnProblem(lrn);
+    if (lrnProblem) {
+      failures.push(createFailure({ ...base, field: "LRN Number", reason: lrnProblem }));
+      continue;
+    }
 
     const parsed = readRowGrades(row);
     if (!parsed.grades) {
@@ -437,7 +446,7 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
     }
     firstRowByLrn.set(lrn, row?.rowNumber);
 
-    candidates.push({ lrn, base, ...parsed.grades });
+    candidates.push({ lrn, base, name: row.name, sex: row.sex, ...parsed.grades });
   }
 
   const emptyPrepared = {
@@ -454,7 +463,7 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
 
   const students = await prisma.student.findMany({
     where: { lrn_number: { in: candidates.map((row) => row.lrn) } },
-    select: { student_id: true, lrn_number: true },
+    select: { student_id: true, lrn_number: true, fname: true, lname: true, sex: true },
     orderBy: { syear_start: "asc" },
   });
   // The same LRN can exist for several school years: prefer the record in scope, else the latest year.
@@ -488,6 +497,7 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
   );
 
   const prepared = emptyPrepared;
+  const studentById = new Map(students.map((student) => [student.student_id, student]));
 
   for (const row of candidates) {
     const student_id = studentIdByLrn.get(row.lrn);
@@ -509,6 +519,12 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
           reason: `Student is not enrolled in ${scopeLabel}.`,
         }),
       );
+      continue;
+    }
+
+    const mismatch = describeIdentityMismatch(studentById.get(student_id), row);
+    if (mismatch) {
+      failures.push(createFailure({ ...row.base, ...mismatch }));
       continue;
     }
 
@@ -761,7 +777,7 @@ const loadClassForImport = async (classId, user) => {
 const loadClassStudentsForImport = (classId) =>
   prisma.student.findMany({
     where: { class_lists: { some: { clist_id: classId } } },
-    select: { student_id: true, fname: true, lname: true, lrn_number: true },
+    select: { student_id: true, fname: true, lname: true, lrn_number: true, sex: true },
   });
 
 const buildNameLookup = (students, valueOf) => {
@@ -810,6 +826,11 @@ const prepareClassGradeImport = async (classId, rows, changedBy) => {
     classStudents.map((s) => String(s.lrn_number ?? "").trim()).filter(Boolean),
   );
   const lrnByName = buildNameLookup(classStudents, (student) => student.lrn_number);
+  const classStudentByLrn = new Map(
+    classStudents.map((student) => [String(student.lrn_number ?? "").trim(), student]),
+  );
+  // The adviser sheet yields one row per subject: report each sheet row's mismatch once.
+  const mismatchedRows = new Set();
 
   const failures = [];
   const unknownSubjects = new Set();
@@ -893,6 +914,12 @@ const prepareClassGradeImport = async (classId, rows, changedBy) => {
       resolvedLrn = byName;
     }
 
+    const lrnProblem = describeLrnProblem(resolvedLrn);
+    if (lrnProblem) {
+      failures.push(createFailure({ ...base, field: "LRN Number", reason: lrnProblem }));
+      continue;
+    }
+
     if (!allowedLrns.has(String(resolvedLrn).trim())) {
       failures.push(
         createFailure({
@@ -901,6 +928,19 @@ const prepareClassGradeImport = async (classId, rows, changedBy) => {
           reason: "Student is not enrolled in this class.",
         }),
       );
+      continue;
+    }
+
+    // A name-resolved row already matched by name; only its sex still needs checking.
+    const mismatch = describeIdentityMismatch(classStudentByLrn.get(String(resolvedLrn).trim()), {
+      name: row.lrn ? row.name : "",
+      sex: row.sex,
+    });
+    if (mismatch) {
+      if (!mismatchedRows.has(row.rowNumber)) {
+        mismatchedRows.add(row.rowNumber);
+        failures.push(createFailure({ ...base, ...mismatch }));
+      }
       continue;
     }
 
@@ -954,6 +994,7 @@ const prepareAttendanceImport = async (rows, classId) => {
       .map((student) => [String(student.lrn_number), student.student_id]),
   );
   const studentIdByName = buildNameLookup(classStudents, (student) => student.student_id);
+  const studentById = new Map(classStudents.map((student) => [student.student_id, student]));
 
   const existingRecords =
     classStudents.length === 0
@@ -998,6 +1039,12 @@ const prepareAttendanceImport = async (rows, classId) => {
       continue;
     }
 
+    const lrnProblem = describeLrnProblem(lrn);
+    if (lrnProblem) {
+      failures.push(createFailure({ ...base, field: "LRN Number", reason: lrnProblem }));
+      continue;
+    }
+
     const studentId = lrn
       ? studentIdByLrn.get(lrn)
       : studentIdByName.get(normalizeAttendanceStudentName(name));
@@ -1022,6 +1069,15 @@ const prepareAttendanceImport = async (rows, classId) => {
             : "No student with this name is enrolled in this class.",
         }),
       );
+      continue;
+    }
+
+    const mismatch = describeIdentityMismatch(studentById.get(studentId), {
+      name: lrn ? name : "",
+      sex: row.sex,
+    });
+    if (mismatch) {
+      failures.push(createFailure({ ...base, ...mismatch }));
       continue;
     }
 
@@ -1934,7 +1990,7 @@ const classesService = {
     const classMembership = await prisma.classListStudent.findFirst({
       where: {
         clist_id: { in: classIds },
-        student_id,
+        student_id: studentId,
       },
     });
 
@@ -2176,6 +2232,34 @@ const classesService = {
     });
   },
 
+  // Class roster, schedule and report-card export: Teachers only for classes they advise.
+  async authorizeClassAdviser(classId, user) {
+    if (isPrivilegedImporter(user)) return;
+    const classData = await prisma.classList.findUnique({
+      where: { clist_id: classId },
+      select: { class_adviser: true },
+    });
+    if (!classData) throw httpError(404, "Class not found");
+    if (classData.class_adviser !== user.user_id) throw forbidden();
+  },
+
+  // Subject roster: the subject teacher, or the adviser of a class that has the subject.
+  async authorizeSubjectRoster(srecord_id, user) {
+    if (isPrivilegedImporter(user)) return;
+    const subject = await prisma.subjectRecord.findUnique({
+      where: { srecord_id },
+      select: {
+        subject_teacher: true,
+        class_lists: { select: { class_list: { select: { class_adviser: true } } } },
+      },
+    });
+    if (!subject) throw httpError(404, "Subject record not found");
+    const allowed =
+      subject.subject_teacher === user.user_id ||
+      subject.class_lists.some((item) => item.class_list.class_adviser === user.user_id);
+    if (!allowed) throw forbidden();
+  },
+
   async authorizeClassImport(classId, user) {
     return loadClassForImport(classId, user);
   },
@@ -2216,7 +2300,7 @@ const classesService = {
     const subjectRecord = await this.authorizeSubjectImport(srecord_id, user);
     const students = await prisma.student.findMany({
       where: { subject_records: { some: { srecord_id } } },
-      select: { student_id: true, fname: true, lname: true, lrn_number: true },
+      select: { student_id: true, fname: true, lname: true, lrn_number: true, sex: true },
     });
     return { students, subjectName: subjectRecord.subject_name };
   },
@@ -2389,7 +2473,7 @@ const classesService = {
         continue;
       }
       if (!LRN_PATTERN.test(lrn)) {
-        fail("LRN Number", `LRN must be exactly 12 digits (got "${lrn}").`);
+        fail("LRN Number", describeLrnProblem(lrn) ?? `LRN must be exactly 12 digits (got "${lrn}").`);
         continue;
       }
       if (!fname) {
@@ -2503,6 +2587,17 @@ const classesService = {
         };
 
         if (existingStudent) {
+          const mismatch = describeIdentityMismatch(existingStudent, row);
+          if (mismatch) {
+            failures.push(
+              createFailure({ row: row.rowNumber, identifier: row.lrn_number, ...mismatch }),
+            );
+            continue;
+          }
+          // Identity matches apart from case or spacing: keep the stored spelling.
+          const { fname, lname, sex } = existingStudent;
+          Object.assign(payload, { fname, lname, sex });
+
           if (existingStudent.gl_id !== classData.gl_id) {
             failures.push(
               createFailure({
@@ -2529,9 +2624,6 @@ const classesService = {
             : await tx.student.update({
                 where: { student_id: existingStudent.student_id },
                 data: {
-                  fname: payload.fname,
-                  lname: payload.lname,
-                  sex: payload.sex,
                   syear_start: payload.syear_start,
                   syear_end: payload.syear_end,
                   status: payload.status,

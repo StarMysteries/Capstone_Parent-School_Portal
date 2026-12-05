@@ -3,14 +3,16 @@ import { Search } from "lucide-react";
 import { NavbarLibrarian } from "@/components/librarian/NavbarLibrarian";
 import BorrowCopyModal from "@/components/librarian/BorrowCopyModal";
 import { Loader } from "@/components/ui/Loader";
+import { Button } from "@/components/ui/button";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial } from "@/lib/api/types";
 import { formatGradeLevel, getBadgeColorsForString } from "@/lib/libraryHelpers";
 
+import { BTN_DANGER, INPUT_CLS, LIST_ROW } from "@/components/librarian/styles";
 const TYPE_OPTIONS = [
-  { value: "all", label: "Books & Learning Resources" },
+  { value: "all", label: "Books & Learning Materials" },
   { value: "Book", label: "Books" },
-  { value: "Learning_Resource", label: "Learning Resources" },
+  { value: "Learning_Resource", label: "Learning Materials" },
 ];
 
 export const BorrowResources = () => {
@@ -51,14 +53,14 @@ export const BorrowResources = () => {
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search book or learning resource..."
-                className="w-full rounded-md border border-gray-300 py-2 pl-10 pr-4 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+                placeholder="Search book or learning material..."
+                className={`w-full ${INPUT_CLS} py-2 pl-10 pr-4`}
               />
             </div>
             <select
               value={type}
               onChange={(event) => setType(event.target.value)}
-              className="cursor-pointer rounded-md border border-gray-300 bg-white px-4 py-2 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+              className={`cursor-pointer ${INPUT_CLS} px-4 py-2`}
             >
               {TYPE_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -66,6 +68,18 @@ export const BorrowResources = () => {
                 </option>
               ))}
             </select>
+            {search.trim() !== "" || type !== "all" ? (
+              <Button
+                type="button"
+                className={BTN_DANGER}
+                onClick={() => {
+                  setSearch("");
+                  setType("all");
+                }}
+              >
+                Reset Filters
+              </Button>
+            ) : null}
           </div>
 
           <section className="overflow-hidden rounded-lg border border-gray-200 bg-white">
@@ -77,7 +91,7 @@ export const BorrowResources = () => {
                   type="button"
                   key={m.item_id}
                   onClick={() => setSelectedId(m.item_id)}
-                  className="flex w-full cursor-pointer items-center justify-between border-b border-gray-200 px-4 py-4 text-left last:border-b-0 hover:bg-gray-50"
+                  className={`flex w-full items-center justify-between text-left ${LIST_ROW}`}
                 >
                   <span className="text-lg font-medium">{m.item_name}</span>
                   <span className="flex items-center gap-2">

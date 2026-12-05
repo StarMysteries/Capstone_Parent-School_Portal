@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Loader } from "@/components/ui/Loader";
 
+import { BTN_DANGER, BTN_PRIMARY, BTN_SM, ICON_BTN, INPUT_CLS } from "@/components/librarian/styles";
 export const ManageCategories = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
@@ -49,7 +50,7 @@ export const ManageCategories = () => {
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-6">
             <h1 className="text-3xl font-bold">Manage Categories</h1>
             <button
-              className="rounded-md bg-(--button-green) px-4 py-2 text-white font-semibold hover:bg-(--button-hover-green) transition-colors"
+              className={`${BTN_PRIMARY} ${BTN_SM}`}
               type="button"
               onClick={() => setShowAddCategoryModal(true)}
             >
@@ -63,12 +64,12 @@ export const ManageCategories = () => {
                 placeholder="Search category..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="rounded-md border border-gray-300 px-4 py-2 text-center focus-visible:ring-2 focus-visible:ring-blue-500"
+                className={`${INPUT_CLS} px-4 py-2 text-center`}
               />
               {hasActiveFilters ? (
                 <Button
                   type="button"
-                  className="bg-(--status-inactive) text-white hover:brightness-110"
+                  className={BTN_DANGER}
                   onClick={() => setSearchQuery("")}
                 >
                   Clear Filters
@@ -89,7 +90,7 @@ export const ManageCategories = () => {
                         type="button"
                         onClick={() => setEditingCategoryId(c.category_id)}
                         aria-label={`Edit ${c.category_name}`}
-                        className="cursor-pointer rounded-md p-1.5 text-(--button-green) transition-colors hover:bg-green-100 hover:text-(--button-hover-green)"
+                        className={ICON_BTN}
                       >
                         <Pencil size={18} />
                       </button>

@@ -18,6 +18,7 @@ import type { LearningMaterial, LibraryCategory, LibrarySubject } from "@/lib/ap
 import { formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
 
+import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
 export const ManageBooks = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
@@ -143,7 +144,7 @@ export const ManageBooks = () => {
             <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <h1 className="text-3xl font-bold">Manage Books</h1>
               <Button
-                className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"
+                className={`${BTN_PRIMARY} ${BTN_PAGE}`}
                 onClick={() => setIsAddBookModalOpen(true)}
               >
                 Add Book
@@ -157,13 +158,13 @@ export const ManageBooks = () => {
                   placeholder="Search book..."
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  className="rounded-md border border-gray-300 py-2 pl-10 pr-4 focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className={`${INPUT_CLS} py-2 pl-10 pr-4`}
                 />
               </div>
 
               <div className="flex gap-2">
                 <Select value={subjectFilter} onValueChange={setSubjectFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Subject" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -180,7 +181,7 @@ export const ManageBooks = () => {
                 </Select>
 
                 <Select value={gradeFilter} onValueChange={setGradeFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Grade Level" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -195,7 +196,7 @@ export const ManageBooks = () => {
                 {hasActiveFilters ? (
                   <Button
                     type="button"
-                    className="bg-(--status-inactive) text-white hover:brightness-110"
+                    className={BTN_DANGER}
                     onClick={() => {
                       setSearchQuery("");
                       setSubjectFilter("all");
@@ -215,7 +216,7 @@ export const ManageBooks = () => {
                 filteredBooks.map((book) => (
                   <div
                     key={book.item_id}
-                    className="cursor-pointer border-b border-gray-200 px-4 py-4 last:border-b-0 hover:bg-gray-50"
+                    className={LIST_ROW}
                     onClick={() => {
                       setSelectedBookId(book.item_id);
                       setIsBookCopyModalOpen(true);
@@ -235,7 +236,7 @@ export const ManageBooks = () => {
                             event.stopPropagation();
                             handleOpenEditBookModal(book.item_id);
                           }}
-                          className="box-content cursor-pointer rounded-md p-1.5 text-(--button-green) transition-colors hover:bg-green-100 hover:text-(--button-hover-green)"
+                          className={ICON_BTN}
                           size={18}
                         />
                       </div>

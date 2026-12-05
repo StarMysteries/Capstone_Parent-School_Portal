@@ -105,6 +105,7 @@ router.patch('/copies/:copyId/status',
 
 // Borrow material
 router.post('/borrow',
+  authorize('Librarian', 'Admin'),
   [
     body('copy_id').isInt(),
     body('student_id').optional().isInt(),
@@ -120,7 +121,7 @@ router.patch('/borrow/:borrowId/return',
   authorize('Librarian', 'Admin'),
   [
     param('borrowId').isInt(),
-    body('penalty_cost').optional().isDecimal(),
+    body('penalty_cost').optional().isFloat({ min: 0 }).withMessage('Fine must be zero or more'),
     body('remarks').optional()
   ],
   validate,
@@ -129,6 +130,7 @@ router.patch('/borrow/:borrowId/return',
 
 // Get borrow history
 router.get('/borrow/history',
+  authorize('Librarian', 'Admin'),
   [
     query('student_id').optional().isInt(),
     query('user_id').optional().isInt(),

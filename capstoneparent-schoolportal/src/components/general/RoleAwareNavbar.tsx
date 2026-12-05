@@ -30,14 +30,12 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     ],
     recordsItems: [
       { label: "Manage Parent Verification", to: "/manageparentverification" },
-      { label: "Manage Sections", to: "/managesections" },
       { label: "Manage Faculty Accounts", to: "/managestaffaccounts" },
       { label: "Manage Students", to: "/managestudents" },
       { label: "Manage Subjects", to: "/managesubjects" },
     ],
     recordsActivePaths: [
       "/manageparentverification",
-      "/managesections",
       "/managestaffaccounts",
       "/managestudents",
       "/managesubjects",
@@ -86,7 +84,7 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     announcementActivePaths: ANNOUNCEMENT_PATHS,
     recordsItems: [
       { label: "Manage Books", to: "/managebooks" },
-      { label: "Manage Learning Resources", to: "/managelearningresources" },
+      { label: "Manage Learning Materials", to: "/managelearningresources" },
       { label: "Borrow Resources", to: "/borrowresources" },
       { label: "Borrowed Resources", to: "/borrowedresources" },
       { label: "Manage Categories", to: "/managecategories" },

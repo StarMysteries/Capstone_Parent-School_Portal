@@ -14,7 +14,7 @@ export const CopySearch: React.FC<{
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder="Search copy number..."
-      className="w-full rounded-md border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+      className="w-full rounded-md border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors"
     />
   </div>
 );
@@ -27,7 +27,7 @@ export const CopyPager: React.FC<{
   const pages = Math.max(1, Math.ceil(total / COPIES_PER_PAGE));
   if (total <= COPIES_PER_PAGE) return null;
   const btn =
-    "inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-1 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50";
+    "inline-flex cursor-pointer items-center gap-1 rounded-md border border-gray-300 px-3 py-1 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 active:bg-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--button-green) disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
   return (
     <div className="flex items-center justify-between pt-2">
       <button type="button" className={btn} disabled={page <= 1} onClick={() => onPage(page - 1)}>

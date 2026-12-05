@@ -40,6 +40,7 @@ const STORAGE_TARGETS = {
     allowedMimeTypes: [...IMAGE_MIME_TYPES, ...PDF_MIME_TYPES],
     allowedExtensions: [...IMAGE_EXTENSIONS, ...PDF_EXTENSIONS],
     displayName: "parent docs",
+    signedUrlTtlSeconds: PARENT_DOC_URL_TTL_SECONDS,
   },
   announcements: {
     envVar: "SUPABASE_BUCKET_ANNOUNCEMENTS",
@@ -89,6 +90,9 @@ const expiresIn =
   Number.isInteger(_parsed) && _parsed > 0
     ? Math.min(_parsed, TWO_YEARS_IN_SECONDS)
     : TWO_YEARS_IN_SECONDS;
+
+// Parent identity documents always get short-lived URLs, whatever the env says.
+const PARENT_DOC_URL_TTL_SECONDS = 10 * 60;
 
 let _supabase = null;
 
@@ -143,24 +147,27 @@ const parseSupabaseStorageUrl = (fileUrl) => {
   }
 };
 
-const refreshSignedUrl = async (fileUrl) => {
+// With an explicit ttlSeconds, failures return null instead of the stored URL
+// so a long-lived URL is never handed out in place of a short one.
+const refreshSignedUrl = async (fileUrl, ttlSeconds) => {
+  const fallback = ttlSeconds ? null : fileUrl || null;
   const supabase = getClient();
   const parsedStorageRef = parseSupabaseStorageUrl(fileUrl);
 
   if (!parsedStorageRef?.bucket || !parsedStorageRef?.key) {
-    return fileUrl || null;
+    return fallback;
   }
 
   try {
     const { data, error } = await supabase.storage
       .from(parsedStorageRef.bucket)
-      .createSignedUrl(parsedStorageRef.key, Math.floor(expiresIn));
+      .createSignedUrl(parsedStorageRef.key, Math.floor(ttlSeconds || expiresIn));
 
     if (error || !data?.signedUrl) {
       console.error(
         `[supabaseStorage] Failed to refresh signed URL (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}): ${error?.message ?? "no URL returned"}`,
       );
-      return fileUrl || null;
+      return fallback;
     }
 
     return data.signedUrl;
@@ -168,7 +175,7 @@ const refreshSignedUrl = async (fileUrl) => {
     console.error(
       `[supabaseStorage] Exception while refreshing signed URL (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}): ${error?.message ?? "unknown error"}`,
     );
-    return fileUrl || null;
+    return fallback;
   }
 };
 
@@ -281,7 +288,7 @@ const uploadOne = async (file, targetKey) => {
     // Math.floor guarantees a whole integer is passed — Supabase rejects floats
     const { data: signedData, error: signedError } = await supabase.storage
       .from(target.bucket)
-      .createSignedUrl(storageKey, Math.floor(expiresIn));
+      .createSignedUrl(storageKey, Math.floor(target.signedUrlTtlSeconds || expiresIn));
 
     if (signedError || !signedData?.signedUrl) {
       // The object exists but cannot be referenced: remove it.
@@ -499,6 +506,7 @@ module.exports = {
   applyFileReplacement,
   deleteOrphanedFiles,
   refreshSignedUrl,
+  PARENT_DOC_URL_TTL_SECONDS,
   createSignedUrlForPath,
   STORAGE_TARGETS,
 };
