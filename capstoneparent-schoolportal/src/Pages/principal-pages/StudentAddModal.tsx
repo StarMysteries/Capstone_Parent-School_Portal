@@ -105,9 +105,9 @@ export const StudentAddModal = ({
     }
 
     const validation = validateFiles([file], {
-      acceptedTypes: ['.xlsx', '.csv'],
+      acceptedTypes: ['.xlsx'],
       maxSizeMB: 5,
-      label: 'student list (.xlsx or .csv)',
+      label: 'student list (.xlsx)',
     });
 
     if (!validation.valid) {
@@ -202,7 +202,7 @@ export const StudentAddModal = ({
   const handleBatchAdd = () => {
     if (!selectedClass) return;
     if (!selectedBatchFile) {
-      showError('Please choose an .xlsx or .csv file to upload.');
+      showError('Please choose an .xlsx file to upload.');
       return;
     }
     setShowBatchConfirm(true);
@@ -353,14 +353,14 @@ export const StudentAddModal = ({
 
               <TabsContent value="batch" className="space-y-4">
                 <p className="text-sm text-gray-700">
-                  Upload a student list file (.xlsx or .csv). The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>Grade Level</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>. A downloaded student list can also be uploaded as is.
+                  Upload a student list file (.xlsx). The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>Grade Level</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>. A downloaded student list can also be uploaded as is.
                 </p>
 
                 <div className="rounded-md border-2 border-dashed border-black bg-white p-4">
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".xlsx,.csv"
+                    accept=".xlsx"
                     onChange={handleBatchFileChange}
                     disabled={isSubmitting}
                     className="hidden"
@@ -376,7 +376,7 @@ export const StudentAddModal = ({
                     Select File
                   </Button>
                   <p className="mt-1 text-center text-xs text-gray-400">
-                    Accepted: .xlsx, .csv · Max file size 5MB
+                    Accepted: .xlsx · Max file size 5MB
                   </p>
 
                   <div className="mt-3 flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-3">

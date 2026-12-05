@@ -341,10 +341,10 @@ export const ManageStudents = () => {
     }
   };
 
-  const handleDownloadTemplate = async (format: "xlsx" | "csv") => {
+  const handleDownloadTemplate = async () => {
     setIsDownloadingTemplate(true);
     try {
-      await downloadStudentImportTemplate(format);
+      await downloadStudentImportTemplate();
     } catch (err) {
       showError(
         err instanceof Error
@@ -356,7 +356,7 @@ export const ManageStudents = () => {
     }
   };
 
-  const handleDownloadList = async (format: "xlsx" | "csv") => {
+  const handleDownloadList = async () => {
     setIsDownloadingList(true);
     try {
       await downloadStudentList(
@@ -365,7 +365,6 @@ export const ManageStudents = () => {
           grade_level: gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined,
           search: debouncedSearchQuery || undefined,
         },
-        format,
       );
     } catch (err) {
       showError(err instanceof Error ? err.message : "Failed to download student list");
@@ -409,24 +408,21 @@ export const ManageStudents = () => {
               <div className="flex flex-col flex-wrap gap-3 sm:flex-row sm:justify-end">
                 {canBatchAddStudents && (
                   <>
-                    {(["xlsx", "csv"] as const).map((format) => (
-                      <Button
-                        key={format}
-                        className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
-                        onClick={() => void handleDownloadList(format)}
-                        disabled={isDownloadingList}
-                      >
-                        {isDownloadingList ? (
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        ) : (
-                          <Download className="mr-2 h-4 w-4" />
-                        )}
-                        Download {format.toUpperCase()}
-                      </Button>
-                    ))}
                     <Button
                       className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
-                      onClick={() => void handleDownloadTemplate("xlsx")}
+                      onClick={() => void handleDownloadList()}
+                      disabled={isDownloadingList}
+                    >
+                      {isDownloadingList ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="mr-2 h-4 w-4" />
+                      )}
+                      Download XLSX
+                    </Button>
+                    <Button
+                      className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
+                      onClick={() => void handleDownloadTemplate()}
                       disabled={isDownloadingTemplate}
                     >
                       {isDownloadingTemplate ? (
@@ -435,14 +431,6 @@ export const ManageStudents = () => {
                         <Download className="mr-2 h-4 w-4" />
                       )}
                       {isDownloadingTemplate ? "Downloading Template..." : "Blank Template (.xlsx)"}
-                    </Button>
-                    <Button
-                      className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
-                      onClick={() => void handleDownloadTemplate("csv")}
-                      disabled={isDownloadingTemplate}
-                    >
-                      <Download className="mr-2 h-4 w-4" />
-                      Blank Template (.csv)
                     </Button>
                     <Button
                       className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"

@@ -4,9 +4,9 @@ import {
 import { classesApi } from '@/lib/api/classesApi';
 
 // Download student list template
-export const downloadStudentListTemplate = async (format: 'xlsx' | 'csv' = 'xlsx') => {
+export const downloadStudentListTemplate = async () => {
   try {
-    await downloadStudentImportTemplate(format);
+    await downloadStudentImportTemplate();
   } catch (error) {
     console.error('Error downloading template:', error);
     throw error;

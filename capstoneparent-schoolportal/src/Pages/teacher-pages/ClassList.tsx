@@ -30,7 +30,6 @@ import {
   uploadGradeAttendanceWorkbook,
   uploadClassSchedulePicture,
   uploadSubjectGradeSheet,
-  type CsvSheet,
 } from './services/fileService';
 import { fetchStudentById } from './services/api';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
@@ -228,13 +227,13 @@ export const ClassList = () => {
   const isDetailView = selectedClass !== null || selectedSubject !== null;
 
   // Download handlers
-  const handleDownloadTemplate = async (csvSheet?: CsvSheet) => {
+  const handleDownloadTemplate = async () => {
     setIsDownloadingClassTemplate(true);
     try {
       if (activeTab === 'subject' && selectedSubject) {
-        await downloadSubjectGradeSheetTemplate(selectedSubject.srecord_id, Boolean(csvSheet));
+        await downloadSubjectGradeSheetTemplate(selectedSubject.srecord_id);
       } else {
-        await downloadGradeSheetTemplate(selectedClass?.clist_id, csvSheet);
+        await downloadGradeSheetTemplate(selectedClass?.clist_id);
       }
     } catch (error) {
       showError('Failed to download template. Please try again.');
@@ -694,7 +693,7 @@ export const ClassList = () => {
                             onClick={() => setIsImportWorkbookModalOpen(true)}
                           >
                             <Upload className="mr-2 h-4 w-4" />
-                            Import Grades & Attendance (.xlsx, .csv)
+                            Import Grades & Attendance (.xlsx)
                           </Button>
                         )}
                         <Button 
@@ -736,22 +735,6 @@ export const ClassList = () => {
                                 <Download className="mr-2 h-4 w-4" />
                               )}
                               {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades & Attendance Template (.xlsx)'}
-                            </Button>
-                            <Button
-                              className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
-                              onClick={() => void handleDownloadTemplate('grades')}
-                              disabled={isDownloadingClassTemplate}
-                            >
-                              <Download className="mr-2 h-4 w-4" />
-                              Grades CSV
-                            </Button>
-                            <Button
-                              className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
-                              onClick={() => void handleDownloadTemplate('attendance')}
-                              disabled={isDownloadingClassTemplate}
-                            >
-                              <Download className="mr-2 h-4 w-4" />
-                              Attendance CSV
                             </Button>
                           </>
                         )}
@@ -945,7 +928,7 @@ export const ClassList = () => {
                         disabled={!selectedSubject?.classListIds?.[0]}
                       >
                         <Upload className="mr-2 h-4 w-4" />
-                        Import Subject Grades (.xlsx, .csv)
+                        Import Subject Grades (.xlsx)
                       </Button>
                       <Button 
                         className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
@@ -958,14 +941,6 @@ export const ClassList = () => {
                           <Download className="mr-2 h-4 w-4" />
                         )}
                         {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades Template (.xlsx)'}
-                      </Button>
-                      <Button
-                        className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
-                        onClick={() => void handleDownloadTemplate('grades')}
-                        disabled={isDownloadingClassTemplate}
-                      >
-                        <Download className="mr-2 h-4 w-4" />
-                        Grades CSV
                       </Button>
                     </div>
 
@@ -1074,7 +1049,7 @@ export const ClassList = () => {
         onClose={() => setIsImportWorkbookModalOpen(false)}
         onUpload={handleImportWorkbook}
         title={`Import ${activeTab === 'subject' ? 'Subject Grades' : 'Grades and Attendance'}`}
-        acceptedFileTypes={['.xlsx', '.csv']}
+        acceptedFileTypes={['.xlsx']}
         maxSizeMB={5}
       />
 

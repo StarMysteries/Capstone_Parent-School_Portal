@@ -128,16 +128,15 @@ export const studentsApi = {
     );
   },
 
-  getImportTemplate(format: "xlsx" | "csv" = "xlsx") {
-    const query = format === "csv" ? "?format=csv" : "";
-    return apiFetch<StudentImportTemplateResponse>(`/students/import-template${query}`, {
+  getImportTemplate() {
+    return apiFetch<StudentImportTemplateResponse>("/students/import-template", {
       method: "GET",
       headers: bearerHeaders(),
     });
   },
 
-  exportList(params: StudentExportParams, format: "xlsx" | "csv") {
-    const searchParams = new URLSearchParams({ format });
+  exportList(params: StudentExportParams) {
+    const searchParams = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value) searchParams.set(key, String(value));
     }
@@ -177,8 +176,8 @@ export const studentsApi = {
   },
 };
 
-export async function downloadStudentImportTemplate(format: "xlsx" | "csv" = "xlsx") {
-  const response = await studentsApi.getImportTemplate(format);
+export async function downloadStudentImportTemplate() {
+  const response = await studentsApi.getImportTemplate();
   const fileName = response.data.fileName || "StudentList_Template.xlsx";
   const downloadResponse = await fetch(response.data.downloadUrl);
 
@@ -190,8 +189,8 @@ export async function downloadStudentImportTemplate(format: "xlsx" | "csv" = "xl
   triggerBrowserDownload(blob, fileName);
 }
 
-export async function downloadStudentList(params: StudentExportParams, format: "xlsx" | "csv") {
-  const { data } = await studentsApi.exportList(params, format);
+export async function downloadStudentList(params: StudentExportParams) {
+  const { data } = await studentsApi.exportList(params);
   const anchor = document.createElement("a");
   anchor.href = data.downloadUrl;
   anchor.download = data.fileName;

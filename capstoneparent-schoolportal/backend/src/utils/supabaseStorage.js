@@ -33,6 +33,26 @@ const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"];
 const PDF_MIME_TYPES = ["application/pdf"];
 const PDF_EXTENSIONS = [".pdf"];
 
+// Supabase's maximum allowed expiry for signed URLs is 2 years
+const TWO_YEARS_IN_SECONDS = 2 * 365 * 24 * 60 * 60; // 63,072,000
+
+const _parsed = parseInt(
+  process.env.SUPABASE_SIGNED_URL_EXPIRES_IN ?? process.env.SIGNED_URL_EXPIRES_IN,
+  10,
+);
+const expiresIn =
+  Number.isInteger(_parsed) && _parsed > 0
+    ? Math.min(_parsed, TWO_YEARS_IN_SECONDS)
+    : TWO_YEARS_IN_SECONDS;
+
+// Parent identity documents get 7-day URLs by default (604,800s), matching pending registration TTL.
+const DEFAULT_PARENT_DOC_URL_TTL_SECONDS = 604800;
+const _parsedParentDocTtl = parseInt(process.env.PARENT_DOC_URL_TTL_SECONDS, 10);
+const PARENT_DOC_URL_TTL_SECONDS =
+  Number.isInteger(_parsedParentDocTtl) && _parsedParentDocTtl > 0
+    ? Math.min(_parsedParentDocTtl, TWO_YEARS_IN_SECONDS)
+    : DEFAULT_PARENT_DOC_URL_TTL_SECONDS;
+
 const STORAGE_TARGETS = {
   parent_docs: {
     envVar: "SUPABASE_BUCKET_PARENT",
@@ -78,21 +98,6 @@ const STORAGE_TARGETS = {
     displayName: "teacher files",
   },
 };
-
-// Supabase's maximum allowed expiry for signed URLs is 2 years
-const TWO_YEARS_IN_SECONDS = 2 * 365 * 24 * 60 * 60; // 63,072,000
-
-const _parsed = parseInt(
-  process.env.SUPABASE_SIGNED_URL_EXPIRES_IN ?? process.env.SIGNED_URL_EXPIRES_IN,
-  10,
-);
-const expiresIn =
-  Number.isInteger(_parsed) && _parsed > 0
-    ? Math.min(_parsed, TWO_YEARS_IN_SECONDS)
-    : TWO_YEARS_IN_SECONDS;
-
-// Parent identity documents always get short-lived URLs, whatever the env says.
-const PARENT_DOC_URL_TTL_SECONDS = 10 * 60;
 
 let _supabase = null;
 
@@ -196,6 +201,17 @@ const createSignedUrlForPath = async (bucket, key, ttlInSeconds = expiresIn) => 
   }
 
   return data.signedUrl;
+};
+
+/** Downloads a stored object (e.g. an .xlsx template) as a Buffer. */
+const downloadFileBuffer = async (bucket, key) => {
+  const { data, error } = await getClient().storage.from(bucket).download(key);
+  if (error || !data) {
+    throw storageUnavailableError(
+      `Download failed (bucket=${bucket}, key=${key}): ${error?.message ?? "no data returned"}`,
+    );
+  }
+  return Buffer.from(await data.arrayBuffer());
 };
 
 /**
@@ -508,5 +524,6 @@ module.exports = {
   refreshSignedUrl,
   PARENT_DOC_URL_TTL_SECONDS,
   createSignedUrlForPath,
+  downloadFileBuffer,
   STORAGE_TARGETS,
 };

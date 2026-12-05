@@ -10,9 +10,9 @@ interface StudentListProps {
   onBack: () => void;
   onRemoveStudent: (student: Student) => void;
   onAddStudent: () => void;
-  onDownloadList: (format: 'xlsx' | 'csv', search: string) => void;
+  onDownloadList: (search: string) => void;
   isDownloadingList?: boolean;
-  onDownloadTemplate: (format: 'xlsx' | 'csv') => void;
+  onDownloadTemplate: () => void;
   isDownloadingTemplate?: boolean;
 }
 
@@ -72,24 +72,21 @@ export const StudentList = ({
         </div>
 
         <div className="flex gap-3 flex-wrap">
-          {(['xlsx', 'csv'] as const).map((format) => (
-            <Button
-              key={format}
-              className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
-              onClick={() => onDownloadList(format, searchQuery)}
-              disabled={isDownloadingList}
-            >
-              {isDownloadingList ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="mr-2 h-4 w-4" />
-              )}
-              Download {format.toUpperCase()}
-            </Button>
-          ))}
           <Button
             className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
-            onClick={() => onDownloadTemplate('xlsx')}
+            onClick={() => onDownloadList(searchQuery)}
+            disabled={isDownloadingList}
+          >
+            {isDownloadingList ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Download XLSX
+          </Button>
+          <Button
+            className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
+            onClick={() => onDownloadTemplate()}
             disabled={isDownloadingTemplate}
           >
             {isDownloadingTemplate ? (
@@ -98,14 +95,6 @@ export const StudentList = ({
               <Download className="mr-2 h-4 w-4" />
             )}
             {isDownloadingTemplate ? 'Downloading Template...' : 'Blank Template (.xlsx)'}
-          </Button>
-          <Button
-            className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
-            onClick={() => onDownloadTemplate('csv')}
-            disabled={isDownloadingTemplate}
-          >
-            <Download className="mr-2 h-4 w-4" />
-            Blank Template (.csv)
           </Button>
           <Button 
             className="bg-(--button-green) hover:bg-green-700 text-white"

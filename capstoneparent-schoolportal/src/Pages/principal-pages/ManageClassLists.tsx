@@ -519,11 +519,11 @@ export const ManageClassLists = () => {
     ]);
   };
 
-  const handleDownloadStudentList = async (format: 'xlsx' | 'csv', search: string) => {
+  const handleDownloadStudentList = async (search: string) => {
     if (!selectedClass) return;
     setIsDownloadingStudentList(true);
     try {
-      await downloadStudentList({ clist_id: selectedClass.id, name_contains: search }, format);
+      await downloadStudentList({ clist_id: selectedClass.id, name_contains: search });
     } catch (error) {
       // apiFetch already reports the failure to the user.
       console.error('Failed to download student list:', error);
@@ -532,10 +532,10 @@ export const ManageClassLists = () => {
     }
   };
 
-  const handleDownloadStudentTemplate = async (format: 'xlsx' | 'csv') => {
+  const handleDownloadStudentTemplate = async () => {
     setIsDownloadingStudentTemplate(true);
     try {
-      await downloadStudentListTemplate(format);
+      await downloadStudentListTemplate();
     } catch (error) {
       showError(
         error instanceof Error
