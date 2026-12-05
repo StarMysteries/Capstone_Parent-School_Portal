@@ -69,7 +69,7 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
         {isOpenLoan && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block font-bold">
-              Fine to charge (\u20b1)
+              Fine to charge (₱)
               <input
                 type="number"
                 min="0"

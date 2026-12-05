@@ -182,10 +182,11 @@ const fillRows = (worksheet, startRow, rows) => {
   const width = Math.max(styleRow.cellCount, ...rows.map((row) => row.length));
   rows.forEach((values, i) => {
     const row = worksheet.getRow(startRow + i);
-    if (i > 0 && styleRow.height) row.height = styleRow.height;
+    // Rows the template already formats keep their own look; only bare rows copy the first data row.
+    if (styleRow.height && !row.height) row.height = styleRow.height;
     for (let col = 1; col <= width; col += 1) {
       const cell = row.getCell(col);
-      if (i > 0) {
+      if (i > 0 && !(cell.style?.border || cell.style?.font || cell.style?.fill || cell.style?.alignment)) {
         const source = styleRow.getCell(col);
         cell.style = structuredClone(source.style ?? {});
         if (source.dataValidation && !cell.dataValidation) cell.dataValidation = structuredClone(source.dataValidation);
