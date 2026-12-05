@@ -191,7 +191,7 @@ export const ParentsVerificationModal = ({
             <h3 className="mb-3 text-[17px] font-normal text-black">Uploaded Files:</h3>
             <div className="grid gap-6 lg:grid-cols-[1.05fr_1.35fr]">
               <div className="space-y-3 text-[18px] italic text-red-600 sm:pl-2">
-                <p>Registration Requirements:</p>
+                <p>Application Requirements:</p>
                 <ul className="list-disc space-y-3 pl-6 font-semibold">
                   <li>Parent&apos;s Birth Certificate</li>
                   <li>Government-issued ID if Parent&apos;s Birth Certificate is not available.</li>
