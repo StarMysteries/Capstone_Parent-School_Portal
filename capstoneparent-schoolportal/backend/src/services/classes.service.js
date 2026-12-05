@@ -1,5 +1,6 @@
 const { Prisma } = require("@prisma/client");
 const prisma = require("../config/database");
+const { toTitleCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
 const {
   normalizeSubjectTitle,
@@ -11,7 +12,12 @@ const {
   createZipBuffer,
   sanitizeFileName,
 } = require("../utils/gradeExport");
-const { generateReportCard, isSelfContainedGrade, isViewOnlyAdviserGrade } = require("../utils/gradeConfig");
+const {
+  generateReportCard,
+  isSelfContainedGrade,
+  isViewOnlyAdviserGrade,
+  quarterGeneralAverages,
+} = require("../utils/gradeConfig");
 const {
   ImportError,
   createFailure,
@@ -1886,8 +1892,8 @@ const classesService = {
           student = await tx.student.update({
             where: { student_id: existingStudent.student_id },
             data: {
-              fname: String(fname).trim(),
-              lname: String(lname).trim(),
+              fname: toTitleCaseName(String(fname)),
+              lname: toTitleCaseName(String(lname)),
               sex: normalizeSex(sex),
               syear_start: targetStartYear,
               syear_end: targetEndYear,
@@ -1897,8 +1903,8 @@ const classesService = {
         } else {
           student = await tx.student.create({
             data: {
-              fname: String(fname).trim(),
-              lname: String(lname).trim(),
+              fname: toTitleCaseName(String(fname)),
+              lname: toTitleCaseName(String(lname)),
               sex: normalizeSex(sex),
               lrn_number: String(lrn_number).trim(),
               gl_id: classData.gl_id,
@@ -2243,6 +2249,31 @@ const classesService = {
     if (classData.class_adviser !== user.user_id) throw forbidden();
   },
 
+  // Adviser's consolidated view: one general average per quarter for every student.
+  async getQuarterlyAverages(classId) {
+    const entries = await prisma.classListStudent.findMany({
+      where: { clist_id: classId },
+      select: {
+        student: {
+          select: {
+            student_id: true,
+            lrn_number: true,
+            fname: true,
+            lname: true,
+            subject_records: {
+              select: { q1_grade: true, q2_grade: true, q3_grade: true, q4_grade: true },
+            },
+          },
+        },
+      },
+      orderBy: [{ student: { lname: "asc" } }, { student: { fname: "asc" } }],
+    });
+    return entries.map(({ student: { subject_records, ...student } }) => ({
+      ...student,
+      ...quarterGeneralAverages(subject_records),
+    }));
+  },
+
   // Subject roster: the subject teacher, or the adviser of a class that has the subject.
   async authorizeSubjectRoster(srecord_id, user) {
     if (isPrivilegedImporter(user)) return;
@@ -2477,7 +2508,7 @@ const classesService = {
         continue;
       }
       if (!fname) {
-        fail("First Name", "First Name is required.");
+        fail("First Name", 'First Name is required. In a "Student Name" column, write the name as "Last, First".');
         continue;
       }
       if (!lname) {
@@ -2515,7 +2546,15 @@ const classesService = {
       }
       firstRowByLrn.set(lrn, rowNumber);
 
-      normalizedRows.push({ rowNumber, fname, lname, sex, lrn_number: lrn, syear_start, syear_end });
+      normalizedRows.push({
+        rowNumber,
+        fname: toTitleCaseName(fname),
+        lname: toTitleCaseName(lname),
+        sex,
+        lrn_number: lrn,
+        syear_start,
+        syear_end,
+      });
     }
 
     if (normalizedRows.length === 0) {

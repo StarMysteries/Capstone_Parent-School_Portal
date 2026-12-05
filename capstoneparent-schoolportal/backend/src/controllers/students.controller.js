@@ -4,9 +4,10 @@ const {
   getUploadExtensionError,
   readImportWorkbook,
   readSheetRows,
-  toLrnCellValue,
   toCsvDataUrl,
+  resolveStudentColumns,
 } = require("../utils/importValidation");
+const { toTitleCaseName } = require("../utils/titleCase");
 const {
   buildImportBody,
   sendImportError,
@@ -35,15 +36,73 @@ const STUDENT_TEMPLATE_ROWS = [
   ],
 ];
 
-const createStudentTemplateDataUrl = () => {
+const toXlsxDataUrl = (rows, sheetName) => {
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(STUDENT_TEMPLATE_ROWS), "Template");
+  // aoa_to_sheet stores strings as text cells, so a name can never run as a formula.
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), sheetName);
 
   const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
   return `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${buffer.toString("base64")}`;
 };
 
+const SEX_LABELS = { M: "Male", F: "Female" };
+
+// Same columns as the web table (class view when classView), plus Sex so the file can be re-imported.
+// Names are "Last, First" so the importer can split them again.
+const studentExportRows = (students, classView) => {
+  const columns = [
+    ["LRN", (s) => String(s.lrn_number)],
+    ["Student Name", (s) => `${toTitleCaseName(s.lname)}, ${toTitleCaseName(s.fname)}`],
+    !classView && [
+      "Grade - Section",
+      (s) => [s.grade_level?.grade_level ?? "Unknown", s.section_name].filter(Boolean).join(" - "),
+    ],
+    ["School Year", (s) => `${s.syear_start}\u2013${s.syear_end}`],
+    !classView && ["Status", (s) => s.status],
+    ["Sex", (s) => SEX_LABELS[s.sex] ?? ""],
+  ].filter(Boolean);
+  return [columns.map(([header]) => header), ...students.map((s) => columns.map(([, value]) => value(s)))];
+};
+
+// shortcut: one unpaged query, enough for one school; stream or batch beyond this.
+const EXPORT_LIMIT = 100000;
+
 const studentsController = {
+  /** GET /students/export: every student matching the table filters, all pages. */
+  async exportStudents(req, res, next) {
+    try {
+      const { status, grade_level, syear_start, clist_id, search, name_contains, format } = req.query;
+      let { students } = await studentsService.getAllStudents({
+        page: 1,
+        limit: EXPORT_LIMIT,
+        status,
+        grade_level,
+        syear_start,
+        clist_id,
+        search,
+        user: req.user,
+      });
+      // The class student list filters by "name or LRN contains", unlike the paged search.
+      const needle = String(name_contains ?? "").toLowerCase();
+      if (needle) {
+        students = students.filter(
+          (s) => `${s.fname} ${s.lname}`.toLowerCase().includes(needle) || s.lrn_number.includes(needle),
+        );
+      }
+      const rows = studentExportRows(students, Boolean(clist_id));
+      const csv = format === "csv";
+      res.status(200).json({
+        data: {
+          downloadUrl: csv ? toCsvDataUrl(rows) : toXlsxDataUrl(rows, "Students"),
+          fileName: `StudentList.${csv ? "csv" : "xlsx"}`,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+
   /**
    * GET /students/search?lrn=<digits>
    * Public — no auth required. Exact match on a full 12-digit LRN; returns
@@ -182,22 +241,19 @@ const studentsController = {
       );
       const headers = worksheetRows[headerRowIndex].map(normalizeHeader);
 
-      const columns = {
-        "First Name": headers.indexOf("first name"),
-        "Last Name": headers.indexOf("last name"),
-        Sex: headers.indexOf("sex"),
-        "LRN Number": headers.indexOf("lrn number"),
-        "Grade Level": headers.indexOf("grade level"),
-        "School Year Start": headers.indexOf("school year start"),
-        "School Year End": headers.indexOf("school year end"),
-      };
-      const missingColumns = Object.keys(columns).filter((name) => columns[name] === -1);
+      const columns = resolveStudentColumns(headers);
+      const gradeIdx = headers.indexOf("grade level");
+      // The exported list combines both as "Grade 1 - Section".
+      const gradeSectionIdx = headers.indexOf("grade - section");
+      const statusIdx = headers.indexOf("status");
+      const missingColumns = [
+        ...columns.missing,
+        ...(gradeIdx === -1 && gradeSectionIdx === -1 ? ["Grade Level"] : []),
+        ...columns.missingYears,
+      ];
 
       if (missingColumns.length > 0) {
-        return fileError(
-          res,
-          describeMissingColumns(missingColumns, Object.keys(columns)),
-        );
+        return fileError(res, describeMissingColumns(missingColumns, STUDENT_TEMPLATE_ROWS[0]));
       }
 
       const rows = [];
@@ -205,13 +261,12 @@ const studentsController = {
         if (!cols.some((cell) => toCellValue(cell))) return;
         rows.push({
           rowNumber: headerRowIndex + index + 2,
-          fname: toCellValue(cols[columns["First Name"]]),
-          lname: toCellValue(cols[columns["Last Name"]]),
-          sex: toCellValue(cols[columns.Sex]),
-          lrn: toLrnCellValue(cols[columns["LRN Number"]]),
-          grade_level: toCellValue(cols[columns["Grade Level"]]),
-          syear_start: toCellValue(cols[columns["School Year Start"]]),
-          syear_end: toCellValue(cols[columns["School Year End"]]),
+          ...columns.read(cols),
+          grade_level:
+            gradeIdx !== -1
+              ? toCellValue(cols[gradeIdx])
+              : toCellValue(cols[gradeSectionIdx]).split(/\s+-\s+/)[0],
+          status: statusIdx === -1 ? "" : toCellValue(cols[statusIdx]),
         });
       });
 
@@ -251,7 +306,7 @@ const studentsController = {
       if (!filePath) {
         return res.status(200).json({
           data: {
-            downloadUrl: createStudentTemplateDataUrl(),
+            downloadUrl: toXlsxDataUrl(STUDENT_TEMPLATE_ROWS, "Template"),
             fileName: fallbackFileName,
           },
         });

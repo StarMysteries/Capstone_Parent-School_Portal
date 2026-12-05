@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { copyCapError } = require("./copyLimit");
 
 /**
  * Creates `quantity` copies of a material, numbering them sequentially.
@@ -18,6 +19,12 @@ const createNumberedCopies = async (item_id, quantity, condition) =>
       SELECT item_id FROM learning_materials WHERE item_id = ${item_id} FOR UPDATE`;
     if (locked.length === 0) {
       throw new Error("Material not found");
+    }
+
+    // Counted under the row lock, so concurrent adds cannot pass the cap together.
+    const capError = copyCapError(await tx.materialCopy.count({ where: { item_id } }), quantity);
+    if (capError) {
+      throw new Error(capError);
     }
 
     const { _max } = await tx.materialCopy.aggregate({

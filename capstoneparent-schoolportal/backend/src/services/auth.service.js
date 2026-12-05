@@ -2,6 +2,7 @@ const jwt = require("jsonwebtoken");
 const fs = require("fs");
 const crypto = require("crypto");
 const prisma = require("../config/database");
+const { toTitleCaseName } = require("../utils/titleCase");
 const {
   hashPassword,
   comparePassword,
@@ -130,6 +131,9 @@ function clearPendingRegistration(email) {
   pendingRegistrations.delete(email);
 }
 
+const INACTIVE_ACCOUNT_MESSAGE =
+  "Account is inactive. Please wait for the Administrator or Principal to approve your account. Check your email, including the Spam or Junk folder, for updates.";
+
 /** Sign a JWT for a given user */
 function signToken(user) {
   return jwt.sign(
@@ -147,13 +151,13 @@ const authService = {
     const {
       email,
       password,
-      fname,
-      lname,
       contact_num,
       address,
       date_of_birth,
       student_ids,
     } = userData;
+    const fname = toTitleCaseName(userData.fname);
+    const lname = toTitleCaseName(userData.lname);
 
     const resolvedRoles = ["Parent"];
 
@@ -254,14 +258,14 @@ const authService = {
     const {
       email,
       password,
-      fname,
-      lname,
       contact_num,
       address,
       date_of_birth,
       roles,
       account_status,
     } = userData;
+    const fname = toTitleCaseName(userData.fname);
+    const lname = toTitleCaseName(userData.lname);
 
     const resolvedRoles = (roles || []).filter((r) => r !== "Parent");
     if (!password || password.length < MIN_PASSWORD_LENGTH) {
@@ -439,7 +443,7 @@ const authService = {
       user: userWithoutPassword,
       deviceToken: rawToken,
       message:
-        "Email verified. Your account has been created and is now pending. Please wait for an administrator or teacher to check your registration.",
+        "Email verified. Your account has been created and is now pending. Please wait for the Administrator or Principal to approve your registration, and check your Spam or Junk folder for email updates.",
     };
   },
 
@@ -466,7 +470,7 @@ const authService = {
       const isParent = user.roles.some((r) => r.role === "Parent");
       if (!isParent) {
         throw new Error(
-          "Account is inactive. Please wait for an administrator to activate your account.",
+          INACTIVE_ACCOUNT_MESSAGE,
         );
       }
     }
@@ -543,7 +547,7 @@ const authService = {
       const isParent = user.roles.some((r) => r.role === "Parent");
       if (!isParent) {
         throw new Error(
-          "Account is inactive. Please wait for an administrator to activate your account.",
+          INACTIVE_ACCOUNT_MESSAGE,
         );
       }
     }

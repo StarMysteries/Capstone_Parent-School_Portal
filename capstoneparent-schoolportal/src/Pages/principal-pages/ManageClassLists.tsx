@@ -40,12 +40,14 @@ import { StudentAddModal } from '@/Pages/principal-pages/StudentAddModal';
 import { InlineAddSection } from '@/Pages/principal-pages/InlineAddSection';
 import { ActionConfirmationModal } from '@/components/general/ActionConfirmationModal';
 import { downloadStudentListTemplate, uploadStudentList } from '@/Pages/principal-pages/services/fileService';
+import { downloadStudentList } from '@/lib/api/studentsApi';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 
 export const ManageClassLists = () => {
   const showError = useApiFeedbackStore((state) => state.showError);
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
   const [isDownloadingStudentTemplate, setIsDownloadingStudentTemplate] = useState(false);
+  const [isDownloadingStudentList, setIsDownloadingStudentList] = useState(false);
   
   // Filters
   const [gradeLevel, setGradeLevel] = useState('allgrades');
@@ -517,6 +519,19 @@ export const ManageClassLists = () => {
     ]);
   };
 
+  const handleDownloadStudentList = async (format: 'xlsx' | 'csv', search: string) => {
+    if (!selectedClass) return;
+    setIsDownloadingStudentList(true);
+    try {
+      await downloadStudentList({ clist_id: selectedClass.id, name_contains: search }, format);
+    } catch (error) {
+      // apiFetch already reports the failure to the user.
+      console.error('Failed to download student list:', error);
+    } finally {
+      setIsDownloadingStudentList(false);
+    }
+  };
+
   const handleDownloadStudentTemplate = async (format: 'xlsx' | 'csv') => {
     setIsDownloadingStudentTemplate(true);
     try {
@@ -755,6 +770,8 @@ export const ManageClassLists = () => {
                     onBack={() => setSelectedClass(null)}
                     onRemoveStudent={handleRemoveStudent}
                     onAddStudent={handleOpenAddStudentModal}
+                    onDownloadList={handleDownloadStudentList}
+                    isDownloadingList={isDownloadingStudentList}
                     onDownloadTemplate={handleDownloadStudentTemplate}
                     isDownloadingTemplate={isDownloadingStudentTemplate}
                   />

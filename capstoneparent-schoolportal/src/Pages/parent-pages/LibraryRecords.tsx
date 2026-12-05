@@ -4,6 +4,10 @@ import { ChevronDown, Search, Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useParentStore } from "@/lib/store/parentStore";
 import { parentsApi } from "@/lib/api/parentsApi";
+import { fetchAllPages } from "@/lib/api/libraryApi";
+import { paginate } from "@/lib/libraryHelpers";
+import { Pager } from "@/components/librarian/CopyPager";
+import { useFilterPage } from "@/hooks/useFilterPage";
 import { useNavigate } from "react-router-dom";
 
 // Overdue is a calendar-date comparison in school time; due today is not overdue.
@@ -15,7 +19,6 @@ export const LibraryRecords = () => {
   const { activeChild, children, setActiveChild } = useParentStore();
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
-  const [pagination, setPagination] = useState<any>({ page: 1, limit: 10, total: 0 });
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -26,24 +29,28 @@ export const LibraryRecords = () => {
       return;
     }
 
+    // Every page is fetched so search, status filter and total fines cover all records.
+    let cancelled = false;
     const fetchHistory = async () => {
       setLoading(true);
+      setRecords([]);
       try {
-        const res = await parentsApi.getChildLibraryRecords(activeChild.student_id, {
-          page: pagination.page,
-          limit: pagination.limit
-        });
-        setRecords(res.data);
-        if (res.pagination) setPagination((prev: any) => ({ ...prev, ...res.pagination }));
+        const all = await fetchAllPages((page) =>
+          parentsApi.getChildLibraryRecords(activeChild.student_id, { page, limit: 100 }),
+        );
+        if (!cancelled) setRecords(all);
       } catch (err) {
         console.error("Failed to fetch library records", err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchHistory();
-  }, [activeChild, navigate, pagination.page]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChild, navigate]);
 
   const otherChildren = children.filter(
     (child) => child.student_id !== activeChild?.student_id && (child.status === "VERIFIED" || child.status === "ENROLLED")
@@ -60,6 +67,8 @@ export const LibraryRecords = () => {
     const matchesStatus = statusFilter === "all" || status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+  const [page, setPage] = useFilterPage(`${activeChild?.student_id}|${searchQuery}|${statusFilter}`);
+  const paged = paginate(filteredRecords, page);
   const hasActiveFilters =
     searchQuery.trim() !== "" || statusFilter !== "all";
 
@@ -197,7 +206,7 @@ export const LibraryRecords = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredRecords.map((rec) => {
+                    {paged.rows.map((rec) => {
                       const status = rec.returned_at ? "RETURNED" : (manilaDate(rec.due_at) < manilaDate(new Date()) ? "OVERDUE" : "BORROWED");
                       return (
                         <tr key={rec.mbr_id} className="hover:bg-gray-50">
@@ -222,6 +231,7 @@ export const LibraryRecords = () => {
                 </table>
               </div>
             )}
+            <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </section>
 
           <aside className="rounded-xl border-2 border-gray-300 bg-white p-6 shadow-sm self-start">
@@ -229,7 +239,7 @@ export const LibraryRecords = () => {
             <div className="space-y-4">
               <div className="flex justify-between border-b pb-2">
                 <span className="text-gray-600">Total Borrowed</span>
-                <span className="font-bold">{pagination.total}</span>
+                <span className="font-bold">{records.length}</span>
               </div>
               <div className="flex justify-between pt-2">
                 <span className="text-gray-600">Total Fines</span>

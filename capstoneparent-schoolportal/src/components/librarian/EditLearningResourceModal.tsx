@@ -91,6 +91,7 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 							{categories.map((cat) => (
 								<option key={cat.category_id} value={cat.category_id}>
 									{cat.category_name}
+									{cat.status === "INACTIVE" ? " (Inactive)" : ""}
 								</option>
 							))}
 						</select>

@@ -1071,7 +1071,7 @@ export const RegisterCard = () => {
             </div>
             <p className="text-sm text-gray-600">
               Your email has been verified. Your parent account is now pending.
-              Please wait for an administrator or teacher to check your
+              Please wait for the Administrator or Principal to approve your
               registration.
             </p>
             <p className="mt-3 text-sm font-medium text-gray-700">

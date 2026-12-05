@@ -18,6 +18,7 @@ import { StudentBatchUploadModal } from "../../components/admin/StudentBatchUplo
 import { ActionConfirmationModal } from "../../components/general/ActionConfirmationModal";
 import {
   downloadStudentImportTemplate,
+  downloadStudentList,
   studentsApi,
   type StudentPayload,
 } from "@/lib/api/studentsApi";
@@ -95,6 +96,7 @@ export const ManageStudents = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+  const [isDownloadingList, setIsDownloadingList] = useState(false);
   const { clearFeedback } = useApiFeedbackStore();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -354,6 +356,24 @@ export const ManageStudents = () => {
     }
   };
 
+  const handleDownloadList = async (format: "xlsx" | "csv") => {
+    setIsDownloadingList(true);
+    try {
+      await downloadStudentList(
+        {
+          status: statusFilter !== "all" ? (statusFilter as StudentStatus) : undefined,
+          grade_level: gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined,
+          search: debouncedSearchQuery || undefined,
+        },
+        format,
+      );
+    } catch (err) {
+      showError(err instanceof Error ? err.message : "Failed to download student list");
+    } finally {
+      setIsDownloadingList(false);
+    }
+  };
+
   const totalPages = pagination.totalPages;
   const showingStart =
     students.length === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
@@ -386,9 +406,24 @@ export const ManageStudents = () => {
               )}
             </div>
             {canManageStudents && (
-              <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="flex flex-col flex-wrap gap-3 sm:flex-row sm:justify-end">
                 {canBatchAddStudents && (
                   <>
+                    {(["xlsx", "csv"] as const).map((format) => (
+                      <Button
+                        key={format}
+                        className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
+                        onClick={() => void handleDownloadList(format)}
+                        disabled={isDownloadingList}
+                      >
+                        {isDownloadingList ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Download className="mr-2 h-4 w-4" />
+                        )}
+                        Download {format.toUpperCase()}
+                      </Button>
+                    ))}
                     <Button
                       className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
                       onClick={() => void handleDownloadTemplate("xlsx")}
@@ -399,7 +434,7 @@ export const ManageStudents = () => {
                       ) : (
                         <Download className="mr-2 h-4 w-4" />
                       )}
-                      {isDownloadingTemplate ? "Downloading Template..." : "Download XLSX Template"}
+                      {isDownloadingTemplate ? "Downloading Template..." : "Blank Template (.xlsx)"}
                     </Button>
                     <Button
                       className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
@@ -407,7 +442,7 @@ export const ManageStudents = () => {
                       disabled={isDownloadingTemplate}
                     >
                       <Download className="mr-2 h-4 w-4" />
-                      Download CSV Template
+                      Blank Template (.csv)
                     </Button>
                     <Button
                       className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"

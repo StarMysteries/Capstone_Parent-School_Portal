@@ -2,6 +2,8 @@ const express = require('express');
 const { body, param, query } = require('express-validator');
 const libraryController = require('../controllers/library.controller');
 const validate = require('../middlewares/validation');
+const { MAX_COPIES_PER_TITLE } = require('../services/copyLimit');
+const { LOAN_STATUSES } = require('../services/libraryLoanStatus');
 const { authenticate, authorize } = require('../middlewares/auth');
 
 const router = express.Router();
@@ -74,7 +76,8 @@ router.post('/materials/:id/copies/bulk',
   authorize('Librarian', 'Admin'),
   [
     param('id').isInt(),
-    body('quantity').isInt({ min: 1, max: 500 })
+    body('quantity').isInt({ min: 1, max: MAX_COPIES_PER_TITLE })
+      .withMessage(`Quantity must be between 1 and ${MAX_COPIES_PER_TITLE}`)
   ],
   validate,
   libraryController.addCopies
@@ -136,6 +139,12 @@ router.get('/borrow/history',
     query('user_id').optional().isInt(),
     query('status').optional().isIn(['borrowed', 'returned', 'overdue']),
     query('copy_status').optional().isIn(['AVAILABLE', 'BORROWED', 'LOST', 'GIVEN']),
+    query('loan_status').optional().isIn(LOAN_STATUSES),
+    query('search').optional().isString().isLength({ max: 100 }),
+    query('item_type').optional().isIn(['Learning_Resource', 'Book']),
+    query('category_id').optional().isInt(),
+    query('subject_id').optional().isInt(),
+    query('grade_level').optional().isInt(),
     query('page').optional().isInt({ min: 1 }),
     query('limit').optional().isInt({ min: 1, max: 1000 })
   ],
@@ -180,7 +189,8 @@ router.put('/categories/:categoryId',
   authorize('Librarian', 'Admin'),
   [
     param('categoryId').isInt(),
-    body('category_name').notEmpty().trim(),
+    body('category_name').optional().trim().notEmpty(),
+    body('status').optional().isIn(['ACTIVE', 'INACTIVE']),
   ],
   validate,
   libraryController.updateCategory

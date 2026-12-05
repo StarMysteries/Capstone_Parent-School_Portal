@@ -1,5 +1,5 @@
 import React from "react";
-import { COPIES_PER_PAGE } from "@/lib/libraryHelpers";
+import { PAGE_SIZE } from "@/lib/libraryHelpers";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 
 export const CopySearch: React.FC<{
@@ -19,13 +19,13 @@ export const CopySearch: React.FC<{
   </div>
 );
 
-export const CopyPager: React.FC<{
+export const Pager: React.FC<{
   page: number;
   total: number;
   onPage: (page: number) => void;
 }> = ({ page, total, onPage }) => {
-  const pages = Math.max(1, Math.ceil(total / COPIES_PER_PAGE));
-  if (total <= COPIES_PER_PAGE) return null;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (total <= PAGE_SIZE) return null;
   const btn =
     "inline-flex cursor-pointer items-center gap-1 rounded-md border border-gray-300 px-3 py-1 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 active:bg-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--button-green) disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
   return (

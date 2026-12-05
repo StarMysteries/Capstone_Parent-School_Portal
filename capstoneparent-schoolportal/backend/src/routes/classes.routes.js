@@ -125,6 +125,14 @@ router.delete('/sections/:id',
   classesController.deleteSection
 );
 
+// Quarterly general averages per student (class adviser, Admin, Principal)
+router.get('/:id/quarterly-averages',
+  authorize('Teacher', 'Admin', 'Principal'),
+  param('id').isInt(),
+  validate,
+  classesController.getQuarterlyAverages
+);
+
 // Get class by ID
 router.get('/:id',
   authorize('Teacher', 'Admin', 'Principal'),

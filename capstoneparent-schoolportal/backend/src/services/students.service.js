@@ -1,5 +1,6 @@
 const { generateReportCard } = require("../utils/gradeConfig");
 
+const { toTitleCaseName } = require("../utils/titleCase");
 const prisma = require("../config/database");
 const {
   createFailure,
@@ -21,6 +22,8 @@ const normalizeSex = (sex) => {
 
 // A student record is unique per LRN and school year.
 const studentYearKey = (lrn, syearStart, syearEnd) => `${lrn}|${syearStart}|${syearEnd}`;
+
+const STUDENT_STATUSES = ["ENROLLED", "GRADUATED", "TRANSFERRED", "DROPPED", "SUSPENDED"];
 
 const normalizeGradeLevelName = (gradeLevel) => {
   const normalized = String(gradeLevel || "")
@@ -412,8 +415,8 @@ const studentsService = {
 
     const student = await prisma.student.create({
       data: {
-        fname,
-        lname,
+        fname: toTitleCaseName(fname),
+        lname: toTitleCaseName(lname),
         sex: normalizeSex(sex),
         lrn_number,
         gl_id,
@@ -464,7 +467,7 @@ const studentsService = {
         continue;
       }
       if (!fname) {
-        fail("First Name", "First Name is required.");
+        fail("First Name", 'First Name is required. In a "Student Name" column, write the name as "Last, First".');
         continue;
       }
       if (!lname) {
@@ -502,6 +505,12 @@ const studentsService = {
         continue;
       }
 
+      const status = String(row?.status ?? "").trim().toUpperCase() || "ENROLLED";
+      if (!STUDENT_STATUSES.includes(status)) {
+        fail("Status", `Unknown status "${row.status}". Use one of: ${STUDENT_STATUSES.join(", ")}.`);
+        continue;
+      }
+
       const fileKey = studentYearKey(lrn, syear_start, syear_end);
       if (firstRowByLrn.has(fileKey)) {
         fail("LRN Number", `Duplicate LRN for the same school year in this file (first used on row ${firstRowByLrn.get(fileKey)}).`);
@@ -511,8 +520,9 @@ const studentsService = {
 
       normalizedRows.push({
         rowNumber,
-        fname,
-        lname,
+        status,
+        fname: toTitleCaseName(fname),
+        lname: toTitleCaseName(lname),
         sex,
         lrn_number: lrn,
         gl_id,
@@ -573,7 +583,7 @@ const studentsService = {
           gl_id: row.gl_id,
           syear_start: row.syear_start,
           syear_end: row.syear_end,
-          status: "ENROLLED",
+          status: row.status,
         };
 
         const rowKey = studentYearKey(row.lrn_number, row.syear_start, row.syear_end);
@@ -655,8 +665,8 @@ const studentsService = {
     for (const field of ["gl_id", "syear_start", "syear_end"]) {
       if (rawUpdateData[field] !== undefined) updateData[field] = Number(rawUpdateData[field]);
     }
-    if (typeof updateData.fname === "string") updateData.fname = updateData.fname.trim();
-    if (typeof updateData.lname === "string") updateData.lname = updateData.lname.trim();
+    if (updateData.fname !== undefined) updateData.fname = toTitleCaseName(updateData.fname);
+    if (updateData.lname !== undefined) updateData.lname = toTitleCaseName(updateData.lname);
     if (updateData.lrn_number !== undefined) {
       updateData.lrn_number = String(updateData.lrn_number).trim();
     }

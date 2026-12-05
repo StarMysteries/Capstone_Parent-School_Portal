@@ -23,6 +23,14 @@ export interface StudentListParams {
   search?: string;
 }
 
+export interface StudentExportParams {
+  status?: StudentStatus;
+  grade_level?: number;
+  search?: string;
+  clist_id?: number;
+  name_contains?: string;
+}
+
 export interface StudentPayload {
   fname: string;
   lname: string;
@@ -128,6 +136,16 @@ export const studentsApi = {
     });
   },
 
+  exportList(params: StudentExportParams, format: "xlsx" | "csv") {
+    const searchParams = new URLSearchParams({ format });
+    for (const [key, value] of Object.entries(params)) {
+      if (value) searchParams.set(key, String(value));
+    }
+    return apiFetch<StudentImportTemplateResponse>(`/students/export?${searchParams}`, {
+      headers: bearerHeaders(),
+    });
+  },
+
   update(
     id: number,
     payload: Partial<StudentPayload> & { status?: StudentStatus },
@@ -170,4 +188,14 @@ export async function downloadStudentImportTemplate(format: "xlsx" | "csv" = "xl
 
   const blob = await downloadResponse.blob();
   triggerBrowserDownload(blob, fileName);
+}
+
+export async function downloadStudentList(params: StudentExportParams, format: "xlsx" | "csv") {
+  const { data } = await studentsApi.exportList(params, format);
+  const anchor = document.createElement("a");
+  anchor.href = data.downloadUrl;
+  anchor.download = data.fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 }

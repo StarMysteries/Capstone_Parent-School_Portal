@@ -353,7 +353,7 @@ export const StudentAddModal = ({
 
               <TabsContent value="batch" className="space-y-4">
                 <p className="text-sm text-gray-700">
-                  Upload a student list file (.xlsx or .csv). The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>Grade Level</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>.
+                  Upload a student list file (.xlsx or .csv). The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>Grade Level</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>. A downloaded student list can also be uploaded as is.
                 </p>
 
                 <div className="rounded-md border-2 border-dashed border-black bg-white p-4">

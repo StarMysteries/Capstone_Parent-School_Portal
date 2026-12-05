@@ -383,7 +383,7 @@ export const ParentView = () => {
               <li>You can also select a child with a Pending registration status to view further details of your application.</li>
               <li>If your registration needs revision, select that child to see which documents to re-upload and resubmit.</li>
               <li>A rejected registration is final and cannot be resubmitted.</li>
-              <li>Updates are sent by email. If you do not see them, check your Spam or Junk folder.</li>
+              <li>The Administrator or Principal approves registrations. Updates are sent by email. If you do not see them, check your Spam or Junk folder.</li>
             </ul>
           </div>
 

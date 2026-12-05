@@ -98,6 +98,70 @@ const detectSheetKind = (rows) => {
   return null;
 };
 
+const SCHOOL_YEAR_RANGE = /^(\d{4})\s*[-\u2013\u2014]\s*(\d{4})$/;
+
+// "2025–2026" (en dash, em dash or hyphen). Unreadable text is kept in syear_start so
+// that row validation rejects it and quotes what was typed.
+const parseSchoolYear = (value) => {
+  const text = String(value ?? "").trim();
+  const match = text.match(SCHOOL_YEAR_RANGE);
+  return match ? { syear_start: match[1], syear_end: match[2] } : { syear_start: text, syear_end: "" };
+};
+
+// "Last, First"; without a comma the first name is left blank so the row is rejected.
+const splitStudentName = (value) => {
+  const text = String(value ?? "").trim();
+  const comma = text.lastIndexOf(",");
+  return comma === -1
+    ? { fname: "", lname: text }
+    : { fname: text.slice(comma + 1).trim(), lname: text.slice(0, comma).trim() };
+};
+
+/**
+ * Finds the student-list columns in normalised headers. Accepts the blank template
+ * layout and the exported one (LRN, Student Name, School Year).
+ */
+const resolveStudentColumns = (headers) => {
+  const find = (...aliases) => headers.findIndex((header) => aliases.includes(header));
+  const lrn = find("lrn number", "lrn");
+  const first = find("first name");
+  const last = find("last name");
+  const name = find("student name");
+  const sex = find("sex", "gender");
+  const year = find("school year");
+  const start = find("school year start");
+  const end = find("school year end");
+  const useFullName = first === -1 && last === -1 && name !== -1;
+
+  const missing = [
+    ["LRN Number", lrn],
+    ["First Name", useFullName ? name : first],
+    ["Last Name", useFullName ? name : last],
+    ["Sex", sex],
+  ]
+    .filter(([, index]) => index === -1)
+    .map(([label]) => label);
+
+  const cell = (cols, index) => (index === -1 ? "" : String(cols[index] ?? "").trim());
+  const read = (cols) => ({
+    lrn: toLrnCellValue(cols[lrn]),
+    ...(useFullName ? splitStudentName(cell(cols, name)) : { fname: cell(cols, first), lname: cell(cols, last) }),
+    sex: cell(cols, sex),
+    ...(start === -1 && end === -1 && year !== -1
+      ? parseSchoolYear(cell(cols, year))
+      : { syear_start: cell(cols, start), syear_end: cell(cols, end) }),
+  });
+
+  const missingYears =
+    year !== -1
+      ? []
+      : [["School Year Start", start], ["School Year End", end]]
+          .filter(([, index]) => index === -1)
+          .map(([label]) => label);
+
+  return { missing, missingYears, read };
+};
+
 const normalizeName = (value) =>
   String(value ?? "")
     .normalize("NFC")
@@ -165,4 +229,6 @@ module.exports = {
   CSV_MIME_TYPE,
   detectSheetKind,
   describeIdentityMismatch,
+  parseSchoolYear,
+  resolveStudentColumns,
 };

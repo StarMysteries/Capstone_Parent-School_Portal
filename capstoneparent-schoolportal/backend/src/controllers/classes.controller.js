@@ -11,6 +11,7 @@ const {
   toLrnCellValue,
   toCsvDataUrl,
   detectSheetKind,
+  resolveStudentColumns,
 } = require("../utils/importValidation");
 const {
   ImportError,
@@ -868,28 +869,12 @@ const parseClassStudentRows = (worksheetRows) => {
   }
 
   const headers = worksheetRows[headerRowIndex].map(normalizeHeader);
-  const columns = {
-    "LRN Number": headers.indexOf("lrn number"),
-    "First Name": headers.indexOf("first name"),
-    "Last Name": headers.indexOf("last name"),
-    Sex: headers.indexOf("sex"),
-  };
-  const sYearStartIdx = headers.indexOf("school year start");
-  const sYearEndIdx = headers.indexOf("school year end");
-
-  const missing = Object.keys(columns).filter((name) => columns[name] === -1);
-  if (missing.length > 0) {
-    throw new ImportError(describeMissingColumns(missing, CLASS_STUDENT_COLUMNS));
+  const columns = resolveStudentColumns(headers);
+  if (columns.missing.length > 0) {
+    throw new ImportError(describeMissingColumns(columns.missing, CLASS_STUDENT_COLUMNS));
   }
 
-  return mapDataRows(worksheetRows, headerRowIndex + 1, (cols) => ({
-    lrn: toLrnCellValue(cols[columns["LRN Number"]]),
-    fname: toCellValue(cols[columns["First Name"]]),
-    lname: toCellValue(cols[columns["Last Name"]]),
-    sex: toCellValue(cols[columns.Sex]),
-    syear_start: sYearStartIdx === -1 ? "" : toCellValue(cols[sYearStartIdx]),
-    syear_end: sYearEndIdx === -1 ? "" : toCellValue(cols[sYearEndIdx]),
-  }));
+  return mapDataRows(worksheetRows, headerRowIndex + 1, columns.read);
 };
 
 const classesController = {
@@ -1436,6 +1421,19 @@ const classesController = {
     }
   },
 
+  async getQuarterlyAverages(req, res, next) {
+    try {
+      const classId = parseInt(req.params.id, 10);
+      await classesService.authorizeClassAdviser(classId, req.user);
+      res.status(200).json({ data: await classesService.getQuarterlyAverages(classId) });
+    } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
   async exportAllQuartersGrades(req, res, next) {
     try {
       const { id } = req.params;
@@ -1610,7 +1608,7 @@ const classesController = {
         return sendPrefilledTemplate(
           res,
           createSubjectTeacherTemplateDataUrl(data),
-          "SubjectTeacher_Grades-Attendance_Template.xlsx",
+          "SubjectTeacher_Grades_Template.xlsx",
         );
       }
       const bucket =

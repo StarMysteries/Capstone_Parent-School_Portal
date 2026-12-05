@@ -413,6 +413,7 @@ model GradeAuditLog {
 model Category {
   category_id        Int                @id @default(autoincrement())
   category_name      String
+  status             CategoryStatus     @default(ACTIVE)
   learning_materials LearningMaterial[]
 
   @@map("categories")
@@ -541,6 +542,11 @@ enum MaterialStatus {
   BORROWED
   LOST
   GIVEN
+}
+
+enum CategoryStatus {
+  ACTIVE
+  INACTIVE
 }
 
 enum ItemType {

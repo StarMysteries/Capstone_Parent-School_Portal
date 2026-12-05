@@ -72,6 +72,25 @@ router.get(
   studentsController.getImportTemplate,
 );
 
+// Student list export: same filters as the list, all pages
+router.get(
+  "/export",
+  authorize("Teacher", "Admin", "Principal"),
+  [
+    query("format").optional().isIn(["xlsx", "csv"]),
+    query("status")
+      .optional()
+      .isIn(["ENROLLED", "GRADUATED", "TRANSFERRED", "DROPPED", "SUSPENDED"]),
+    query("grade_level").optional().isInt(),
+    query("syear_start").optional().isInt(),
+    query("clist_id").optional().isInt(),
+    query("search").optional().isString(),
+    query("name_contains").optional().isString(),
+  ],
+  validate,
+  studentsController.exportStudents,
+);
+
 // Get student by ID
 router.get(
   "/:id",

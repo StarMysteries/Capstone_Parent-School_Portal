@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { toTitleCaseName } = require("../utils/titleCase");
 const { uploadFiles, applyFileReplacement } = require("../utils/supabaseStorage");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { hashPassword, comparePassword } = require("../utils/hashUtil");
@@ -145,6 +146,10 @@ const usersService = {
       if (duplicateEmail) {
         throw new Error("Email is already in use");
       }
+    }
+
+    for (const field of ["fname", "lname"]) {
+      if (updateData[field] !== undefined) updateData[field] = toTitleCaseName(updateData[field]);
     }
 
     const user = await prisma.user.update({

@@ -14,8 +14,10 @@ import {
 } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { Pager } from "@/components/librarian/CopyPager";
+import { useFilterPage } from "@/hooks/useFilterPage";
 import type { LearningMaterial, LibraryCategory } from "@/lib/api/types";
-import { formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString } from "@/lib/libraryHelpers";
+import { assignableCategories, formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
 
 import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
@@ -32,24 +34,17 @@ export const ManageLearningResources = () => {
   const [loading, setLoading] = useState(true);
 
   const loadResources = async () => {
-    const response = await libraryApi.getAllMaterials({
-      item_type: "Learning_Resource",
-      limit: 1000,
-    });
-    setResources(response.data);
+    setResources(await libraryApi.getEveryMaterial("Learning_Resource"));
   };
 
   const loadPageData = async () => {
     setLoading(true);
     try {
       const [resourcesResponse, categoriesResponse] = await Promise.all([
-        libraryApi.getAllMaterials({
-          item_type: "Learning_Resource",
-          limit: 1000,
-        }),
+        libraryApi.getEveryMaterial("Learning_Resource"),
         libraryApi.getAllCategories(),
       ]);
-      setResources(resourcesResponse.data);
+      setResources(resourcesResponse);
       setCategories(categoriesResponse.data);
     } finally {
       setLoading(false);
@@ -68,6 +63,8 @@ export const ManageLearningResources = () => {
       gradeFilter === "all" || resource.gl_id.toString() === gradeFilter;
     return matchesSearch && matchesCategory && matchesGrade;
   });
+  const [page, setPage] = useFilterPage(`${searchQuery}|${categoryFilter}|${gradeFilter}`);
+  const paged = paginate(filteredResources, page);
   const hasActiveFilters =
     searchQuery.trim() !== "" || categoryFilter !== "all" || gradeFilter !== "all";
 
@@ -199,7 +196,7 @@ export const ManageLearningResources = () => {
               {loading ? (
                 <Loader />
               ) : (
-                filteredResources.map((resource) => (
+                paged.rows.map((resource) => (
                   <div
                     key={resource.item_id}
                     className={LIST_ROW}
@@ -234,6 +231,7 @@ export const ManageLearningResources = () => {
                 <p className="py-8 text-center text-gray-500">No items found.</p>
               )}
             </section>
+            <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </div>
         </main>
       </div>
@@ -242,7 +240,7 @@ export const ManageLearningResources = () => {
         <AddLearningResourceModal
           onClose={() => setIsAddLearningResourceModalOpen(false)}
           onAdd={handleAddResources}
-          categories={categories}
+          categories={assignableCategories(categories)}
         />
       )}
 
@@ -250,7 +248,7 @@ export const ManageLearningResources = () => {
         <EditLearningResourceModal
           onClose={handleCloseEditLearningResourceModal}
           onSave={handleSaveEditedResource}
-          categories={categories}
+          categories={assignableCategories(categories, selectedResource.category_id)}
           initialResource={{
             title: selectedResource.item_name,
             category_id: selectedResource.category_id,

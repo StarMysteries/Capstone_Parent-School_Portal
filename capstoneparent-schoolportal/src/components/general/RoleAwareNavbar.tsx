@@ -85,9 +85,8 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     recordsItems: [
       { label: "Manage Books", to: "/managebooks" },
       { label: "Manage Learning Materials", to: "/managelearningresources" },
-      { label: "Borrow Resources", to: "/borrowresources" },
-      { label: "Borrowed Resources", to: "/borrowedresources" },
-      { label: "Manage Categories", to: "/managecategories" },
+      { label: "Borrowing", to: "/borrowedresources" },
+      { label: "Maintenance", to: "/managecategories" },
     ],
     recordsActivePaths: [
       "/managebooks",

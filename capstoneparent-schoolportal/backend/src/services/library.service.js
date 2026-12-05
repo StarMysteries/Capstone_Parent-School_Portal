@@ -2,6 +2,7 @@ const prisma = require("../config/database");
 const { createNumberedCopies } = require("./copyNumbering");
 const { checkBorrowEligibility } = require("./borrowEligibility");
 const { overdueDays, computeFine, startOfManilaDay } = require("./libraryFine");
+const { loanStatus, loanStatusWhere } = require("./libraryLoanStatus");
 
 const LIBRARY_BORROWER_USER_ROLES = ["Teacher", "Admin", "Librarian", "Principal"];
 const LIBRARY_BORROWER_ROLE_PRIORITY = ["Admin", "Principal", "Teacher", "Librarian"];
@@ -25,6 +26,38 @@ const buildNameSearchFilters = (queryText) => {
       { lname: { contains: token, mode: "insensitive" } },
     ],
   }));
+};
+
+const assertAssignableCategory = async (category_id) => {
+  const category = await prisma.category.findUnique({ where: { category_id } });
+  if (!category) {
+    throw new Error("Category not found");
+  }
+  if (category.status === "INACTIVE") {
+    throw new Error("Category is inactive");
+  }
+};
+
+const buildLoanSearch = (search) => {
+  const text = String(search || "").trim();
+  if (!text) return null;
+  const nameFilters = buildNameSearchFilters(text);
+  return {
+    OR: [
+      { copy: { item: { item_name: { contains: text, mode: "insensitive" } } } },
+      { student: { AND: nameFilters } },
+      { student: { lrn_number: { contains: text } } },
+      { user: { AND: nameFilters } },
+    ],
+  };
+};
+
+// Section comes from the latest class list, and only if it is for the student's current grade.
+const toHistoryStudent = (student) => {
+  if (!student) return student;
+  const { class_lists, ...rest } = student;
+  const latest = class_lists?.[0]?.class_list;
+  return { ...rest, section: latest?.gl_id === rest.gl_id ? latest.section.section_name : null };
 };
 
 const libraryService = {
@@ -71,9 +104,7 @@ const libraryService = {
           },
           copies: true,
         },
-        orderBy: {
-          item_name: "asc",
-        },
+        orderBy: [{ item_name: "asc" }, { item_id: "asc" }],
       }),
       prisma.learningMaterial.count({ where }),
     ]);
@@ -154,13 +185,7 @@ const libraryService = {
       throw new Error("Uploader not found");
     }
 
-    // Check if category exists
-    const category = await prisma.category.findUnique({
-      where: { category_id },
-    });
-    if (!category) {
-      throw new Error("Category not found");
-    }
+    await assertAssignableCategory(category_id);
 
     // Check if grade level exists
     const gradeLevel = await prisma.gradeLevel.findUnique({
@@ -222,13 +247,12 @@ const libraryService = {
       throw new Error("Material not found");
     }
 
-    if (updateData.category_id !== undefined) {
-      const category = await prisma.category.findUnique({
-        where: { category_id: updateData.category_id },
-      });
-      if (!category) {
-        throw new Error("Category not found");
-      }
+    // Keeping the current category is allowed even after it was made inactive.
+    if (
+      updateData.category_id !== undefined &&
+      Number(updateData.category_id) !== existingMaterial.category_id
+    ) {
+      await assertAssignableCategory(updateData.category_id);
     }
 
     if (updateData.gl_id !== undefined) {
@@ -489,7 +513,20 @@ const libraryService = {
     });
   },
 
-  async getBorrowHistory({ page, limit, student_id, user_id, status, copy_status }) {
+  async getBorrowHistory({
+    page,
+    limit,
+    student_id,
+    user_id,
+    status,
+    copy_status,
+    loan_status,
+    search,
+    item_type,
+    category_id,
+    subject_id,
+    grade_level,
+  }) {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
@@ -510,11 +547,29 @@ const libraryService = {
       where.due_at = { lt: startOfManilaDay() };
     }
 
+    // Collected under AND so these filters never overwrite the ones above.
+    const filters = [];
     if (copy_status) {
-      where.copy = {
-        status: copy_status,
-      };
+      filters.push({ copy: { status: copy_status } });
     }
+    const byLoanStatus = loanStatusWhere(loan_status);
+    filters.push(byLoanStatus.record);
+    if (byLoanStatus.copy) {
+      filters.push({ copy: byLoanStatus.copy });
+    }
+    const item = {};
+    if (item_type) item.item_type = item_type;
+    if (category_id) item.category_id = parseInt(category_id);
+    if (subject_id) item.subject_id = parseInt(subject_id);
+    if (grade_level) item.gl_id = parseInt(grade_level);
+    if (Object.keys(item).length > 0) {
+      filters.push({ copy: { item } });
+    }
+    const bySearch = buildLoanSearch(search);
+    if (bySearch) {
+      filters.push(bySearch);
+    }
+    where.AND = filters;
 
     const [records, total] = await Promise.all([
       prisma.materialBorrowRecord.findMany({
@@ -532,7 +587,15 @@ const libraryService = {
               },
             },
           },
-          student: true,
+          student: {
+            include: {
+              class_lists: {
+                include: { class_list: { include: { section: true } } },
+                orderBy: { class_list: { syear_start: "desc" } },
+                take: 1,
+              },
+            },
+          },
           user: {
             select: {
               user_id: true,
@@ -541,19 +604,20 @@ const libraryService = {
             },
           },
         },
-        orderBy: {
-          borrowed_at: "desc",
-        },
+        orderBy: [{ borrowed_at: "desc" }, { mbr_id: "desc" }],
       }),
       prisma.materialBorrowRecord.count({ where }),
     ]);
 
     return {
-      records: records.map((record) =>
-        record.returned_at
-          ? record
-          : { ...record, overdue_days: overdueDays(record.due_at), fine: computeFine(record.due_at) },
-      ),
+      records: records.map((record) => ({
+        ...record,
+        student: toHistoryStudent(record.student),
+        loan_status: loanStatus(record),
+        overdue_days: overdueDays(record.due_at, record.returned_at ?? new Date()),
+        // A closed loan's fine is the stored penalty_cost.
+        ...(record.returned_at ? {} : { fine: computeFine(record.due_at) }),
+      })),
       pagination: {
         total,
         page: parseInt(page),
@@ -591,7 +655,7 @@ const libraryService = {
     return category;
   },
 
-  async updateCategory(categoryId, categoryName) {
+  async updateCategory(categoryId, { category_name, status }) {
     const existingCategory = await prisma.category.findUnique({
       where: { category_id: categoryId },
     });
@@ -599,23 +663,23 @@ const libraryService = {
       throw new Error("Category not found");
     }
 
-    const duplicateCategory = await prisma.category.findFirst({
-      where: {
-        category_name: categoryName,
-        NOT: {
-          category_id: categoryId,
+    const duplicateCategory =
+      category_name !== undefined &&
+      (await prisma.category.findFirst({
+        where: {
+          category_name,
+          NOT: {
+            category_id: categoryId,
+          },
         },
-      },
-    });
+      }));
     if (duplicateCategory) {
       throw new Error("Category already exists");
     }
 
     return prisma.category.update({
       where: { category_id: categoryId },
-      data: {
-        category_name: categoryName,
-      },
+      data: { category_name, status },
     });
   },
 

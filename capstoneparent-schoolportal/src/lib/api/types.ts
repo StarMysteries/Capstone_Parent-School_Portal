@@ -80,9 +80,12 @@ export interface ApiPaginatedData<T> {
   pagination: PaginationMeta;
 }
 
+export type CategoryStatus = "ACTIVE" | "INACTIVE";
+
 export interface LibraryCategory {
   category_id: number;
   category_name: string;
+  status: CategoryStatus;
 }
 
 export interface LibrarySubject {
@@ -130,6 +133,8 @@ export interface BorrowerLookupResult {
   meta?: string | null;
 }
 
+export type LoanStatus = "BORROWED" | "UNRETURNED" | "RETURNED" | "LOST" | "GIVEN";
+
 export interface BorrowRecord {
   mbr_id: number;
   copy_id: number;
@@ -140,9 +145,16 @@ export interface BorrowRecord {
   due_at: string;
   returned_at?: string | null;
   remarks?: string | null;
-  overdue_days?: number; // open loans only, computed by the server
+  loan_status?: LoanStatus; // history endpoint only
+  overdue_days?: number; // computed by the server, up to the return date for closed loans
   fine?: number; // open loans only, computed by the server
   copy?: MaterialCopy & { item?: LearningMaterial };
-  student?: { fname: string; lname: string; gl_id: number; lrn_number?: string | null };
+  student?: {
+    fname: string;
+    lname: string;
+    gl_id: number;
+    lrn_number?: string | null;
+    section?: string | null;
+  };
   user?: { fname: string; lname: string };
 }

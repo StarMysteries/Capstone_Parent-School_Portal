@@ -6,7 +6,10 @@ import { Loader } from "@/components/ui/Loader";
 import { Button } from "@/components/ui/button";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial } from "@/lib/api/types";
-import { formatGradeLevel, getBadgeColorsForString } from "@/lib/libraryHelpers";
+import { formatGradeLevel, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
+import { BorrowingTabs } from "@/components/librarian/BorrowingTabs";
+import { Pager } from "@/components/librarian/CopyPager";
+import { useFilterPage } from "@/hooks/useFilterPage";
 
 import { BTN_DANGER, INPUT_CLS, LIST_ROW } from "@/components/librarian/styles";
 const TYPE_OPTIONS = [
@@ -24,8 +27,8 @@ export const BorrowResources = () => {
 
   useEffect(() => {
     libraryApi
-      .getAllMaterials({ limit: 1000 })
-      .then((response) => setItems(response.data))
+      .getEveryMaterial()
+      .then(setItems)
       .finally(() => setLoading(false));
   }, []);
 
@@ -39,6 +42,8 @@ export const BorrowResources = () => {
       m.item_name.toLowerCase().includes(search.toLowerCase()) &&
       (m.copies || []).some((c) => c.status === "AVAILABLE"),
   );
+  const [page, setPage] = useFilterPage(`${search}|${type}`);
+  const paged = paginate(borrowable, page);
   const selected = items.find((m) => m.item_id === selectedId);
 
   return (
@@ -46,7 +51,7 @@ export const BorrowResources = () => {
       <NavbarLibrarian />
       <main className="mx-auto max-w-6xl px-4 py-12">
         <div className="rounded-lg bg-white p-8 shadow-md">
-          <h1 className="mb-6 text-3xl font-bold">Borrow Resources</h1>
+          <BorrowingTabs />
           <div className="mb-6 flex flex-col gap-4 md:flex-row">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
@@ -86,7 +91,7 @@ export const BorrowResources = () => {
             {loading ? (
               <Loader />
             ) : (
-              borrowable.map((m) => (
+              paged.rows.map((m) => (
                 <button
                   type="button"
                   key={m.item_id}
@@ -111,6 +116,7 @@ export const BorrowResources = () => {
               <p className="py-8 text-center text-gray-500">Nothing available to borrow.</p>
             )}
           </section>
+          <Pager page={paged.page} total={paged.total} onPage={setPage} />
         </div>
       </main>
 

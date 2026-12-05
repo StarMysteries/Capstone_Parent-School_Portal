@@ -5,6 +5,8 @@ import { FormInputError } from '../ui/FormInputError';
 import type { LibrarySubject } from '@/lib/api/types';
 import { GRADE_LEVELS } from '@/lib/libraryHelpers';
 import { ActionConfirmationModal } from '../general/ActionConfirmationModal';
+import { wasFeedbackShown } from '@/lib/api/base';
+import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 
 import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface AddBookModalProps {
@@ -50,6 +52,10 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 				gl_id: glId as number,
 			});
 			onClose();
+		} catch (error) {
+			if (!wasFeedbackShown(error)) {
+				useApiFeedbackStore.getState().showError(error instanceof Error ? error.message : "Failed to add book.");
+			}
 		} finally {
 			setIsSubmitting(false);
 		}

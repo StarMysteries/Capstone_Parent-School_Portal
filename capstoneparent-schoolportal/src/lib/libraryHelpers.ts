@@ -43,7 +43,31 @@ export function getBadgeColorsForString(str: string | undefined | null): string 
   return colors[index];
 }
 
-export const COPIES_PER_PAGE = 8;
+export const PAGE_SIZE = 10;
+
+// Mirrors backend/src/services/copyLimit.js, which enforces it.
+export const MAX_COPIES_PER_TITLE = 500;
+
+/** Slices one page; a page past the end (list shrank) falls back to the last one. */
+export const paginate = <T>(items: T[], page: number) => {
+  const current = Math.min(page, Math.max(1, Math.ceil(items.length / PAGE_SIZE)));
+  const start = (current - 1) * PAGE_SIZE;
+  return { page: current, total: items.length, rows: items.slice(start, start + PAGE_SIZE) };
+};
+
+type CategoryLike = { category_id: number; category_name: string; status: string };
+
+/** Categories offered in create/edit dropdowns; `keepId` is the record's current one. */
+export const assignableCategories = <T extends CategoryLike>(categories: T[], keepId?: number) =>
+  categories.filter((c) => c.status === "ACTIVE" || c.category_id === keepId);
+
+export const defaultBookCategoryId = (categories: CategoryLike[]) => {
+  const active = assignableCategories(categories);
+  const named = active.find((c) =>
+    ["books", "book", "textbooks", "textbook"].includes(c.category_name.trim().toLowerCase()),
+  );
+  return (named ?? active[0])?.category_id;
+};
 
 /** Filters copies by copy number text and slices the current page. */
 export const pageCopies = <T extends { copy_code: number }>(
@@ -52,7 +76,5 @@ export const pageCopies = <T extends { copy_code: number }>(
   page: number,
 ) => {
   const q = search.trim();
-  const matched = q ? copies.filter((c) => String(c.copy_code).includes(q)) : copies;
-  const start = (page - 1) * COPIES_PER_PAGE;
-  return { total: matched.length, rows: matched.slice(start, start + COPIES_PER_PAGE) };
+  return paginate(q ? copies.filter((c) => String(c.copy_code).includes(q)) : copies, page);
 };

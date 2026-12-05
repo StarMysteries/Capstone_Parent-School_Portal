@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { toTitleCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
 const {
   deleteFileQuietly,
@@ -362,7 +363,8 @@ const parentsService = {
     const profileData = {};
     for (const field of ["fname", "lname", "contact_num", "address"]) {
       if (typeof profile[field] === "string" && profile[field].trim()) {
-        profileData[field] = profile[field].trim();
+        const value = profile[field].trim();
+        profileData[field] = field === "fname" || field === "lname" ? toTitleCaseName(value) : value;
       }
     }
 

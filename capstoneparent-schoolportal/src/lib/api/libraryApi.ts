@@ -9,10 +9,12 @@ import type {
   LearningMaterial,
   MaterialCopy,
   BorrowRecord,
+  CategoryStatus,
   LibraryCategory,
   LibrarySubject,
   BorrowerLookupResult,
   ItemType,
+  LoanStatus,
   MaterialStatus,
 } from "./types";
 
@@ -32,11 +34,27 @@ export interface GetBorrowHistoryParams {
   user_id?: number;
   status?: "borrowed" | "returned" | "overdue" | string;
   copy_status?: MaterialStatus;
+  loan_status?: "OPEN" | LoanStatus;
+  search?: string;
+  item_type?: ItemType | "all";
+  category_id?: string;
+  subject_id?: string;
+  grade_level?: string;
+}
+
+/** Follows pagination to the end, so client-side filtering never sees a truncated list. */
+export async function fetchAllPages<T>(load: (page: number) => Promise<ApiPaginatedData<T>>) {
+  const first = await load(1);
+  const rows = [...first.data];
+  for (let page = 2; page <= first.pagination.totalPages; page++) {
+    rows.push(...(await load(page)).data);
+  }
+  return rows;
 }
 
 export const libraryApi = {
   // Materials
-  getAllMaterials: (params?: GetMaterialsParams) => {
+  getAllMaterials: (params?: GetMaterialsParams): Promise<ApiPaginatedData<LearningMaterial>> => {
     const query = new URLSearchParams();
     if (params) {
       Object.entries(params).forEach(([key, value]) => {
@@ -50,7 +68,10 @@ export const libraryApi = {
     });
   },
 
-  getMaterialById: (id: number) =>
+  getEveryMaterial: (item_type?: ItemType) =>
+    fetchAllPages((page) => libraryApi.getAllMaterials({ item_type, page, limit: 1000 })),
+
+  getMaterialById: (id: number): Promise<ApiData<LearningMaterial>> =>
     apiFetch<ApiData<LearningMaterial>>(`/library/materials/${id}`, {
       headers: bearerHeaders(),
     }),
@@ -163,7 +184,7 @@ export const libraryApi = {
       successMessage: "Category created successfully",
     }),
 
-  updateCategory: (categoryId: number, data: { category_name: string }) =>
+  updateCategory: (categoryId: number, data: { category_name?: string; status?: CategoryStatus }) =>
     apiFetch<ApiData<LibraryCategory>>(`/library/categories/${categoryId}`, {
       method: "PUT",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },

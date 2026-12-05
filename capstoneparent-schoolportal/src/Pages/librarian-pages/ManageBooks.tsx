@@ -14,8 +14,10 @@ import {
 } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { Pager } from "@/components/librarian/CopyPager";
+import { useFilterPage } from "@/hooks/useFilterPage";
 import type { LearningMaterial, LibraryCategory, LibrarySubject } from "@/lib/api/types";
-import { formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString } from "@/lib/libraryHelpers";
+import { defaultBookCategoryId, formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
 
 import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
@@ -33,22 +35,18 @@ export const ManageBooks = () => {
   const [loading, setLoading] = useState(true);
 
   const loadBooks = async () => {
-    const response = await libraryApi.getAllMaterials({
-      item_type: "Book",
-      limit: 1000,
-    });
-    setBooks(response.data);
+    setBooks(await libraryApi.getEveryMaterial("Book"));
   };
 
   const loadPageData = async () => {
     setLoading(true);
     try {
       const [booksResponse, subjectsResponse, categoriesResponse] = await Promise.all([
-        libraryApi.getAllMaterials({ item_type: "Book", limit: 1000 }),
+        libraryApi.getEveryMaterial("Book"),
         libraryApi.getAllSubjects(),
         libraryApi.getAllCategories(),
       ]);
-      setBooks(booksResponse.data);
+      setBooks(booksResponse);
       setSubjects(subjectsResponse.data);
       setCategories(categoriesResponse.data);
     } finally {
@@ -68,6 +66,8 @@ export const ManageBooks = () => {
       gradeFilter === "all" || book.gl_id.toString() === gradeFilter;
     return matchesSearch && matchesSubject && matchesGrade;
   });
+  const [page, setPage] = useFilterPage(`${searchQuery}|${subjectFilter}|${gradeFilter}`);
+  const paged = paginate(filteredBooks, page);
   const hasActiveFilters =
     searchQuery.trim() !== "" || subjectFilter !== "all" || gradeFilter !== "all";
 
@@ -77,22 +77,17 @@ export const ManageBooks = () => {
     subject_id: number;
     gl_id: number;
   }) => {
-    const defaultBookCategoryId =
-      categories.find((category) =>
-        ["books", "book", "textbooks", "textbook"].includes(
-          category.category_name.trim().toLowerCase(),
-        ),
-      )?.category_id ?? categories[0]?.category_id;
+    const categoryId = defaultBookCategoryId(categories);
 
-    if (!defaultBookCategoryId) {
-      throw new Error("Create at least one category before adding books.");
+    if (!categoryId) {
+      throw new Error("Create an active category in Maintenance before adding books.");
     }
 
     await libraryApi.createMaterial({
       item_name: newBook.title,
       author: newBook.author,
       item_type: "Book",
-      category_id: defaultBookCategoryId,
+      category_id: categoryId,
       subject_id: newBook.subject_id,
       gl_id: newBook.gl_id,
     });
@@ -213,7 +208,7 @@ export const ManageBooks = () => {
               {loading ? (
                 <Loader />
               ) : (
-                filteredBooks.map((book) => (
+                paged.rows.map((book) => (
                   <div
                     key={book.item_id}
                     className={LIST_ROW}
@@ -248,6 +243,7 @@ export const ManageBooks = () => {
                 <p className="py-8 text-center text-gray-500">No books found.</p>
               )}
             </section>
+            <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </div>
         </main>
       </div>

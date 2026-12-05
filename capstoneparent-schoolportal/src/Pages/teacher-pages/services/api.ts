@@ -128,6 +128,25 @@ export const fetchStudentById = async (studentId: number): Promise<Student> => {
   return mapStudent(response.data);
 };
 
+export interface QuarterlyAverageRow {
+  student_id: number;
+  lrn_number: string;
+  fname: string;
+  lname: string;
+  q1: number | null;
+  q2: number | null;
+  q3: number | null;
+  q4: number | null;
+}
+
+export const fetchQuarterlyAverages = async (clist_id: number): Promise<QuarterlyAverageRow[]> => {
+  const response = await apiFetch<{ data: QuarterlyAverageRow[] }>(
+    `/classes/${clist_id}/quarterly-averages`,
+    { headers: bearerHeaders() },
+  );
+  return response.data;
+};
+
 export const fetchSections = async (): Promise<SectionItem[]> => {
   try {
     const response = await apiFetch<{ data: any[] }>('/classes/sections/all', {

@@ -19,6 +19,9 @@ import { ClassSummary } from "./ClassSummary";
 import { StudentGrades } from "./StudentGrades";
 import { SubjectSummary } from "./SubjectSummary";
 import { FileUploadModal } from './FileUploadModal';
+import { QuarterlyAverages } from './QuarterlyAverages';
+import { TablePager } from './TablePager';
+import { usePagination } from './hooks/usePagination';
 import { ViewScheduleModal } from '@/components/general/ViewScheduleModal';
 import {
   downloadGradeSheetTemplate,
@@ -203,6 +206,14 @@ export const ClassList = () => {
   const filteredStudents = useMemo(
     () => filterStudents(studentsForSelectedClass, studentSearchQuery, remarksFilter),
     [studentsForSelectedClass, studentSearchQuery, remarksFilter]
+  );
+  const classPager = usePagination(
+    filteredStudents,
+    `${selectedClass?.clist_id}|${studentSearchQuery}|${remarksFilter}`,
+  );
+  const subjectPager = usePagination(
+    filteredSubjectStudents,
+    `${selectedSubject?.srecord_id}|${studentSearchQuery}|${remarksFilter}`,
   );
   const hasActiveClassFilters =
     classGradeLevel !== 'allgrades' || classSection !== 'all' || classYear !== 'all';
@@ -607,6 +618,9 @@ export const ClassList = () => {
                     <TabsTrigger value="students" className="flex-1 rounded-none data-[state=active]:bg-(--div-bg)">
                       Student List
                     </TabsTrigger>
+                    <TabsTrigger value="quarterly" className="flex-1 rounded-none data-[state=active]:bg-(--div-bg)">
+                      Quarterly Averages
+                    </TabsTrigger>
                     <TabsTrigger value="summary" className="flex-1 rounded-none data-[state=active]:bg-(--div-bg)">
                       Class Summary
                     </TabsTrigger>
@@ -755,7 +769,7 @@ export const ClassList = () => {
                                   Student Name
                                 </th>
                                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                  Final Avg Grade
+                                  Final Average Grade
                                 </th>
                                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                   Remarks
@@ -770,7 +784,7 @@ export const ClassList = () => {
                                   </td>
                                 </tr>
                               ) : filteredStudents.length > 0 ? (
-                                filteredStudents.map((student) => (
+                                classPager.pageItems.map((student) => (
                                   <tr 
                                     key={student.student_id}
                                     className="hover:bg-gray-50 cursor-pointer"
@@ -808,9 +822,24 @@ export const ClassList = () => {
                             </tbody>
                           </table>
                         </div>
+                        <TablePager {...classPager} />
                       </div>
                     </>
                   )}
+                  </TabsContent>
+
+                  <TabsContent value="quarterly" className="flex-1 p-4 md:p-6 space-y-4 mt-0 overflow-y-auto">
+                    <Button
+                      className="bg-(--button-green) hover:bg-green-700 text-white"
+                      onClick={() => {
+                        setSelectedClass(null);
+                        setSelectedStudent(null);
+                      }}
+                    >
+                      <ArrowLeft className="mr-2 h-4 w-4" />
+                      Back
+                    </Button>
+                    <QuarterlyAverages classId={selectedClass.clist_id} />
                   </TabsContent>
 
                   <TabsContent value="summary" className="flex-1 overflow-y-auto">
@@ -916,7 +945,7 @@ export const ClassList = () => {
                         disabled={!selectedSubject?.classListIds?.[0]}
                       >
                         <Upload className="mr-2 h-4 w-4" />
-                        Import Subject Grades & Attendance (.xlsx, .csv)
+                        Import Subject Grades (.xlsx, .csv)
                       </Button>
                       <Button 
                         className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
@@ -928,7 +957,7 @@ export const ClassList = () => {
                         ) : (
                           <Download className="mr-2 h-4 w-4" />
                         )}
-                        {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades & Attendance Template (.xlsx)'}
+                        {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades Template (.xlsx)'}
                       </Button>
                       <Button
                         className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
@@ -952,7 +981,7 @@ export const ClassList = () => {
                                 Student Name
                               </th>
                               <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                Final Avg Grade
+                                Final Average Grade
                               </th>
                               <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 Remarks
@@ -967,7 +996,7 @@ export const ClassList = () => {
                                 </td>
                               </tr>
                             ) : filteredSubjectStudents.length > 0 ? (
-                              filteredSubjectStudents.map((student) => (
+                              subjectPager.pageItems.map((student) => (
                                 <tr
                                   key={student.id}
                                   className="hover:bg-gray-50 cursor-pointer"
@@ -1013,6 +1042,7 @@ export const ClassList = () => {
                           </tbody>
                         </table>
                       </div>
+                      <TablePager {...subjectPager} />
                     </div>
                     </>
                     )}
@@ -1043,7 +1073,7 @@ export const ClassList = () => {
         isOpen={isImportWorkbookModalOpen}
         onClose={() => setIsImportWorkbookModalOpen(false)}
         onUpload={handleImportWorkbook}
-        title={`Import ${activeTab === 'subject' ? 'Subject Grades & Attendance' : 'Grades and Attendance'}`}
+        title={`Import ${activeTab === 'subject' ? 'Subject Grades' : 'Grades and Attendance'}`}
         acceptedFileTypes={['.xlsx', '.csv']}
         maxSizeMB={5}
       />

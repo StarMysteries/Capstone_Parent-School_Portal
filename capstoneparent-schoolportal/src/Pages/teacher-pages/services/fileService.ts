@@ -226,7 +226,7 @@ export const downloadSubjectGradeSheetTemplate = async (srecord_id?: number, csv
       method: 'GET',
     });
 
-    const fileName = response.data.fileName || 'SubjectTeacher_Grades-Attendance_Template.xlsx';
+    const fileName = response.data.fileName || 'SubjectTeacher_Grades_Template.xlsx';
     const { downloadUrl } = response.data;
 
     if (downloadUrl.startsWith('data:')) {

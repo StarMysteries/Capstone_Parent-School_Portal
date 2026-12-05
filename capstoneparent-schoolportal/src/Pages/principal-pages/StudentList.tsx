@@ -10,6 +10,8 @@ interface StudentListProps {
   onBack: () => void;
   onRemoveStudent: (student: Student) => void;
   onAddStudent: () => void;
+  onDownloadList: (format: 'xlsx' | 'csv', search: string) => void;
+  isDownloadingList?: boolean;
   onDownloadTemplate: (format: 'xlsx' | 'csv') => void;
   isDownloadingTemplate?: boolean;
 }
@@ -20,6 +22,8 @@ export const StudentList = ({
   onBack,
   onRemoveStudent,
   onAddStudent,
+  onDownloadList,
+  isDownloadingList = false,
   onDownloadTemplate,
   isDownloadingTemplate = false,
 }: StudentListProps) => {
@@ -68,6 +72,21 @@ export const StudentList = ({
         </div>
 
         <div className="flex gap-3 flex-wrap">
+          {(['xlsx', 'csv'] as const).map((format) => (
+            <Button
+              key={format}
+              className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
+              onClick={() => onDownloadList(format, searchQuery)}
+              disabled={isDownloadingList}
+            >
+              {isDownloadingList ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-4 w-4" />
+              )}
+              Download {format.toUpperCase()}
+            </Button>
+          ))}
           <Button
             className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
             onClick={() => onDownloadTemplate('xlsx')}
@@ -78,7 +97,7 @@ export const StudentList = ({
             ) : (
               <Download className="mr-2 h-4 w-4" />
             )}
-            {isDownloadingTemplate ? 'Downloading Template...' : 'Download Student List Template'}
+            {isDownloadingTemplate ? 'Downloading Template...' : 'Blank Template (.xlsx)'}
           </Button>
           <Button
             className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
@@ -86,7 +105,7 @@ export const StudentList = ({
             disabled={isDownloadingTemplate}
           >
             <Download className="mr-2 h-4 w-4" />
-            CSV Template
+            Blank Template (.csv)
           </Button>
           <Button 
             className="bg-(--button-green) hover:bg-green-700 text-white"

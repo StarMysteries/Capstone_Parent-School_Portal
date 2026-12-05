@@ -3,8 +3,8 @@ import { Plus } from "lucide-react";
 import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import AddBookCopyModal from "./AddBookCopyModal";
-import { CopyPager, CopySearch } from "./CopyPager";
-import { pageCopies } from "@/lib/libraryHelpers";
+import { Pager, CopySearch } from "./CopyPager";
+import { MAX_COPIES_PER_TITLE, pageCopies } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
 import type { LearningMaterial, MaterialCopy } from "@/lib/api/types";
@@ -54,7 +54,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
     }
   };
 
-  const { total, rows } = pageCopies(
+  const { total, rows, page: currentPage } = pageCopies(
     copies.filter((copy) => filterStatus === "Status" || copy.status === filterStatus),
     search,
     page,
@@ -159,7 +159,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
               </>
             )}
           </div>
-          <CopyPager page={page} total={total} onPage={setPage} />
+          <Pager page={currentPage} total={total} onPage={setPage} />
         </div>
       </Modal>
 
@@ -169,6 +169,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
           bookTitle={material.item_name}
           itemLabel={material.item_type === "Book" ? "Book" : "Learning Material"}
           onAddCopies={handleAddCopies}
+          remaining={Math.max(0, MAX_COPIES_PER_TITLE - copies.length)}
         />
       )}
     </>

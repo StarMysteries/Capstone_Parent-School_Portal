@@ -2,7 +2,7 @@ import React from "react";
 import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import BorrowerModal from "./BorrowerModal";
-import { CopyPager, CopySearch } from "./CopyPager";
+import { Pager, CopySearch } from "./CopyPager";
 import { pageCopies } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
@@ -27,7 +27,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
 
   // Only copies that can actually be borrowed are ever shown.
   const available = (material.copies || []).filter((copy) => copy.status === "AVAILABLE");
-  const { total, rows } = pageCopies(available, search, page);
+  const { total, rows, page: currentPage } = pageCopies(available, search, page);
 
   const handleBorrow = async (borrower: { student_id?: number; user_id?: number }) => {
     if (!selectedCopyId) return;
@@ -84,7 +84,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
               )}
             </div>
           )}
-          <CopyPager page={page} total={total} onPage={setPage} />
+          <Pager page={currentPage} total={total} onPage={setPage} />
         </div>
       </Modal>
 
