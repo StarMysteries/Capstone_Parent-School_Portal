@@ -295,7 +295,7 @@ export const ApplyRegistrationModal = ({
             <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-8 mb-8">
               {/* Left Column */}
               <div className="text-[#C0392B] md:pl-8 text-base sm:text-lg">
-                <div className="italic mb-2">Registration Requirements:</div>
+                <div className="italic mb-2">Application Requirements:</div>
                 <ul className="space-y-4">
                   <li className="flex gap-2">
                     <span>•</span>

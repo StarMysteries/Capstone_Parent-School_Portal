@@ -234,6 +234,9 @@ router.post(
 //http://localhost:5000/api/auth/logout
 router.post("/logout", authenticate, authController.logout);
 
+//http://localhost:5000/api/auth/me
+router.get("/me", authenticate, authController.me);
+
 //http://localhost:5000/api/auth/reset-password-info?token=...
 router.get(
   "/reset-password-info",

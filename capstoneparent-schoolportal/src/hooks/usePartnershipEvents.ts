@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createEvent as createEventRequest,
   deleteEvent as deleteEventRequest,
@@ -7,6 +8,8 @@ import {
 } from "@/lib/api/eventsApi";
 import type { PartnershipEventItem } from "@/lib/partnershipEvents";
 import { mapBackendEventToPartnershipEvent } from "@/lib/partnershipEvents";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { schoolKeys } from "@/lib/queryKeys.school";
 
 const toIsoDate = (value?: string) => {
   const candidate = value?.trim();
@@ -22,28 +25,36 @@ const toIsoDate = (value?: string) => {
   return parsed.toISOString().slice(0, 10);
 };
 
+const EMPTY: PartnershipEventItem[] = [];
+
 export const usePartnershipEvents = () => {
-  const [events, setEvents] = useState<PartnershipEventItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const query = useQuery({
+    queryKey: schoolKeys.events.list({ limit: 100 }),
+    queryFn: async () => {
+      try {
+        const response = await getEvents({ limit: 100 });
+        return response.data.map(mapBackendEventToPartnershipEvent);
+      } catch (error) {
+        console.error("Failed to fetch partnership events:", error);
+        return EMPTY;
+      }
+    },
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const events = query.data ?? EMPTY;
+  const isLoading = query.isPending;
+
+  // Every event write marks all event lists stale.
+  const invalidateEvents = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ["events"] }),
+    [queryClient],
+  );
   const reload = useCallback(async () => {
-    setIsLoading(true);
-
-    try {
-      const response = await getEvents({ limit: 100 });
-      setEvents(response.data.map(mapBackendEventToPartnershipEvent));
-    } catch (error) {
-      console.error("Failed to fetch partnership events:", error);
-      setEvents([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+    await invalidateEvents();
+  }, [invalidateEvents]);
 
   const addEvent = useCallback(
     async (event: Omit<PartnershipEventItem, "id" | "slug">) => {
@@ -58,10 +69,10 @@ export const usePartnershipEvents = () => {
       });
 
       const createdEvent = mapBackendEventToPartnershipEvent(response.data);
-      setEvents((prev) => [createdEvent, ...prev]);
+      await invalidateEvents();
       return createdEvent;
     },
-    [],
+    [invalidateEvents],
   );
 
   const updateEvent = useCallback(
@@ -98,23 +109,21 @@ export const usePartnershipEvents = () => {
 
       const response = await updateEventRequest(id, payload);
       const normalizedEvent = mapBackendEventToPartnershipEvent(response.data);
-      setEvents((prev) =>
-        prev.map((event) => (event.id === id ? normalizedEvent : event)),
-      );
+      await invalidateEvents();
       return normalizedEvent;
     },
-    [],
+    [invalidateEvents],
   );
 
   const deleteEvent = useCallback(async (id: number) => {
     setIsDeleting(true);
     try {
       await deleteEventRequest(id);
-      setEvents((prev) => prev.filter((event) => event.id !== id));
+      await invalidateEvents();
     } finally {
       setIsDeleting(false);
     }
-  }, []);
+  }, [invalidateEvents]);
 
   return {
     events,

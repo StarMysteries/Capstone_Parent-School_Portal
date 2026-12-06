@@ -61,60 +61,6 @@ export const subjectsApi = {
     });
   },
 
-  assignSubjectToGradeLevel: async (gradeLevelId: number, subjectId: number) => {
-    return apiFetch(`/predefined-subjects/grade-levels/${gradeLevelId}`, {
-      method: "POST",
-      successMessage: "Subject assigned successfully.",
-      headers: {
-        ...bearerHeaders(),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ subject_id: subjectId }),
-    });
-  },
-
-  assignSubjectsToGradeLevel: async (gradeLevelId: number, subjectIds: number[]) => {
-    return Promise.all(
-      subjectIds.map((subjectId) =>
-        apiFetch(`/predefined-subjects/grade-levels/${gradeLevelId}`, {
-          method: "POST",
-          skipSuccessFeedback: true,
-          headers: {
-            ...bearerHeaders(),
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ subject_id: subjectId }),
-        }),
-      ),
-    );
-  },
-
-  removeSubjectFromGradeLevel: async (gradeLevelId: number, subjectId: number) => {
-    return apiFetch<void>(
-      `/predefined-subjects/grade-levels/${gradeLevelId}/subjects/${subjectId}`,
-      {
-        method: "DELETE",
-        successMessage: "Subject unassigned successfully.",
-        headers: bearerHeaders(),
-      },
-    );
-  },
-
-  unassignSubjectsFromGradeLevel: async (gradeLevelId: number, subjectIds: number[]) => {
-    return Promise.all(
-      subjectIds.map((subjectId) =>
-        apiFetch<void>(
-          `/predefined-subjects/grade-levels/${gradeLevelId}/subjects/${subjectId}`,
-          {
-            method: "DELETE",
-            skipSuccessFeedback: true,
-            headers: bearerHeaders(),
-          },
-        ),
-      ),
-    );
-  },
-
   getGradeLevels: async () => {
     return apiFetch<{ data: GradeLevelOption[] }>("/classes/grade-levels/all", {
       method: "GET",

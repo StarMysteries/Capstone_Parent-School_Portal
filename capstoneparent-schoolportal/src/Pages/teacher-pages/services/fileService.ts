@@ -8,21 +8,12 @@ interface TemplateDownloadResponse {
   };
 }
 
-export interface UploadScheduleResponse {
-  message: string;
-  data: {
-    clist_id: number;
-    gl_id: number;
-    section_id: number;
-    class_adviser: number;
-    syear_start: number;
-    syear_end: number;
-    class_sched: string;
-    grade_level?: { grade_level: string };
-    section?: { section_name: string };
-    _count?: { students: number };
-  };
-}
+// Template downloads are always UPPERCASE; the server already names them, this keeps a stale or fallback name consistent.
+const upperCaseFileName = (name: string) => {
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  return `${base.toUpperCase()}${dot > 0 ? name.slice(dot).toLowerCase() : ''}`;
+};
 
 const triggerBrowserDownload = (blob: Blob, fileName: string) => {
   const url = window.URL.createObjectURL(blob);
@@ -73,13 +64,17 @@ const errorFromResponse = async (response: Response, fallback: string): Promise<
 };
 
 // Download functions
-export const downloadGradeSheetTemplate = async () => {
+// When clist_id is given the server pre-fills the template with the class's students and subjects.
+export const downloadGradeSheetTemplate = async (clist_id?: number) => {
   try {
-    const response = await apiFetch<TemplateDownloadResponse>('/classes/grade-sheet-template', {
+    const params = new URLSearchParams();
+    if (clist_id) params.set('clist_id', String(clist_id));
+    const query = params.size ? `?${params}` : '';
+    const response = await apiFetch<TemplateDownloadResponse>(`/classes/grade-sheet-template${query}`, {
       method: 'GET',
     });
 
-    const fileName = response.data.fileName || 'ClassAdviser_Grades-Attendance_Template.xlsx';
+    const fileName = upperCaseFileName(response.data.fileName || 'CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx');
     const { downloadUrl } = response.data;
 
     if (downloadUrl.startsWith('data:')) {
@@ -180,18 +175,6 @@ export const uploadGradeAttendanceWorkbook = async (clist_id: number, file: File
   });
 };
 
-export const uploadClassSchedulePicture = async (clist_id: number, file: File) => {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  return apiFetch<UploadScheduleResponse>(`/classes/${clist_id}/upload-schedule`, {
-    method: 'POST',
-    successMessage: 'Class schedule uploaded successfully.',
-    skipErrorFeedback: true,
-    body: formData,
-  });
-};
-
 export const uploadSubjectGradeSheet = async (srecord_id: number, file: File) => {
   const formData = new FormData();
   formData.append('file', file);
@@ -204,13 +187,17 @@ export const uploadSubjectGradeSheet = async (srecord_id: number, file: File) =>
   });
 };
 
-export const downloadSubjectGradeSheetTemplate = async () => {
+// When srecord_id is given the server pre-fills the template with the subject's students.
+export const downloadSubjectGradeSheetTemplate = async (srecord_id?: number) => {
   try {
-    const response = await apiFetch<TemplateDownloadResponse>('/classes/subject-grade-sheet-template', {
+    const params = new URLSearchParams();
+    if (srecord_id) params.set('srecord_id', String(srecord_id));
+    const query = params.size ? `?${params}` : '';
+    const response = await apiFetch<TemplateDownloadResponse>(`/classes/subject-grade-sheet-template${query}`, {
       method: 'GET',
     });
 
-    const fileName = response.data.fileName || 'SubjectTeacher_Grades-Attendance_Template.xlsx';
+    const fileName = upperCaseFileName(response.data.fileName || 'SUBJECTTEACHER_GRADES_TEMPLATE.xlsx');
     const { downloadUrl } = response.data;
 
     if (downloadUrl.startsWith('data:')) {

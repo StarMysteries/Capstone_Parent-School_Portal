@@ -179,7 +179,8 @@ export const EditOrganizationalChartModal = ({
         },
         selectedFile || undefined,
       );
-    } catch (err: any) {
+    } catch (e) {
+      const err = e as { error?: string; message?: string };
       console.error("Save error:", err);
       if (err.error) {
         showError(err.error);

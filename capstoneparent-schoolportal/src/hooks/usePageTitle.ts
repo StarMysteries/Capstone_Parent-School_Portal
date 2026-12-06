@@ -36,8 +36,9 @@ const pageTitles: Record<string, string> = {
   "/managebooks": "Manage Books | Parent-School Portal",
   "/managelearningresources":
     "Manage Learning Resources | Parent-School Portal",
-  "/borrowedresources": "Borrowed Resources | Parent-School Portal",
-  "/managecategories": "Manage Categories | Parent-School Portal",
+  "/borrowresources": "Borrow a Resource | Parent-School Portal",
+  "/borrowedresources": "Returns | Parent-School Portal",
+  "/managecategories": "Maintenance | Parent-School Portal",
 };
 
 export const usePageTitle = () => {

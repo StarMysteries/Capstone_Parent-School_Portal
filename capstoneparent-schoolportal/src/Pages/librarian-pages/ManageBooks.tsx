@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/librarian/PageHeader";
 import { NavbarLibrarian } from "@/components/librarian/NavbarLibrarian";
 import AddBookModal from "@/components/librarian/AddBookModal";
 import EditBookModal from "@/components/librarian/EditBookModal";
@@ -12,11 +13,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryApi } from "@/lib/api/libraryApi";
-import type { LearningMaterial, LibraryCategory, LibrarySubject } from "@/lib/api/types";
-import { formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString } from "@/lib/libraryHelpers";
+import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { Pager } from "@/components/librarian/CopyPager";
+import { useFilterPage } from "@/hooks/useFilterPage";
+import type { LearningMaterial } from "@/lib/api/types";
+import { defaultBookCategoryId, formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
+
+import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
+const EMPTY_MATERIALS: LearningMaterial[] = [];
 
 export const ManageBooks = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -26,38 +35,26 @@ export const ManageBooks = () => {
   const [isEditBookModalOpen, setIsEditBookModalOpen] = useState(false);
   const [isBookCopyModalOpen, setIsBookCopyModalOpen] = useState(false);
   const [selectedBookId, setSelectedBookId] = useState<number | null>(null);
-  const [books, setBooks] = useState<LearningMaterial[]>([]);
-  const [subjects, setSubjects] = useState<LibrarySubject[]>([]);
-  const [categories, setCategories] = useState<LibraryCategory[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  const loadBooks = async () => {
-    const response = await libraryApi.getAllMaterials({
-      item_type: "Book",
-      limit: 1000,
-    });
-    setBooks(response.data);
-  };
-
-  const loadPageData = async () => {
-    setLoading(true);
-    try {
-      const [booksResponse, subjectsResponse, categoriesResponse] = await Promise.all([
-        libraryApi.getAllMaterials({ item_type: "Book", limit: 1000 }),
-        libraryApi.getAllSubjects(),
-        libraryApi.getAllCategories(),
-      ]);
-      setBooks(booksResponse.data);
-      setSubjects(subjectsResponse.data);
-      setCategories(categoriesResponse.data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadPageData();
-  }, []);
+  const queryClient = useQueryClient();
+  const booksQuery = useQuery({
+    queryKey: libraryKeys.materials("Book"),
+    queryFn: () => libraryApi.getEveryMaterial("Book"),
+  });
+  const subjectsQuery = useQuery({
+    queryKey: libraryKeys.subjects(),
+    queryFn: () => libraryApi.getAllSubjects(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const categoriesQuery = useQuery({
+    queryKey: libraryKeys.categories(),
+    queryFn: () => libraryApi.getAllCategories(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const books = booksQuery.data ?? EMPTY_MATERIALS;
+  const subjects = subjectsQuery.data?.data ?? [];
+  const categories = categoriesQuery.data?.data ?? [];
+  const loading = booksQuery.isLoading || subjectsQuery.isLoading || categoriesQuery.isLoading;
 
   const filteredBooks = books.filter((book) => {
     const matchesSearch = book.item_name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -67,6 +64,8 @@ export const ManageBooks = () => {
       gradeFilter === "all" || book.gl_id.toString() === gradeFilter;
     return matchesSearch && matchesSubject && matchesGrade;
   });
+  const [page, setPage] = useFilterPage(`${searchQuery}|${subjectFilter}|${gradeFilter}`);
+  const paged = paginate(filteredBooks, page);
   const hasActiveFilters =
     searchQuery.trim() !== "" || subjectFilter !== "all" || gradeFilter !== "all";
 
@@ -76,26 +75,21 @@ export const ManageBooks = () => {
     subject_id: number;
     gl_id: number;
   }) => {
-    const defaultBookCategoryId =
-      categories.find((category) =>
-        ["books", "book", "textbooks", "textbook"].includes(
-          category.category_name.trim().toLowerCase(),
-        ),
-      )?.category_id ?? categories[0]?.category_id;
+    const categoryId = defaultBookCategoryId(categories);
 
-    if (!defaultBookCategoryId) {
-      throw new Error("Create at least one category before adding books.");
+    if (!categoryId) {
+      throw new Error("Create an active category in Maintenance before adding books.");
     }
 
     await libraryApi.createMaterial({
       item_name: newBook.title,
       author: newBook.author,
       item_type: "Book",
-      category_id: defaultBookCategoryId,
+      category_id: categoryId,
       subject_id: newBook.subject_id,
       gl_id: newBook.gl_id,
     });
-    await loadBooks();
+    await invalidateLibrary(queryClient);
   };
 
   const selectedBook = books.find((book) => book.item_id === selectedBookId);
@@ -123,12 +117,12 @@ export const ManageBooks = () => {
       subject_id: updatedBook.subject_id,
       gl_id: updatedBook.gl_id,
     });
-    await loadBooks();
+    await invalidateLibrary(queryClient);
   };
 
   const handleMaterialUpdated = async (updatedMaterial: LearningMaterial) => {
-    setBooks((current) =>
-      current.map((book) =>
+    queryClient.setQueryData<LearningMaterial[]>(libraryKeys.materials("Book"), (current) =>
+      current?.map((book) =>
         book.item_id === updatedMaterial.item_id ? updatedMaterial : book,
       ),
     );
@@ -140,10 +134,13 @@ export const ManageBooks = () => {
         <NavbarLibrarian />
         <main className="mx-auto max-w-6xl px-4 py-12">
           <div className="rounded-lg bg-white p-8 shadow-md">
-            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <h1 className="text-3xl font-bold">Manage Books</h1>
+            <PageHeader
+              title="Manage Books"
+              description="Add, edit, and track books and their copies in the library."
+            />
+            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-end">
               <Button
-                className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"
+                className={`${BTN_PRIMARY} ${BTN_PAGE}`}
                 onClick={() => setIsAddBookModalOpen(true)}
               >
                 Add Book
@@ -157,13 +154,13 @@ export const ManageBooks = () => {
                   placeholder="Search book..."
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  className="rounded-md border border-gray-300 py-2 pl-10 pr-4 focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className={`${INPUT_CLS} py-2 pl-10 pr-4`}
                 />
               </div>
 
               <div className="flex gap-2">
                 <Select value={subjectFilter} onValueChange={setSubjectFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Subject" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -180,7 +177,7 @@ export const ManageBooks = () => {
                 </Select>
 
                 <Select value={gradeFilter} onValueChange={setGradeFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Grade Level" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -195,7 +192,7 @@ export const ManageBooks = () => {
                 {hasActiveFilters ? (
                   <Button
                     type="button"
-                    className="bg-(--status-inactive) text-white hover:brightness-110"
+                    className={BTN_DANGER}
                     onClick={() => {
                       setSearchQuery("");
                       setSubjectFilter("all");
@@ -212,10 +209,10 @@ export const ManageBooks = () => {
               {loading ? (
                 <Loader />
               ) : (
-                filteredBooks.map((book) => (
+                paged.rows.map((book) => (
                   <div
                     key={book.item_id}
-                    className="cursor-pointer border-b border-gray-200 px-4 py-4 last:border-b-0 hover:bg-gray-50"
+                    className={LIST_ROW}
                     onClick={() => {
                       setSelectedBookId(book.item_id);
                       setIsBookCopyModalOpen(true);
@@ -235,7 +232,7 @@ export const ManageBooks = () => {
                             event.stopPropagation();
                             handleOpenEditBookModal(book.item_id);
                           }}
-                          className="cursor-pointer text-(--button-green) hover:text-(--button-hover-green)"
+                          className={ICON_BTN}
                           size={18}
                         />
                       </div>
@@ -247,6 +244,7 @@ export const ManageBooks = () => {
                 <p className="py-8 text-center text-gray-500">No books found.</p>
               )}
             </section>
+            <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </div>
         </main>
       </div>

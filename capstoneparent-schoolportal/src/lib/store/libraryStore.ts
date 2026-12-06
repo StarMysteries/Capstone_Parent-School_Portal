@@ -1,11 +1,13 @@
 import { create } from "zustand";
 import { libraryApi, type GetMaterialsParams, type GetBorrowHistoryParams } from "../api/libraryApi";
+import { defaultBookCategoryId } from "../libraryHelpers";
 import type { 
   LearningMaterial, 
   LibraryCategory, 
   LibrarySubject,
   BorrowerLookupResult,
   BorrowRecord, 
+  CategoryStatus,
   PaginationMeta,
   MaterialStatus
 } from "../api/types";
@@ -58,9 +60,9 @@ interface LibraryState {
   updateLearningResource: (id: number, data: { item_name: string; category_id: number; gl_id: number }) => Promise<void>;
   
   createCategory: (name: string) => Promise<void>;
-  updateCategory: (categoryId: number, name: string) => Promise<void>;
+  updateCategory: (categoryId: number, data: { category_name?: string; status?: CategoryStatus }) => Promise<void>;
   
-  addCopy: (id: number, data: { copy_code: number; condition?: string }) => Promise<void>;
+  addCopy: (id: number, data: { condition?: string }) => Promise<void>;
   updateCopyStatus: (copyId: number, data: { status: MaterialStatus; condition?: string }) => Promise<void>;
   
   borrowMaterial: (data: { copy_id: number; student_id?: number; user_id?: number; due_at?: string }) => Promise<void>;
@@ -168,23 +170,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       categories = get().categories;
     }
 
-    const defaultBookCategoryId =
-      categories.find((category) =>
-        ["books", "book", "textbooks", "textbook"].includes(
-          category.category_name.trim().toLowerCase(),
-        ),
-      )?.category_id ??
-      categories[0]?.category_id;
+    const categoryId = defaultBookCategoryId(categories);
 
-    if (!defaultBookCategoryId) {
-      throw new Error("Create at least one category before adding books.");
+    if (!categoryId) {
+      throw new Error("Create an active category before adding books.");
     }
 
     await libraryApi.createMaterial({
       item_name: data.item_name,
       author: data.author,
       item_type: "Book",
-      category_id: defaultBookCategoryId,
+      category_id: categoryId,
       subject_id: data.subject_id,
       gl_id: data.gl_id,
     });
@@ -225,8 +221,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     await get().fetchCategories();
   },
 
-  updateCategory: async (categoryId, category_name) => {
-    await libraryApi.updateCategory(categoryId, { category_name });
+  updateCategory: async (categoryId, data) => {
+    await libraryApi.updateCategory(categoryId, data);
     await get().fetchCategories();
   },
 

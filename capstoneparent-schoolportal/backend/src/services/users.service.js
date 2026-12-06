@@ -1,4 +1,6 @@
 const prisma = require("../config/database");
+const { clampLimit } = require("../utils/pagination");
+const { toTitleCaseName, toUpperCaseName } = require("../utils/titleCase");
 const { uploadFiles, applyFileReplacement } = require("../utils/supabaseStorage");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { hashPassword, comparePassword } = require("../utils/hashUtil");
@@ -55,8 +57,8 @@ const usersService = {
   },
 
   async getAllUsers({ page, limit, role, status }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (status) {
@@ -100,8 +102,8 @@ const usersService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -133,6 +135,7 @@ const usersService = {
   async updateUser(userId, updateData) {
     const existingUser = await prisma.user.findUnique({
       where: { user_id: userId },
+      include: { roles: true },
     });
     if (!existingUser) {
       throw new Error("User not found");
@@ -145,6 +148,13 @@ const usersService = {
       if (duplicateEmail) {
         throw new Error("Email is already in use");
       }
+    }
+
+    // Faculty names are UPPERCASE; parent names stay Title Case.
+    const isFaculty = existingUser.roles.some((r) => r.role !== "Parent");
+    const formatName = isFaculty ? toUpperCaseName : toTitleCaseName;
+    for (const field of ["fname", "lname"]) {
+      if (updateData[field] !== undefined) updateData[field] = formatName(updateData[field]);
     }
 
     const user = await prisma.user.update({
@@ -340,4 +350,11 @@ const usersService = {
   },
 };
 
-module.exports = usersService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(usersService, {
+  ns: "users",
+  reads: {"getAllUsers":30000,"getUserById":30000},
+  pure: [],
+});

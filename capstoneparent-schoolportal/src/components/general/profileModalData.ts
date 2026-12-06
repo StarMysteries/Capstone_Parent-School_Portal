@@ -50,6 +50,7 @@ export const loadProfileModalData = (authUser: SessionUser | null): ProfileModal
   return buildProfileModalData(authUser);
 };
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export const saveProfileModalData = (_profileData: ProfileModalData): void => {
   // No longer caching profile in localStorage to ensure data is always tied to the authenticated user.
 };

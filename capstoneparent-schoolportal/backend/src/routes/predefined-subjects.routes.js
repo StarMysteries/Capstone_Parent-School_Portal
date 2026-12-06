@@ -7,7 +7,7 @@ const { authenticate, authorize } = require("../middlewares/auth");
 const router = express.Router();
 
 router.use(authenticate);
-router.use(authorize("Admin", "Principal"));
+router.use(authorize("Principal"));
 
 router.get("/", predefinedSubjectsController.getAllSubjects);
 
@@ -32,33 +32,6 @@ router.put(
   param("subjectId").isInt(),
   validate,
   predefinedSubjectsController.unarchiveSubject,
-);
-
-router.get(
-  "/grade-levels/:gradeLevelId",
-  param("gradeLevelId").isInt(),
-  validate,
-  predefinedSubjectsController.getSubjectsByGradeLevel,
-);
-
-router.post(
-  "/grade-levels/:gradeLevelId",
-  [
-    param("gradeLevelId").isInt(),
-    body("subject_id").isInt().withMessage("Subject is required"),
-  ],
-  validate,
-  predefinedSubjectsController.assignSubjectToGradeLevel,
-);
-
-router.delete(
-  "/grade-levels/:gradeLevelId/subjects/:subjectId",
-  [
-    param("gradeLevelId").isInt(),
-    param("subjectId").isInt(),
-  ],
-  validate,
-  predefinedSubjectsController.removeSubjectFromGradeLevel,
 );
 
 module.exports = router;

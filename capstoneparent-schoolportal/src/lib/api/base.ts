@@ -63,12 +63,20 @@ export class ApiError extends Error {
   feedbackShown: boolean;
   /** Structured per-row import failures from the backend, when present. */
   failures?: unknown[];
+  /** HTTP status of the failed response, when there was one. */
+  status?: number;
 
-  constructor(message: string, feedbackShown = false, failures?: unknown[]) {
+  constructor(
+    message: string,
+    feedbackShown = false,
+    failures?: unknown[],
+    status?: number,
+  ) {
     super(message);
     this.name = "ApiError";
     this.feedbackShown = feedbackShown;
     this.failures = failures;
+    this.status = status;
   }
 }
 
@@ -109,7 +117,7 @@ export async function apiFetch<T>(
   // Error responses from proxies or the server (413, 502, ...) may be HTML or
   // plain text, so only parse the body as JSON when it is declared as JSON.
   const contentType = res.headers.get("content-type") ?? "";
-  let data: any = null;
+  let data: { message?: unknown; error?: unknown; failures?: unknown[] } | null = null;
   if (contentType.includes("json")) {
     try {
       data = await res.json();
@@ -152,6 +160,7 @@ export async function apiFetch<T>(
       msg,
       showFeedback,
       Array.isArray(data?.failures) ? data.failures : undefined,
+      res.status,
     );
   }
 

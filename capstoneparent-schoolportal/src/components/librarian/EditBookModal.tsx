@@ -5,6 +5,7 @@ import type { LibrarySubject } from '@/lib/api/types';
 import { GRADE_LEVELS } from '@/lib/libraryHelpers';
 import { ActionConfirmationModal } from '../general/ActionConfirmationModal';
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface EditBookModalProps {
 	onClose: () => void;
 	onSave?: (book: { title: string; author: string; subject_id: number; gl_id: number }) => Promise<void> | void;
@@ -60,20 +61,20 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 					value={bookTitle}
 					onChange={(event) => setBookTitle(event.target.value)}
 					placeholder="Name of Book"
-					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) placeholder-gray-400"
+					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
 				<input
 					type="text"
 					value={authorName}
 					onChange={(event) => setAuthorName(event.target.value)}
 					placeholder="Name of Author (Optional)"
-					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) placeholder-gray-400"
+					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
 				<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<select
 						value={subjectId}
 						onChange={(event) => setSubjectId(Number(event.target.value))}
-						className="w-full bg-white px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+						className="w-full bg-white px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60"
 					>
 						<option value="" disabled>SUBJECT</option>
 						{subjects.map((subject) => (
@@ -85,7 +86,7 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 					<select
 						value={glId}
 						onChange={(event) => setGlId(Number(event.target.value))}
-						className="w-full bg-white px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+						className="w-full bg-white px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60"
 					>
 						<option value="" disabled>GRADE LEVEL</option>
 						{GRADE_LEVELS.map((g) => (
@@ -98,7 +99,7 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 						type="button"
 						onClick={onClose}
 						disabled={isSubmitting}
-						className="bg-red-600 hover:bg-red-700 text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 					>
 						Cancel
 					</Button>
@@ -106,7 +107,7 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 						type="button"
 						onClick={handleSaveClick}
 						disabled={isSubmitting}
-						className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full disabled:bg-gray-400 disabled:text-white disabled:hover:bg-gray-400"
+						className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 					>
 						{isSubmitting ? "Saving..." : "Save"}
 					</Button>

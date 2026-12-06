@@ -1,7 +1,12 @@
-import { useState, useEffect, useMemo } from 'react';
-import type { ClassItem, SubjectItem, Student } from '@/Pages/teacher-pages/types';
-import type { SectionItem } from '@/Pages/principal-pages/types';
-import { fetchClasses, fetchSubjects, fetchStudents } from '@/Pages/teacher-pages/services/api';
+import { useState, useMemo, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  fetchClasses,
+  fetchSubjects,
+  fetchStudents,
+  fetchSections,
+  fetchGradeLevels,
+} from '@/Pages/teacher-pages/services/api';
 import {
   filterClasses,
   filterSubjects,
@@ -9,77 +14,52 @@ import {
   getStudentCountByClass,
   getStudentsForClass,
 } from '@/Pages/teacher-pages/utils/filters';
-import {
-  fetchSections,
-  fetchGradeLevels,
-} from '@/Pages/teacher-pages/services/api'
+import { REFERENCE_STALE_MS } from '@/lib/queryClient';
+import { schoolKeys, useUserScope } from '@/lib/queryKeys.school';
+
+const EMPTY: never[] = [];
 
 export const useClassData = () => {
-  // Loading states
-  const [isLoadingClasses, setIsLoadingClasses] = useState(false);
-  const [isLoadingSubjects, setIsLoadingSubjects] = useState(false);
-  const [isLoadingStudents, setIsLoadingStudents] = useState(false);
-  const [isLoadingSections, setIsLoadingSections] = useState(false);
-  const [isLoadingGradeLevels, setIsLoadingGradeLevels] = useState(false);
+  // User id + role in every user-scoped key, so one teacher's cache never serves another.
+  const scope = useUserScope();
+  const [studentClassId, setStudentClassId] = useState<number | undefined>();
 
+  const classesQ = useQuery({
+    queryKey: schoolKeys.teacher.classes(scope),
+    queryFn: fetchClasses,
+    enabled: scope.userId !== null,
+  });
+  const subjectsQ = useQuery({
+    queryKey: schoolKeys.teacher.subjects(scope),
+    queryFn: fetchSubjects,
+    enabled: scope.userId !== null,
+  });
+  const studentsQ = useQuery({
+    queryKey: schoolKeys.teacher.students(scope, { classId: studentClassId }),
+    queryFn: () => fetchStudents(studentClassId),
+    enabled: scope.userId !== null,
+  });
+  const sectionsQ = useQuery({
+    queryKey: schoolKeys.teacher.sections(),
+    queryFn: fetchSections,
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const gradeLevelsQ = useQuery({
+    queryKey: schoolKeys.teacher.gradeLevels(),
+    queryFn: fetchGradeLevels,
+    staleTime: REFERENCE_STALE_MS,
+  });
 
-  // Data
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
-  const [allStudents, setAllStudents] = useState<Student[]>([]);
-  const [sections, setSections] = useState<SectionItem[]>([]);
-  const [gradeLevels, setGradeLevels] = useState<any[]>([]);
-  
+  const classes = classesQ.data ?? EMPTY;
+  const subjects = subjectsQ.data ?? EMPTY;
+  const allStudents = studentsQ.data ?? EMPTY;
+  const sections = sectionsQ.data ?? EMPTY;
+  const gradeLevels = gradeLevelsQ.data ?? EMPTY;
 
-  // Load data on mount
-  useEffect(() => {
-    loadClasses();
-    loadSubjects();
-    loadStudents();
-    loadSections();
-    loadGradeLevels();
-  }, []);
+  const studentCountByClass = useMemo(() => getStudentCountByClass(allStudents), [allStudents]);
 
-  const loadClasses = async () => {
-    setIsLoadingClasses(true);
-    const data = await fetchClasses();
-    setClasses(data);
-    setIsLoadingClasses(false);
-  };
-
-  const loadSubjects = async () => {
-    setIsLoadingSubjects(true);
-    const data = await fetchSubjects();
-    setSubjects(data);
-    setIsLoadingSubjects(false);
-  };
-
-  const loadStudents = async (classId?: number) => {
-    setIsLoadingStudents(true);
-    const data = await fetchStudents(classId);
-    setAllStudents(data);
-    setIsLoadingStudents(false);
-  };
-
-  const loadSections = async () => {
-      setIsLoadingSections(true);
-      const data = await fetchSections();
-      setSections(data);
-      setIsLoadingSections(false);
-    };
-
-  const loadGradeLevels = async () => {
-    setIsLoadingGradeLevels(true);
-    const data = await fetchGradeLevels();
-    setGradeLevels(data);
-    setIsLoadingGradeLevels(false);
-  };
-
-  // Calculate student counts
-  const studentCountByClass = useMemo(
-    () => getStudentCountByClass(allStudents),
-    [allStudents]
-  );
+  // Changing the class changes the query key; the query refetches by itself.
+  const loadStudents = useCallback(async (classId?: number) => setStudentClassId(classId), []);
 
   return {
     classes,
@@ -87,18 +67,17 @@ export const useClassData = () => {
     sections,
     allStudents,
     gradeLevels,
-    isLoadingClasses,
-    isLoadingSubjects,
-    isLoadingStudents,
-    isLoadingSections,
-    isLoadingGradeLevels,
+    isLoadingClasses: classesQ.isFetching,
+    isLoadingSubjects: subjectsQ.isFetching,
+    isLoadingStudents: studentsQ.isFetching,
+    isLoadingSections: sectionsQ.isFetching,
+    isLoadingGradeLevels: gradeLevelsQ.isFetching,
     studentCountByClass,
     filterClasses,
     filterSubjects,
     filterStudents,
     getStudentsForClass,
     loadStudents,
-    loadClasses,
+    loadClasses: () => classesQ.refetch(),
   };
 };
-

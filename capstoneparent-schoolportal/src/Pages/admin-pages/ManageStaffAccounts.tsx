@@ -1,4 +1,5 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
 import { NavbarAdmin } from "../../components/admin/NavbarAdmin";
 import { Button } from "../../components/ui/button";
@@ -9,6 +10,10 @@ import { authApi, usersApi, type AuthUser } from "@/lib/api";
 import { useAuthStore } from "@/lib/store/authStore";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { wasFeedbackShown } from "@/lib/api/base";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
+
+const EMPTY_STAFF: Staff[] = [];
 
 interface Staff {
   id: number;
@@ -29,7 +34,7 @@ const NAME_PATTERN = /^[\p{L}][\p{L}\s.'-]*$/u;
 
 export const ManageStaffAccounts = () => {
   const currentUserId = useAuthStore((s) => s.user?.userId);
-  const [staffList, setStaffList] = useState<Staff[]>([]);
+  const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -51,7 +56,6 @@ export const ManageStaffAccounts = () => {
   });
 
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [isAddingStaff, setIsAddingStaff] = useState(false);
   const [generatedTemporaryPassword, setGeneratedTemporaryPassword] = useState("");
 
@@ -151,9 +155,7 @@ export const ManageStaffAccounts = () => {
     };
   };
 
-  const fetchStaffAccounts = useCallback(async () => {
-    setIsLoading(true);
-    try {
+  const fetchStaffList = async (): Promise<Staff[]> => {
       const [teachers, admins, librarians, principals] =
         await Promise.all([
           usersApi.list({ role: "Teacher", limit: 1000 }),
@@ -189,15 +191,25 @@ export const ManageStaffAccounts = () => {
         });
       });
 
-      setStaffList(Array.from(merged.values()));
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      return Array.from(merged.values());
+  };
 
-  useEffect(() => {
-    void fetchStaffAccounts();
-  }, [fetchStaffAccounts]);
+  const staffQuery = useQuery({
+    queryKey: adminKeys.staff(),
+    queryFn: fetchStaffList,
+    placeholderData: keepPreviousData,
+  });
+  const staffList = staffQuery.data ?? EMPTY_STAFF;
+  const isLoading = staffQuery.isFetching;
+  useQueryErrorFeedback(staffQuery.error, "Failed to load faculty accounts");
+
+  // Staff role changes also affect teacher pickers elsewhere, so over-invalidate.
+  const fetchStaffAccounts = () =>
+    Promise.all(
+      [["staff"], ["users"], ["teachers"]].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
 
   const toggleRole = (role: string) => {
     setSelectedRoles((prev) =>
@@ -306,8 +318,8 @@ export const ManageStaffAccounts = () => {
     setIsAddingStaff(true);
 
     const payload = new FormData();
-    payload.append("fname", formData.firstName.trim());
-    payload.append("lname", formData.lastName.trim());
+    payload.append("fname", formData.firstName.trim().toUpperCase());
+    payload.append("lname", formData.lastName.trim().toUpperCase());
     payload.append("date_of_birth", formData.dateOfBirth.trim());
     payload.append("contact_num", formData.contactNo.trim());
     payload.append("address", formData.address.trim());
@@ -325,7 +337,8 @@ export const ManageStaffAccounts = () => {
       setGeneratedTemporaryPassword("");
       setIsAddModalOpen(false);
       setFormErrors({});
-    } catch (error: any) {
+    } catch (e) {
+      const error = e as { status?: number; message?: string };
       if (error.status === 400 && error.message) {
         // Handle backend validation errors if they return a specific field
         setFormErrors({ email: error.message });
@@ -375,8 +388,8 @@ export const ManageStaffAccounts = () => {
     setIsAddingStaff(true);
     try {
       await usersApi.updateProfile(editingStaff!.id, {
-        fname: formData.firstName.trim(),
-        lname: formData.lastName.trim(),
+        fname: formData.firstName.trim().toUpperCase(),
+        lname: formData.lastName.trim().toUpperCase(),
         date_of_birth: formData.dateOfBirth.trim(),
         contact_num: formData.contactNo.trim(),
         address: formData.address.trim(),
@@ -409,10 +422,17 @@ export const ManageStaffAccounts = () => {
   return (
     <div className="min-h-screen">
       <NavbarAdmin />
-      <div className="max-w-6xl mx-auto py-12 px-4">
+      <div className="px-4 pt-10 text-center sm:pt-12">
+        <h1 className="text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
+          Manage Faculty Accounts
+        </h1>
+        <p className="mt-3 text-base text-gray-600">
+          Create, update and manage faculty and staff accounts and their roles.
+        </p>
+      </div>
+      <div className="max-w-6xl mx-auto py-8 px-4">
         <div className="bg-white rounded-lg shadow-md p-8">
           <div className="flex justify-between items-center mb-8">
-            <h1 className="text-3xl font-bold">Faculty Accounts</h1>
             <Button
               className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-6 py-2"
               onClick={() => {

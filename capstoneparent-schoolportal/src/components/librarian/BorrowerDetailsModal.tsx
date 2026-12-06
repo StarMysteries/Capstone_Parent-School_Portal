@@ -1,115 +1,107 @@
 import React from "react";
 import { Modal } from "../ui/modal";
-
-type BorrowCopyStatus = "BORROWED" | "AVAILABLE" | "LOST" | "GIVEN";
+import { Button } from "../ui/button";
+import type { BorrowRecord } from "@/lib/api/types";
+import { formatCopyCode, formatGradeLevel } from "@/lib/libraryHelpers";
+import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { formatDate, getBorrowerName, LOAN_STATUS_LABELS } from "./loanDisplay";
+import { BTN_DANGER, BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY, INPUT_CLS } from "./styles";
 
 interface BorrowerDetailsModalProps {
+  record: BorrowRecord;
+  isSaving: boolean;
   onClose: () => void;
-  itemName?: string;
-  status?: BorrowCopyStatus;
-  onStatusChange?: (status: BorrowCopyStatus) => void | Promise<void>;
-  isSaving?: boolean;
-  borrowedDate?: string;
-  borrowedTime?: string;
-  dueDate?: string;
-  dueTime?: string;
-  borrowerName?: string;
-  gradeLevel?: string;
-  section?: string;
+  onReturn: () => void;
+  onMarkLost: (fine?: number) => void;
 }
 
-const statusOptions: BorrowCopyStatus[] = [
-  "BORROWED",
-  "AVAILABLE",
-  "LOST",
-  "GIVEN",
-];
-
 const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
+  record,
+  isSaving,
   onClose,
-  itemName = "Chess Board 2",
-  status = "BORROWED",
-  onStatusChange,
-  isSaving = false,
-  borrowedDate = "04/02/25",
-  borrowedTime = "10:00 AM",
-  dueDate = "04/08/25",
-  dueTime = "10:00 AM",
-  borrowerName = "Elsa Frost",
-  gradeLevel = "Grade 1",
-  section = "Pearl",
+  onReturn,
+  onMarkLost,
 }) => {
-  const [selectedStatus, setSelectedStatus] =
-    React.useState<BorrowCopyStatus>(status);
+  const [fineInput, setFineInput] = React.useState("");
+  const showError = useApiFeedbackStore((state) => state.showError);
+  const isOpenLoan = !record.returned_at;
+  // A lost or given copy's loan cannot be returned; found copies are handled in Manage Lost/Given Items.
+  const isHeld = record.loan_status !== "LOST" && record.loan_status !== "GIVEN";
+  const { student } = record;
 
-  React.useEffect(() => {
-    setSelectedStatus(status);
-  }, [status]);
+  const details: Array<[string, React.ReactNode]> = [
+    ["Borrower", getBorrowerName(record)],
+    ["LRN", student?.lrn_number || "\u2014"],
+    ...(student ? [["Grade Level", formatGradeLevel(student.gl_id)] as [string, string]] : []),
+    ...(student?.section ? [["Section", student.section] as [string, string]] : []),
+    ["Title", record.copy?.item?.item_name],
+    ["Copy ID", record.copy?.item ? formatCopyCode(record.copy.item.item_type, record.copy.item_id, record.copy.copy_code) : record.copy?.copy_code],
+    ["Status", LOAN_STATUS_LABELS[record.loan_status ?? "BORROWED"]],
+    ["Borrowed", formatDate(record.borrowed_at)],
+    ["Due", formatDate(record.due_at)],
+    ["Returned", formatDate(record.returned_at)],
+    ["Days late", record.overdue_days ?? 0],
+    ["Fine", `\u20b1${Number((isOpenLoan ? record.fine : record.penalty_cost) ?? 0).toFixed(2)}`],
+  ];
 
-  const handleStatusChange = async (nextStatus: BorrowCopyStatus) => {
-    setSelectedStatus(nextStatus);
-    try {
-      await onStatusChange?.(nextStatus);
-      onClose();
-    } catch {
-      setSelectedStatus(status);
+  const handleReturn = () => {
+    if (fineInput.trim() !== "") {
+      showError("Clear \"Fine to charge\" before returning. The overdue fine is applied automatically.");
+      return;
     }
+    onReturn();
+  };
+
+  const handleMarkLost = () => {
+    const fine = Number(fineInput);
+    if (fineInput.trim() !== "" && (!Number.isFinite(fine) || fine < 0)) {
+      showError("Fine must be zero or more.");
+      return;
+    }
+    onMarkLost(fineInput.trim() === "" ? undefined : fine);
   };
 
   return (
-    <Modal isOpen={true} onClose={onClose} title="Borrower Details">
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_220px]">
-          <div className="rounded-md bg-gray-100 px-4 py-3 text-sm font-semibold text-gray-800">
-            ITEM NAME: {itemName}
-          </div>
-          <select
-            value={selectedStatus}
-            onChange={(event) =>
-              void handleStatusChange(event.target.value as BorrowCopyStatus)
-            }
-            disabled={isSaving}
-            className="w-full px-4 py-3 text-sm font-semibold border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green)"
-          >
-            {statusOptions.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </div>
+    <Modal isOpen={true} onClose={isSaving ? () => {} : onClose} title="Borrow Details">
+      <div className="space-y-4 text-sm text-gray-900">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          {details.map(([label, value]) => (
+            <React.Fragment key={label}>
+              <dt className="font-bold">{label}</dt>
+              <dd>{value}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-md border border-gray-200 p-3">
-            <p className="text-sm font-bold text-gray-700">Time Borrowed</p>
-            <p className="text-sm text-gray-600">
-              {borrowedDate} {borrowedTime}
-            </p>
-          </div>
-          <div className="rounded-md border border-gray-200 p-3">
-            <p className="text-sm font-bold text-gray-700">Due</p>
-            <p className="text-sm text-gray-600">
-              {dueDate} {dueTime}
-            </p>
-          </div>
-        </div>
+        {isOpenLoan && isHeld && (
+          <label className="block font-bold">
+            Fine to charge (₱)
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={fineInput}
+              onChange={(event) => setFineInput(event.target.value)}
+              disabled={isSaving}
+              placeholder="Only for Mark as Lost"
+              className={`mt-1 block w-full ${INPUT_CLS} px-4 py-2 font-normal`}
+            />
+          </label>
+        )}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
-          <div className="rounded-md border border-gray-200 p-3 space-y-1 text-sm text-gray-700">
-            <p>
-              <span className="font-bold">Name:</span> {borrowerName}
-            </p>
-            <p>
-              <span className="font-bold">Grade Level:</span> {gradeLevel}
-            </p>
-            <p>
-              <span className="font-bold">Section:</span> {section}
-            </p>
-          </div>
-          {isSaving && (
-            <p className="text-sm font-medium text-gray-500 whitespace-nowrap">
-              Saving status...
-            </p>
+        <div className="flex justify-end gap-3">
+          <Button type="button" onClick={onClose} disabled={isSaving} className={`${BTN_SECONDARY} ${BTN_MODAL}`}>
+            Cancel
+          </Button>
+          {isOpenLoan && isHeld && (
+            <>
+              <Button type="button" onClick={handleMarkLost} disabled={isSaving} className={`${BTN_DANGER} ${BTN_MODAL}`}>
+                Mark as Lost
+              </Button>
+              <Button type="button" onClick={handleReturn} disabled={isSaving} className={`${BTN_PRIMARY} ${BTN_MODAL}`}>
+                {isSaving ? "Saving..." : "Return Item"}
+              </Button>
+            </>
           )}
         </div>
       </div>

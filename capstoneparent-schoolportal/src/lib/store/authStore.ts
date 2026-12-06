@@ -2,6 +2,7 @@
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { StateStorage } from "zustand/middleware";
 import type { AuthUser } from "../api";
+import { queryClient } from "../queryClient";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -86,8 +87,10 @@ function resolveDefaultRole(roles: { role: string }[]): UserRole {
 }
 
 // ─── Custom Storage ───────────────────────────────────────────────────────────
-// Session lives in sessionStorage so tabs can have independent logins.
-// Device trust is an httpOnly cookie, not part of this store.
+// The login itself is an httpOnly cookie shared by every tab of the browser, so
+// the session profile lives in localStorage too: a new tab stays signed in, and
+// login/logout in one tab is mirrored to the others. Expiry is still decided by
+// the cookie (see validateSession in main.tsx). Device trust is not stored here.
 
 function stripLegacyDeviceToken(raw: string): string {
   try {
@@ -106,23 +109,23 @@ const customStorage: StateStorage = {
   getItem: (name: string) => {
     window.localStorage.removeItem(`${name}-deviceToken`);
 
-    const sessionStr = window.sessionStorage.getItem(name);
-    if (sessionStr) return stripLegacyDeviceToken(sessionStr);
+    const localStr = window.localStorage.getItem(name);
+    if (localStr) return stripLegacyDeviceToken(localStr);
 
-    // Migrate from old local storage if it exists (for seamless update)
-    const oldLocalStr = window.localStorage.getItem(name);
-    if (!oldLocalStr) return null;
+    // Migrate a session an earlier version kept in sessionStorage.
+    const oldSessionStr = window.sessionStorage.getItem(name);
+    if (!oldSessionStr) return null;
 
-    const migrated = stripLegacyDeviceToken(oldLocalStr);
-    window.sessionStorage.setItem(name, migrated);
-    window.localStorage.removeItem(name);
+    const migrated = stripLegacyDeviceToken(oldSessionStr);
+    window.localStorage.setItem(name, migrated);
+    window.sessionStorage.removeItem(name);
     return migrated;
   },
   setItem: (name: string, value: string) => {
-    window.sessionStorage.setItem(name, value);
+    window.localStorage.setItem(name, value);
   },
   removeItem: (name: string) => {
-    window.sessionStorage.removeItem(name);
+    window.localStorage.removeItem(name);
   },
 };
 
@@ -159,6 +162,7 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout() {
+        queryClient.clear(); // never show the previous user's cached tables
         set({
           user: null,
           isAuthenticated: false,
@@ -193,3 +197,10 @@ export const useAuthStore = create<AuthState>()(
     },
   ),
 );
+
+// Mirror login/logout/role changes made in another tab.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === "auth-session") void useAuthStore.persist.rehydrate();
+  });
+}

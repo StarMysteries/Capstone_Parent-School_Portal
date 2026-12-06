@@ -27,3 +27,19 @@
   --tab-subtext: #F4FF1F;
 }
 
+
+@layer base {
+  button:not(:disabled),
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
+  button:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid var(--button-green);
+    outline-offset: 2px;
+  }
+  tbody tr:has(td):is(:hover) {
+    background-color: rgb(0 0 0 / 0.03);
+  }
+}

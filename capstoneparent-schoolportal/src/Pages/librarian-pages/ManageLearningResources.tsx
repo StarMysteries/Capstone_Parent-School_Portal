@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/librarian/PageHeader";
 import { NavbarLibrarian } from "@/components/librarian/NavbarLibrarian";
 import AddLearningResourceModal from "@/components/librarian/AddLearningResourceModal";
 import EditLearningResourceModal from "@/components/librarian/EditLearningResourceModal";
@@ -12,11 +13,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryApi } from "@/lib/api/libraryApi";
-import type { LearningMaterial, LibraryCategory } from "@/lib/api/types";
-import { formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString } from "@/lib/libraryHelpers";
+import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { Pager } from "@/components/librarian/CopyPager";
+import { useFilterPage } from "@/hooks/useFilterPage";
+import type { LearningMaterial } from "@/lib/api/types";
+import { assignableCategories, formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
+
+import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
+const EMPTY_MATERIALS: LearningMaterial[] = [];
 
 export const ManageLearningResources = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -26,38 +35,20 @@ export const ManageLearningResources = () => {
   const [isEditLearningResourceModalOpen, setIsEditLearningResourceModalOpen] = useState(false);
   const [isLearningResourceCopyModalOpen, setIsLearningResourceCopyModalOpen] = useState(false);
   const [selectedResourceId, setSelectedResourceId] = useState<number | null>(null);
-  const [resources, setResources] = useState<LearningMaterial[]>([]);
-  const [categories, setCategories] = useState<LibraryCategory[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  const loadResources = async () => {
-    const response = await libraryApi.getAllMaterials({
-      item_type: "Learning_Resource",
-      limit: 1000,
-    });
-    setResources(response.data);
-  };
-
-  const loadPageData = async () => {
-    setLoading(true);
-    try {
-      const [resourcesResponse, categoriesResponse] = await Promise.all([
-        libraryApi.getAllMaterials({
-          item_type: "Learning_Resource",
-          limit: 1000,
-        }),
-        libraryApi.getAllCategories(),
-      ]);
-      setResources(resourcesResponse.data);
-      setCategories(categoriesResponse.data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadPageData();
-  }, []);
+  const queryClient = useQueryClient();
+  const resourcesQuery = useQuery({
+    queryKey: libraryKeys.materials("Learning_Resource"),
+    queryFn: () => libraryApi.getEveryMaterial("Learning_Resource"),
+  });
+  const categoriesQuery = useQuery({
+    queryKey: libraryKeys.categories(),
+    queryFn: () => libraryApi.getAllCategories(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const resources = resourcesQuery.data ?? EMPTY_MATERIALS;
+  const categories = categoriesQuery.data?.data ?? [];
+  const loading = resourcesQuery.isLoading || categoriesQuery.isLoading;
 
   const filteredResources = resources.filter((resource) => {
     const matchesSearch = resource.item_name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -67,6 +58,8 @@ export const ManageLearningResources = () => {
       gradeFilter === "all" || resource.gl_id.toString() === gradeFilter;
     return matchesSearch && matchesCategory && matchesGrade;
   });
+  const [page, setPage] = useFilterPage(`${searchQuery}|${categoryFilter}|${gradeFilter}`);
+  const paged = paginate(filteredResources, page);
   const hasActiveFilters =
     searchQuery.trim() !== "" || categoryFilter !== "all" || gradeFilter !== "all";
 
@@ -81,7 +74,7 @@ export const ManageLearningResources = () => {
       gl_id: newResource.gl_id,
       item_type: "Learning_Resource",
     });
-    await loadResources();
+    await invalidateLibrary(queryClient);
   };
 
   const selectedResource = resources.find(
@@ -109,12 +102,12 @@ export const ManageLearningResources = () => {
       category_id: updatedResource.category_id,
       gl_id: updatedResource.gl_id,
     });
-    await loadResources();
+    await invalidateLibrary(queryClient);
   };
 
   const handleMaterialUpdated = async (updatedMaterial: LearningMaterial) => {
-    setResources((current) =>
-      current.map((resource) =>
+    queryClient.setQueryData<LearningMaterial[]>(libraryKeys.materials("Learning_Resource"), (current) =>
+      current?.map((resource) =>
         resource.item_id === updatedMaterial.item_id ? updatedMaterial : resource,
       ),
     );
@@ -126,10 +119,13 @@ export const ManageLearningResources = () => {
         <NavbarLibrarian />
         <main className="mx-auto max-w-6xl px-4 py-12">
           <div className="rounded-lg bg-white p-8 shadow-md">
-            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <h1 className="text-3xl font-bold">Manage Learning Resources</h1>
+            <PageHeader
+              title="Manage Learning Resources"
+              description="Add, edit, and track learning resources and their copies in the library."
+            />
+            <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-end">
               <Button
-                className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"
+                className={`${BTN_PRIMARY} ${BTN_PAGE}`}
                 onClick={() => setIsAddLearningResourceModalOpen(true)}
               >
                 Add Item
@@ -143,13 +139,13 @@ export const ManageLearningResources = () => {
                   placeholder="Search item..."
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  className="rounded-md border border-gray-300 py-2 pl-10 pr-4 focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className={`${INPUT_CLS} py-2 pl-10 pr-4`}
                 />
               </div>
 
               <div className="flex gap-2">
                 <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Category" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -166,7 +162,7 @@ export const ManageLearningResources = () => {
                 </Select>
 
                 <Select value={gradeFilter} onValueChange={setGradeFilter}>
-                  <SelectTrigger className="w-40 bg-white">
+                  <SelectTrigger className={SELECT_TRIGGER}>
                     <SelectValue placeholder="Grade Level" />
                   </SelectTrigger>
                   <SelectContent className="bg-white">
@@ -181,7 +177,7 @@ export const ManageLearningResources = () => {
                 {hasActiveFilters ? (
                   <Button
                     type="button"
-                    className="bg-(--status-inactive) text-white hover:brightness-110"
+                    className={BTN_DANGER}
                     onClick={() => {
                       setSearchQuery("");
                       setCategoryFilter("all");
@@ -198,10 +194,10 @@ export const ManageLearningResources = () => {
               {loading ? (
                 <Loader />
               ) : (
-                filteredResources.map((resource) => (
+                paged.rows.map((resource) => (
                   <div
                     key={resource.item_id}
-                    className="cursor-pointer border-b border-gray-200 px-4 py-4 last:border-b-0 hover:bg-gray-50"
+                    className={LIST_ROW}
                     onClick={() => {
                       setSelectedResourceId(resource.item_id);
                       setIsLearningResourceCopyModalOpen(true);
@@ -221,7 +217,7 @@ export const ManageLearningResources = () => {
                             event.stopPropagation();
                             handleOpenEditLearningResourceModal(resource.item_id);
                           }}
-                          className="cursor-pointer text-(--button-green) hover:text-(--button-hover-green)"
+                          className={ICON_BTN}
                           size={18}
                         />
                       </div>
@@ -233,6 +229,7 @@ export const ManageLearningResources = () => {
                 <p className="py-8 text-center text-gray-500">No items found.</p>
               )}
             </section>
+            <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </div>
         </main>
       </div>
@@ -241,7 +238,7 @@ export const ManageLearningResources = () => {
         <AddLearningResourceModal
           onClose={() => setIsAddLearningResourceModalOpen(false)}
           onAdd={handleAddResources}
-          categories={categories}
+          categories={assignableCategories(categories)}
         />
       )}
 
@@ -249,7 +246,7 @@ export const ManageLearningResources = () => {
         <EditLearningResourceModal
           onClose={handleCloseEditLearningResourceModal}
           onSave={handleSaveEditedResource}
-          categories={categories}
+          categories={assignableCategories(categories, selectedResource.category_id)}
           initialResource={{
             title: selectedResource.item_name,
             category_id: selectedResource.category_id,

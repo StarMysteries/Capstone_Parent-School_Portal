@@ -1,3 +1,4 @@
+const { queueFileDelete } = require("../services/jobs.service");
 const { createClient } = require("@supabase/supabase-js");
 const fs = require("fs");
 const path = require("path");
@@ -33,6 +34,26 @@ const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"];
 const PDF_MIME_TYPES = ["application/pdf"];
 const PDF_EXTENSIONS = [".pdf"];
 
+// Supabase's maximum allowed expiry for signed URLs is 2 years
+const TWO_YEARS_IN_SECONDS = 2 * 365 * 24 * 60 * 60; // 63,072,000
+
+const _parsed = parseInt(
+  process.env.SUPABASE_SIGNED_URL_EXPIRES_IN ?? process.env.SIGNED_URL_EXPIRES_IN,
+  10,
+);
+const expiresIn =
+  Number.isInteger(_parsed) && _parsed > 0
+    ? Math.min(_parsed, TWO_YEARS_IN_SECONDS)
+    : TWO_YEARS_IN_SECONDS;
+
+// Parent identity documents get 7-day URLs by default (604,800s), matching pending registration TTL.
+const DEFAULT_PARENT_DOC_URL_TTL_SECONDS = 604800;
+const _parsedParentDocTtl = parseInt(process.env.PARENT_DOC_URL_TTL_SECONDS, 10);
+const PARENT_DOC_URL_TTL_SECONDS =
+  Number.isInteger(_parsedParentDocTtl) && _parsedParentDocTtl > 0
+    ? Math.min(_parsedParentDocTtl, TWO_YEARS_IN_SECONDS)
+    : DEFAULT_PARENT_DOC_URL_TTL_SECONDS;
+
 const STORAGE_TARGETS = {
   parent_docs: {
     envVar: "SUPABASE_BUCKET_PARENT",
@@ -40,6 +61,7 @@ const STORAGE_TARGETS = {
     allowedMimeTypes: [...IMAGE_MIME_TYPES, ...PDF_MIME_TYPES],
     allowedExtensions: [...IMAGE_EXTENSIONS, ...PDF_EXTENSIONS],
     displayName: "parent docs",
+    signedUrlTtlSeconds: PARENT_DOC_URL_TTL_SECONDS,
   },
   announcements: {
     envVar: "SUPABASE_BUCKET_ANNOUNCEMENTS",
@@ -77,18 +99,6 @@ const STORAGE_TARGETS = {
     displayName: "teacher files",
   },
 };
-
-// Supabase's maximum allowed expiry for signed URLs is 2 years
-const TWO_YEARS_IN_SECONDS = 2 * 365 * 24 * 60 * 60; // 63,072,000
-
-const _parsed = parseInt(
-  process.env.SUPABASE_SIGNED_URL_EXPIRES_IN ?? process.env.SIGNED_URL_EXPIRES_IN,
-  10,
-);
-const expiresIn =
-  Number.isInteger(_parsed) && _parsed > 0
-    ? Math.min(_parsed, TWO_YEARS_IN_SECONDS)
-    : TWO_YEARS_IN_SECONDS;
 
 let _supabase = null;
 
@@ -143,24 +153,27 @@ const parseSupabaseStorageUrl = (fileUrl) => {
   }
 };
 
-const refreshSignedUrl = async (fileUrl) => {
+// With an explicit ttlSeconds, failures return null instead of the stored URL
+// so a long-lived URL is never handed out in place of a short one.
+const refreshSignedUrl = async (fileUrl, ttlSeconds) => {
+  const fallback = ttlSeconds ? null : fileUrl || null;
   const supabase = getClient();
   const parsedStorageRef = parseSupabaseStorageUrl(fileUrl);
 
   if (!parsedStorageRef?.bucket || !parsedStorageRef?.key) {
-    return fileUrl || null;
+    return fallback;
   }
 
   try {
     const { data, error } = await supabase.storage
       .from(parsedStorageRef.bucket)
-      .createSignedUrl(parsedStorageRef.key, Math.floor(expiresIn));
+      .createSignedUrl(parsedStorageRef.key, Math.floor(ttlSeconds || expiresIn));
 
     if (error || !data?.signedUrl) {
       console.error(
         `[supabaseStorage] Failed to refresh signed URL (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}): ${error?.message ?? "no URL returned"}`,
       );
-      return fileUrl || null;
+      return fallback;
     }
 
     return data.signedUrl;
@@ -168,7 +181,7 @@ const refreshSignedUrl = async (fileUrl) => {
     console.error(
       `[supabaseStorage] Exception while refreshing signed URL (bucket=${parsedStorageRef.bucket}, key=${parsedStorageRef.key}): ${error?.message ?? "unknown error"}`,
     );
-    return fileUrl || null;
+    return fallback;
   }
 };
 
@@ -189,6 +202,17 @@ const createSignedUrlForPath = async (bucket, key, ttlInSeconds = expiresIn) => 
   }
 
   return data.signedUrl;
+};
+
+/** Downloads a stored object (e.g. an .xlsx template) as a Buffer. */
+const downloadFileBuffer = async (bucket, key) => {
+  const { data, error } = await getClient().storage.from(bucket).download(key);
+  if (error || !data) {
+    throw storageUnavailableError(
+      `Download failed (bucket=${bucket}, key=${key}): ${error?.message ?? "no data returned"}`,
+    );
+  }
+  return Buffer.from(await data.arrayBuffer());
 };
 
 /**
@@ -281,7 +305,7 @@ const uploadOne = async (file, targetKey) => {
     // Math.floor guarantees a whole integer is passed — Supabase rejects floats
     const { data: signedData, error: signedError } = await supabase.storage
       .from(target.bucket)
-      .createSignedUrl(storageKey, Math.floor(expiresIn));
+      .createSignedUrl(storageKey, Math.floor(target.signedUrlTtlSeconds || expiresIn));
 
     if (signedError || !signedData?.signedUrl) {
       // The object exists but cannot be referenced: remove it.
@@ -444,7 +468,7 @@ const applyFileReplacement = async ({
   }
 
   if (nextFileUrl && previousFileUrl && previousFileUrl !== nextFileUrl) {
-    await deleteFileQuietly(previousFileUrl, logContext);
+    await queueFileDelete(previousFileUrl, logContext);
   }
 
   return result;
@@ -480,14 +504,14 @@ const deleteOrphanedFiles = async (
   );
   if (!orphaned.length) return [];
 
-  await prisma.file.deleteMany({
-    where: { file_id: { in: orphaned.map((f) => f.file_id) } },
-  });
-
   const paths = orphaned.map((f) => f.file_path);
-  if (!deferStorage) {
-    await Promise.all(paths.map((p) => deleteFileQuietly(p, logContext)));
-  }
+  // The rows and the storage delete jobs commit together, so no object is forgotten.
+  await prisma.$transaction(async (tx) => {
+    await tx.file.deleteMany({ where: { file_id: { in: orphaned.map((f) => f.file_id) } } });
+    if (!deferStorage) {
+      for (const p of paths) await queueFileDelete(p, logContext, { tx });
+    }
+  });
   return paths;
 };
 
@@ -499,6 +523,8 @@ module.exports = {
   applyFileReplacement,
   deleteOrphanedFiles,
   refreshSignedUrl,
+  PARENT_DOC_URL_TTL_SECONDS,
   createSignedUrlForPath,
+  downloadFileBuffer,
   STORAGE_TARGETS,
 };

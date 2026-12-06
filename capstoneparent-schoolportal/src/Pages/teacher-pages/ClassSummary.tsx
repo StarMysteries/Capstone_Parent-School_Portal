@@ -26,7 +26,7 @@ export const ClassSummary = ({ students = [] }: ClassSummaryProps) => {
 
         // Check if student has any subject with this quarter's grade
         const hasQuarterGrade = student.subject_records.some(
-          (sg: any) => sg[qKey] !== undefined && sg[qKey] !== null
+          (sg) => sg[qKey] !== undefined && sg[qKey] !== null
         );
 
         if (hasQuarterGrade) {
@@ -34,11 +34,11 @@ export const ClassSummary = ({ students = [] }: ClassSummaryProps) => {
 
           // Count passed subjects for this quarter
           const quarterSubjects = student.subject_records.filter(
-            (sg: any) => sg[qKey] !== undefined && sg[qKey] !== null
+            (sg) => sg[qKey] !== undefined && sg[qKey] !== null
           );
 
           const quarterPassedSubjects = quarterSubjects.filter(
-            (sg: any) => {
+            (sg) => {
               const grade = sg[qKey];
               return typeof grade === 'number' && grade >= 75;
             }

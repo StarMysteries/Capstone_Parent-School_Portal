@@ -2,6 +2,7 @@ const jwt = require("jsonwebtoken");
 const fs = require("fs");
 const crypto = require("crypto");
 const prisma = require("../config/database");
+const { toTitleCaseName, toUpperCaseName } = require("../utils/titleCase");
 const {
   hashPassword,
   comparePassword,
@@ -14,6 +15,7 @@ const {
   sendPasswordResetEmail,
   sendStaffAccountCreatedEmail,
 } = require("../utils/emailUtil");
+const { queueStaffAccountEmail } = require("./jobs.service");
 const usersService = require("./users.service");
 
 // ─── Trusted Devices ────────────────────────────────────────────────────────
@@ -93,6 +95,9 @@ setInterval(() => {
 
 // ─── Password Reset Token Store ─────────────────────────────────────────────
 const RESET_TOKEN_TTL_MS = 10 * 60 * 1000; // 10 minutes
+// Only the sha256 of a reset token is stored; the raw token lives in the email link.
+const hashResetToken = (token) =>
+  crypto.createHash("sha256").update(String(token ?? "")).digest("hex");
 
 // ─── Pending Registration Helpers ───────────────────────────────────────────
 
@@ -127,6 +132,9 @@ function clearPendingRegistration(email) {
   pendingRegistrations.delete(email);
 }
 
+const INACTIVE_ACCOUNT_MESSAGE =
+  "Account is inactive. Please wait for the Administrator or Principal to approve your account. Check your email, including the Spam or Junk folder, for updates.";
+
 /** Sign a JWT for a given user */
 function signToken(user) {
   return jwt.sign(
@@ -144,13 +152,13 @@ const authService = {
     const {
       email,
       password,
-      fname,
-      lname,
       contact_num,
       address,
       date_of_birth,
       student_ids,
     } = userData;
+    const fname = toTitleCaseName(userData.fname);
+    const lname = toTitleCaseName(userData.lname);
 
     const resolvedRoles = ["Parent"];
 
@@ -251,14 +259,14 @@ const authService = {
     const {
       email,
       password,
-      fname,
-      lname,
       contact_num,
       address,
       date_of_birth,
       roles,
       account_status,
     } = userData;
+    const fname = toUpperCaseName(userData.fname);
+    const lname = toUpperCaseName(userData.lname);
 
     const resolvedRoles = (roles || []).filter((r) => r !== "Parent");
     if (!password || password.length < MIN_PASSWORD_LENGTH) {
@@ -313,19 +321,19 @@ const authService = {
         })),
       });
 
+      // Same transaction as the account: the email job exists exactly when the account does.
+      await queueStaffAccountEmail(
+        email,
+        { name: `${fname} ${lname}`.trim(), roles: resolvedRoles, temporaryPassword: password },
+        { tx },
+      );
+
       return createdUser;
     });
 
-    const emailSent = await sendStaffAccountCreatedEmail(email, {
-      name: `${fname} ${lname}`.trim(),
-      roles: resolvedRoles,
-      temporaryPassword: password,
-    });
-
     return {
-      message: emailSent
-        ? "Staff account created successfully. Login details have been sent by email."
-        : "Staff account created successfully, but the email notification could not be sent.",
+      message:
+        "Staff account created successfully. Login details are being sent by email.",
       user,
     };
   },
@@ -436,11 +444,22 @@ const authService = {
       user: userWithoutPassword,
       deviceToken: rawToken,
       message:
-        "Email verified. Your account has been created and is now pending. Please wait for an administrator or teacher to check your registration.",
+        "Email verified. Your account has been created and is now pending. Please wait for the Administrator or Principal to approve your registration, and check your Spam or Junk folder for email updates.",
     };
   },
 
   //http://localhost:5000/api/auth/login
+  // Session profile for an already-authenticated request (cookie JWT), same shape as login's `user`.
+  async getCurrentUser(userId) {
+    const user = await prisma.user.findUnique({
+      where: { user_id: userId },
+      include: { roles: true },
+    });
+    if (!user) throw new Error("User not found");
+    const { password: _, ...userWithoutPassword } = user;
+    return userWithoutPassword;
+  },
+
   async login(email, password, deviceToken) {
     const user = await prisma.user.findUnique({
       where: { email },
@@ -463,7 +482,7 @@ const authService = {
       const isParent = user.roles.some((r) => r.role === "Parent");
       if (!isParent) {
         throw new Error(
-          "Account is inactive. Please wait for an administrator to activate your account.",
+          INACTIVE_ACCOUNT_MESSAGE,
         );
       }
     }
@@ -540,7 +559,7 @@ const authService = {
       const isParent = user.roles.some((r) => r.role === "Parent");
       if (!isParent) {
         throw new Error(
-          "Account is inactive. Please wait for an administrator to activate your account.",
+          INACTIVE_ACCOUNT_MESSAGE,
         );
       }
     }
@@ -612,7 +631,7 @@ const authService = {
     await prisma.userPasswordResetToken.create({
       data: {
         user_id: user.user_id,
-        token: rawToken,
+        token: hashResetToken(rawToken),
         expires_at: expiresAt,
       },
     });
@@ -639,7 +658,7 @@ const authService = {
     }
 
     const entry = await prisma.userPasswordResetToken.findUnique({
-      where: { token },
+      where: { token: hashResetToken(token) },
       include: { user: true },
     });
 
@@ -678,7 +697,7 @@ const authService = {
   //http://localhost:5000/api/auth/reset-password-info?token=
   async getResetPasswordInfo(token) {
     const entry = await prisma.userPasswordResetToken.findUnique({
-      where: { token },
+      where: { token: hashResetToken(token) },
       include: { user: true },
     });
 
@@ -702,4 +721,10 @@ const authService = {
   },
 };
 
-module.exports = authService;
+const { wrapService } = require("../utils/cache");
+
+// Registration/reset write users; the rest never change cached lists, so login traffic keeps the cache.
+module.exports = wrapService(authService, {
+  ns: "auth",
+  pure: ["getCurrentUser", "login", "sendOTP", "verifyOTP", "resendRegistrationOTP", "forgotPassword", "getResetPasswordInfo"],
+});

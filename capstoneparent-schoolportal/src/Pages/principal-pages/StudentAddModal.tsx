@@ -105,9 +105,9 @@ export const StudentAddModal = ({
     }
 
     const validation = validateFiles([file], {
-      acceptedTypes: ['.csv'],
+      acceptedTypes: ['.xlsx'],
       maxSizeMB: 5,
-      label: 'student CSV',
+      label: 'student list (.xlsx)',
     });
 
     if (!validation.valid) {
@@ -202,7 +202,7 @@ export const StudentAddModal = ({
   const handleBatchAdd = () => {
     if (!selectedClass) return;
     if (!selectedBatchFile) {
-      showError('Please choose a .csv file to upload.');
+      showError('Please choose an .xlsx file to upload.');
       return;
     }
     setShowBatchConfirm(true);
@@ -230,7 +230,7 @@ export const StudentAddModal = ({
         fileInputRef.current.value = '';
       }
     } catch (error) {
-      setBatchError(describeImportError(error, 'Failed to upload student CSV.'));
+      setBatchError(describeImportError(error, 'Failed to upload student list.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -353,14 +353,14 @@ export const StudentAddModal = ({
 
               <TabsContent value="batch" className="space-y-4">
                 <p className="text-sm text-gray-700">
-                  Upload a student list CSV file. The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>Grade Level</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>.
+                  Upload a student list file (.xlsx). The file should include <strong>First Name</strong>, <strong>Last Name</strong>, <strong>Sex</strong>, <strong>LRN Number</strong>, <strong>Grade Level</strong>, <strong>School Year Start</strong>, and <strong>School Year End</strong>. A downloaded student list can also be uploaded as is.
                 </p>
 
                 <div className="rounded-md border-2 border-dashed border-black bg-white p-4">
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".csv"
+                    accept=".xlsx"
                     onChange={handleBatchFileChange}
                     disabled={isSubmitting}
                     className="hidden"
@@ -373,10 +373,10 @@ export const StudentAddModal = ({
                     className="w-full rounded-md border border-gray-300 bg-gray-100 text-black hover:bg-gray-200"
                   >
                     <Upload className="mr-2 h-4 w-4" />
-                    Select CSV File
+                    Select File
                   </Button>
                   <p className="mt-1 text-center text-xs text-gray-400">
-                    Accepted: CSV only · Max file size 5MB
+                    Accepted: .xlsx · Max file size 5MB
                   </p>
 
                   <div className="mt-3 flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-3">
@@ -394,7 +394,7 @@ export const StudentAddModal = ({
                   className="h-12 w-full bg-(--button-green) text-lg font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Upload className="mr-2 h-5 w-5" />
-                  {isSubmitting ? 'Uploading...' : 'Upload CSV'}
+                  {isSubmitting ? 'Uploading...' : 'Upload File'}
                 </Button>
               </TabsContent>
           </Tabs>

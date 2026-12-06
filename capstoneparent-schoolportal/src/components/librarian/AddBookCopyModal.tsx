@@ -1,76 +1,53 @@
 import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import AddNumberOfCopiesModal from './AddNumberOfCopiesModal';
 import { Modal } from '../ui/modal';
 import { Button } from '../ui/button';
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { MAX_COPIES_PER_TITLE } from "@/lib/libraryHelpers";
+import { wasFeedbackShown } from "@/lib/api/base";
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface AddBookCopyModalProps {
 	onClose: () => void;
 	bookTitle?: string;
 	itemLabel?: string;
-	onAddCopies: (copyNumbers: number[]) => Promise<void>;
-	existingCopyCodes: number[];
+	onAddCopies: (quantity: number) => Promise<void>;
+	remaining: number;
 }
-
-const getNextAvailableCopyNumbers = (existingCopyNumbers: Set<number>, numberOfCopies: number) => {
-	const nextCopyNumbers: number[] = [];
-	let candidateCopyNumber = 1;
-
-	while (nextCopyNumbers.length < numberOfCopies) {
-		if (!existingCopyNumbers.has(candidateCopyNumber)) {
-			nextCopyNumbers.push(candidateCopyNumber);
-		}
-		candidateCopyNumber += 1;
-	}
-
-	return nextCopyNumbers;
-};
 
 const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 	onClose,
 	bookTitle = 'Book',
 	itemLabel = 'Book',
 	onAddCopies,
-	existingCopyCodes,
+	remaining,
 }) => {
-	const [newCopies, setNewCopies] = React.useState<number[]>([]);
+	const [quantity, setQuantity] = React.useState(0);
 	const [isAddNumberModalOpen, setIsAddNumberModalOpen] = React.useState(false);
 	const [isSaving, setIsSaving] = React.useState(false);
-	const [savingCount, setSavingCount] = React.useState(0);
 	const { showError, clearFeedback } = useApiFeedbackStore();
 
 	const copyLabel = (count: number) => `${count} ${count === 1 ? 'copy' : 'copies'}`;
 
-	const handleAddCopies = (numberOfCopies: number) => {
-		const existingSet = new Set([...existingCopyCodes, ...newCopies]);
-		const nextCopyNumbers = getNextAvailableCopyNumbers(existingSet, numberOfCopies);
-		setNewCopies((prev) => [...prev, ...nextCopyNumbers].sort((a, b) => a - b));
-	};
-
-	const handleRemoveCopy = (copyNumber: number) => {
-		setNewCopies((prev) => prev.filter((c) => c !== copyNumber));
-	};
-
 	const handleSave = async () => {
-		if (newCopies.length === 0) {
+		if (quantity === 0) {
 			onClose();
 			return;
 		}
 
 		clearFeedback();
-
 		setIsSaving(true);
-		setSavingCount(newCopies.length);
 		try {
-			await onAddCopies(newCopies);
+			await onAddCopies(quantity);
 			onClose();
 		} catch (error) {
 			console.error("Failed to add copies", error);
-			showError(error instanceof Error ? error.message : "Failed to add book copies.");
+			if (!wasFeedbackShown(error)) {
+				showError(error instanceof Error ? error.message : "Failed to add copies.");
+			}
 		} finally {
 			setIsSaving(false);
-			setSavingCount(0);
 		}
 	};
 
@@ -85,30 +62,38 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 						<Button
 							type="button"
 							onClick={() => setIsAddNumberModalOpen(true)}
-							disabled={isSaving}
-							className="bg-(--button-green) hover:bg-(--button-hover-green) text-white"
+							disabled={isSaving || quantity >= remaining}
+							className={BTN_PRIMARY}
 						>
 							<Plus className="h-4 w-4" />
 							Add Copy
 						</Button>
 					</div>
 
-					<div className="max-h-80 overflow-y-auto space-y-3 border border-gray-200 rounded-md p-3">
-						{newCopies.map((copyNum) => (
-							<div key={copyNum} className="flex items-center justify-between gap-3 rounded-md bg-gray-50 px-4 py-3">
-								<span className="text-sm font-medium text-gray-800">{bookTitle} - Copy {copyNum}</span>
-								<button
-									type="button"
-									onClick={() => handleRemoveCopy(copyNum)}
-									className="text-red-600 hover:text-red-700 cursor-pointer"
-									aria-label={`Remove Copy`}
-								>
-									<Trash2 className="h-5 w-5" />
-								</button>
-							</div>
-						))}
-						{newCopies.length === 0 && (
-							<div className="text-center text-gray-500 text-sm">No new copies staged. Click 'Add Copy' to begin.</div>
+					<p className={`text-sm font-semibold ${quantity >= remaining ? "text-red-600" : "text-gray-700"}`}>
+						{remaining === 0
+							? `This title already has the maximum of ${MAX_COPIES_PER_TITLE} copies.`
+							: `${copyLabel(remaining - quantity)} can still be added.`}
+					</p>
+					<p className="text-sm font-semibold text-gray-700">
+						Maximum limit: {MAX_COPIES_PER_TITLE} copies
+					</p>
+
+					<div className="flex items-center justify-between gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-4">
+						<span className="text-sm text-gray-700">
+							{quantity === 0
+								? "No new copies staged. Click 'Add Copy' to begin."
+								: `${copyLabel(quantity)} will be added. Copy numbers are assigned automatically when you save.`}
+						</span>
+						{quantity > 0 && (
+							<button
+								type="button"
+								onClick={() => setQuantity(0)}
+								disabled={isSaving}
+								className="cursor-pointer text-sm font-semibold text-red-600 transition-colors hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+							>
+								Clear
+							</button>
 						)}
 					</div>
 					<div className="flex justify-end gap-3">
@@ -116,17 +101,17 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 							type="button"
 							onClick={onClose}
 							disabled={isSaving}
-							className="bg-gray-400 hover:bg-gray-500 text-white px-8 py-3 text-lg rounded-full"
+							className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 						>
 							Cancel
 						</Button>
 						<Button
 							type="button"
 							onClick={handleSave}
-							disabled={isSaving || newCopies.length === 0}
-							className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full disabled:opacity-50"
+							disabled={isSaving || quantity === 0}
+							className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 						>
-							{isSaving ? `Saving ${copyLabel(savingCount)}...` : `Save ${itemLabel} Copies`}
+							{isSaving ? `Saving ${copyLabel(quantity)}...` : `Save ${itemLabel} Copies`}
 						</Button>
 					</div>
 				</div>
@@ -135,7 +120,8 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 			{isAddNumberModalOpen && (
 				<AddNumberOfCopiesModal
 					onClose={() => setIsAddNumberModalOpen(false)}
-					onAdd={handleAddCopies}
+					remaining={remaining - quantity}
+					onAdd={(count) => setQuantity((current) => current + count)}
 				/>
 			)}
 		</>

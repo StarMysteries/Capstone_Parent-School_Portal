@@ -1,5 +1,6 @@
 const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
+const { queueFileDelete } = require("../services/jobs.service");
 const { uploadFile, deleteFileQuietly } = require("../utils/supabaseStorage");
 
 exports.getContactUs = async (req, res) => {
@@ -135,7 +136,7 @@ exports.updateHistory = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      await queueFileDelete(previousFileUrl, "pages.controller");
     }
 
 
@@ -211,7 +212,7 @@ exports.updateTransparency = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      await queueFileDelete(previousFileUrl, "pages.controller");
     }
 
 
@@ -292,7 +293,7 @@ exports.updateSchoolCalendar = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      await queueFileDelete(previousFileUrl, "pages.controller");
     }
 
 
@@ -402,7 +403,7 @@ exports.updateOrgChart = async (req, res) => {
     }
 
     if (newFileUrl && previousFileUrl && previousFileUrl !== newFileUrl) {
-      await deleteFileQuietly(previousFileUrl, "pages.controller");
+      await queueFileDelete(previousFileUrl, "pages.controller");
     }
 
 

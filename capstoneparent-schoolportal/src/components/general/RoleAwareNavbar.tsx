@@ -30,17 +30,11 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     ],
     recordsItems: [
       { label: "Manage Parent Verification", to: "/manageparentverification" },
-      { label: "Manage Sections", to: "/managesections" },
       { label: "Manage Faculty Accounts", to: "/managestaffaccounts" },
-      { label: "Manage Students", to: "/managestudents" },
-      { label: "Manage Subjects", to: "/managesubjects" },
     ],
     recordsActivePaths: [
       "/manageparentverification",
-      "/managesections",
       "/managestaffaccounts",
-      "/managestudents",
-      "/managesubjects",
     ],
     logoAlt: LOGO_ALT,
   },
@@ -52,7 +46,7 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
       { label: "Manage Class Lists", to: "/manageclasslists" },
       { label: "Manage Sections", to: "/managesections" },
       { label: "Manage Students", to: "/managestudents" },
-      { label: "Manage Subjects", to: "/managesubjects" },
+      { label: "Manage Curriculums", to: "/managesubjects" },
     ],
     recordsActivePaths: [
       "/manageclasslists",
@@ -87,12 +81,13 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     recordsItems: [
       { label: "Manage Books", to: "/managebooks" },
       { label: "Manage Learning Resources", to: "/managelearningresources" },
-      { label: "Borrowed Resources", to: "/borrowedresources" },
-      { label: "Manage Categories", to: "/managecategories" },
+      { label: "Borrowing & Returns", to: "/borrowresources" },
+      { label: "Maintenance", to: "/managecategories" },
     ],
     recordsActivePaths: [
       "/managebooks",
       "/managelearningresources",
+      "/borrowresources",
       "/borrowedresources",
       "/managecategories",
     ],
@@ -112,7 +107,7 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     announcementActivePaths: ["/announcements"],
     // Parent uses a plain link instead of a Records dropdown
     customNavLink: {
-      label: "Learn about your child",
+      label: "Learn About Your Child",
       to: "/parentview",
       activePaths: [
         "/parentview",

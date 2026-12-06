@@ -265,6 +265,16 @@ const authController = {
     }
   },
   //http://localhost:5000/api/auth/logout
+  //http://localhost:5000/api/auth/me
+  async me(req, res, next) {
+    try {
+      const user = await authService.getCurrentUser(req.user.user_id);
+      res.status(200).json({ data: { user } });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async logout(req, res, next) {
     try {
       res.clearCookie("token", COOKIE_OPTIONS);

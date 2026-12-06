@@ -1,7 +1,19 @@
 const prisma = require("../config/database");
+const { clampLimit } = require("../utils/pagination");
+const { createNumberedCopies } = require("./copyNumbering");
+const { checkBorrowEligibility } = require("./borrowEligibility");
+const { startOfManilaDay, returnFine, isTyped } = require("./libraryFine");
+const { loanStatusWhere, loanFields } = require("./libraryLoanStatus");
+const { parseCopyCode } = require("./copyCodeSearch");
 
 const LIBRARY_BORROWER_USER_ROLES = ["Teacher", "Admin", "Librarian", "Principal"];
 const LIBRARY_BORROWER_ROLE_PRIORITY = ["Admin", "Principal", "Teacher", "Librarian"];
+
+// Copy ID order: item id, then copy number (numeric). listCopies adds item_type desc first because
+// the ItemType enum is declared Learning_Resource, Book, so desc puts Book (BK) before LR.
+const COPY_ORDER = [{ item_id: "asc" }, { copy_code: "asc" }];
+
+const MATERIAL_UPDATE_FIELDS = ["item_name", "author", "item_type", "category_id", "gl_id", "subject_id"];
 
 const buildNameSearchFilters = (queryText) => {
   const nameTokens = String(queryText || "")
@@ -22,6 +34,40 @@ const buildNameSearchFilters = (queryText) => {
   }));
 };
 
+const assertAssignableCategory = async (category_id) => {
+  const category = await prisma.category.findUnique({ where: { category_id } });
+  if (!category) {
+    throw new Error("Category not found");
+  }
+  if (category.status === "INACTIVE") {
+    throw new Error("Category is inactive");
+  }
+};
+
+const buildLoanSearch = (search) => {
+  const text = String(search || "").trim();
+  if (!text) return null;
+  const nameFilters = buildNameSearchFilters(text);
+  const byCode = parseCopyCode(text);
+  return {
+    OR: [
+      ...(byCode ? [{ copy: byCode }] : []),
+      { copy: { item: { item_name: { contains: text, mode: "insensitive" } } } },
+      { student: { AND: nameFilters } },
+      { student: { lrn_number: { contains: text } } },
+      { user: { AND: nameFilters } },
+    ],
+  };
+};
+
+// Section comes from the latest class list, and only if it is for the student's current grade.
+const toHistoryStudent = (student) => {
+  if (!student) return student;
+  const { class_lists, ...rest } = student;
+  const latest = class_lists?.[0]?.class_list;
+  return { ...rest, section: latest?.gl_id === rest.gl_id ? latest.section.section_name : null };
+};
+
 const libraryService = {
   async getAllMaterials({
     page = 1,
@@ -31,8 +77,8 @@ const libraryService = {
     grade_level,
     subject_id,
   }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (item_type) {
@@ -64,11 +110,9 @@ const libraryService = {
               lname: true,
             },
           },
-          copies: true,
+          copies: { orderBy: COPY_ORDER },
         },
-        orderBy: {
-          item_name: "asc",
-        },
+        orderBy: [{ item_name: "asc" }, { item_id: "asc" }],
       }),
       prisma.learningMaterial.count({ where }),
     ]);
@@ -78,13 +122,13 @@ const libraryService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
 
-  async getMaterialById(materialId) {
+  async getMaterialById(materialId, { includeLoans = false } = {}) {
     const material = await prisma.learningMaterial.findUnique({
       where: { item_id: materialId },
       include: {
@@ -98,25 +142,29 @@ const libraryService = {
             lname: true,
           },
         },
-        copies: {
-          include: {
-            borrow_records: {
+        // Borrow records carry borrower details, so only library staff get them.
+        copies: includeLoans
+          ? {
+              orderBy: COPY_ORDER,
               include: {
-                student: true,
-                user: {
-                  select: {
-                    user_id: true,
-                    fname: true,
-                    lname: true,
+                borrow_records: {
+                  include: {
+                    student: true,
+                    user: {
+                      select: {
+                        user_id: true,
+                        fname: true,
+                        lname: true,
+                      },
+                    },
+                  },
+                  orderBy: {
+                    borrowed_at: "desc",
                   },
                 },
               },
-              orderBy: {
-                borrowed_at: "desc",
-              },
-            },
-          },
-        },
+            }
+          : { orderBy: COPY_ORDER },
       },
     });
 
@@ -146,13 +194,7 @@ const libraryService = {
       throw new Error("Uploader not found");
     }
 
-    // Check if category exists
-    const category = await prisma.category.findUnique({
-      where: { category_id },
-    });
-    if (!category) {
-      throw new Error("Category not found");
-    }
+    await assertAssignableCategory(category_id);
 
     // Check if grade level exists
     const gradeLevel = await prisma.gradeLevel.findUnique({
@@ -201,7 +243,11 @@ const libraryService = {
     return material;
   },
 
-  async updateMaterial(materialId, updateData) {
+  async updateMaterial(materialId, body) {
+    const updateData = Object.fromEntries(
+      MATERIAL_UPDATE_FIELDS.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]),
+    );
+
     // Check if material exists
     const existingMaterial = await prisma.learningMaterial.findUnique({
       where: { item_id: materialId },
@@ -210,13 +256,12 @@ const libraryService = {
       throw new Error("Material not found");
     }
 
-    if (updateData.category_id !== undefined) {
-      const category = await prisma.category.findUnique({
-        where: { category_id: updateData.category_id },
-      });
-      if (!category) {
-        throw new Error("Category not found");
-      }
+    // Keeping the current category is allowed even after it was made inactive.
+    if (
+      updateData.category_id !== undefined &&
+      Number(updateData.category_id) !== existingMaterial.category_id
+    ) {
+      await assertAssignableCategory(updateData.category_id);
     }
 
     if (updateData.gl_id !== undefined) {
@@ -280,61 +325,43 @@ const libraryService = {
     return true;
   },
 
-  async addCopies({ item_id, copy_codes }) {
-    const material = await prisma.learningMaterial.findUnique({
-      where: { item_id },
-    });
-    if (!material) {
-      throw new Error("Material not found");
-    }
-
-    const uniqueCodes = [...new Set(copy_codes)];
-    const existing = await prisma.materialCopy.findMany({
-      where: { item_id, copy_code: { in: uniqueCodes } },
-      select: { copy_code: true },
-    });
-    if (existing.length > 0) {
-      throw new Error("Copy code already exists for this material");
-    }
-
-    await prisma.materialCopy.createMany({
-      data: uniqueCodes.map((copy_code) => ({ item_id, copy_code })),
-    });
-
-    return { added: uniqueCodes.length };
+  async addCopies({ item_id, quantity }) {
+    const copies = await createNumberedCopies(item_id, quantity);
+    return { added: copies.length };
   },
 
-  async addCopy(copyData) {
-    const { item_id, copy_code, condition } = copyData;
-
-    // Check if material exists
-    const material = await prisma.learningMaterial.findUnique({
-      where: { item_id },
-    });
-    if (!material) {
-      throw new Error("Material not found");
-    }
-
-    // Check if copy code is already in use
-    const existingCopy = await prisma.materialCopy.findFirst({
-      where: {
-        item_id,
-        copy_code,
-      },
-    });
-    if (existingCopy) {
-      throw new Error("Copy code already exists for this material");
-    }
-
-    const copy = await prisma.materialCopy.create({
-      data: {
-        item_id,
-        copy_code,
-        condition,
-      },
-    });
-
+  async addCopy({ item_id, condition }) {
+    const [copy] = await createNumberedCopies(item_id, 1, condition);
     return copy;
+  },
+
+  /** Lists copies with their title, for the Lost/Given maintenance tab. */
+  async listCopies({ item_type, status, search, page = 1, limit = 10 }) {
+    const where = {};
+    if (status) where.status = status;
+    if (item_type) where.item = { item_type };
+    const text = String(search || "").trim();
+    if (text) {
+      const byCode = parseCopyCode(text);
+      if (byCode) Object.assign(where, byCode);
+      else where.item = { ...where.item, item_name: { contains: text, mode: "insensitive" } };
+    }
+    const take = clampLimit(limit);
+    const skip = (parseInt(page) - 1) * take;
+    const [copies, total] = await Promise.all([
+      prisma.materialCopy.findMany({
+        where,
+        include: { item: { select: { item_id: true, item_name: true, item_type: true } } },
+        orderBy: [{ item: { item_type: "desc" } }, ...COPY_ORDER],
+        skip,
+        take,
+      }),
+      prisma.materialCopy.count({ where }),
+    ]);
+    return {
+      copies,
+      pagination: { total, page: parseInt(page), limit: take, totalPages: Math.ceil(total / take) },
+    };
   },
 
   async updateCopyStatus(copyId, updateData) {
@@ -348,12 +375,33 @@ const libraryService = {
       throw new Error("Material copy not found");
     }
 
-    const copy = await prisma.materialCopy.update({
-      where: { copy_id: copyId },
-      data: { status, condition },
-    });
+    if (existingCopy.status === "GIVEN" && status !== "GIVEN") {
+      throw new Error("This copy has been given away and cannot be restored.");
+    }
 
-    return copy;
+    return prisma.$transaction(async (tx) => {
+      // Update first: it locks the copy row, so a concurrent borrow cannot slip past the loan check.
+      const copy = await tx.materialCopy.update({
+        where: { copy_id: copyId },
+        data: { status, condition },
+      });
+      const openLoans = await tx.materialBorrowRecord.count({
+        where: { copy_id: copyId, returned_at: null },
+      });
+      if (status === "AVAILABLE" && openLoans > 0 && existingCopy.status === "LOST") {
+        // Found: the lost loan closes; its recorded fine stays.
+        await tx.materialBorrowRecord.updateMany({
+          where: { copy_id: copyId, returned_at: null },
+          data: { returned_at: new Date() },
+        });
+      } else if (status === "AVAILABLE" && openLoans > 0) {
+        throw new Error("This copy has an open loan. Return it instead.");
+      }
+      if (status === "BORROWED" && openLoans === 0) {
+        throw new Error("This copy has no open loan. Borrow it instead.");
+      }
+      return copy;
+    });
   },
 
   async borrowMaterial(borrowData) {
@@ -380,9 +428,19 @@ const libraryService = {
     if (hasStudentBorrower) {
       const student = await prisma.student.findUnique({
         where: { student_id },
+        include: {
+          class_lists: { select: { class_list: { select: { syear_start: true } } } },
+        },
       });
       if (!student) {
         throw new Error("Student not found");
+      }
+      const eligibility = checkBorrowEligibility([
+        student.syear_start,
+        ...student.class_lists.map((cls) => cls.class_list.syear_start),
+      ]);
+      if (!eligibility.allowed) {
+        throw new Error(eligibility.message);
       }
     }
 
@@ -411,6 +469,15 @@ const libraryService = {
 
     // Create borrow record
     return prisma.$transaction(async (tx) => {
+      // Claim the copy atomically; only one concurrent borrow can flip it from AVAILABLE.
+      const claimed = await tx.materialCopy.updateMany({
+        where: { copy_id, status: "AVAILABLE" },
+        data: { status: "BORROWED" },
+      });
+      if (claimed.count === 0) {
+        throw new Error("Material copy is not available for borrowing");
+      }
+
       const record = await tx.materialBorrowRecord.create({
         data: {
           copy_id,
@@ -435,11 +502,6 @@ const libraryService = {
         },
       });
 
-      await tx.materialCopy.update({
-        where: { copy_id },
-        data: { status: "BORROWED" },
-      });
-
       return record;
     });
   },
@@ -450,6 +512,7 @@ const libraryService = {
     // Check if borrow record exists
     const existingRecord = await prisma.materialBorrowRecord.findUnique({
       where: { mbr_id: borrowId },
+      include: { copy: { select: { status: true } } },
     });
     if (!existingRecord) {
       throw new Error("Borrow record not found");
@@ -460,14 +523,28 @@ const libraryService = {
       throw new Error("Material has already been returned");
     }
 
+    if (existingRecord.copy.status === "LOST" || existingRecord.copy.status === "GIVEN") {
+      throw new Error("This item is marked lost or given and cannot be returned. Use Manage Lost/Given Items.");
+    }
+
+    const returnedAt = new Date();
+    const fine = returnFine(existingRecord.due_at, penalty_cost, returnedAt);
+
     return prisma.$transaction(async (tx) => {
-      const record = await tx.materialBorrowRecord.update({
-        where: { mbr_id: borrowId },
+      const closed = await tx.materialBorrowRecord.updateMany({
+        where: { mbr_id: borrowId, returned_at: null },
         data: {
-          returned_at: new Date(),
-          penalty_cost: penalty_cost || 0,
+          returned_at: returnedAt,
+          penalty_cost: fine,
           remarks,
         },
+      });
+      if (closed.count === 0) {
+        throw new Error("Material has already been returned");
+      }
+
+      const record = await tx.materialBorrowRecord.findUnique({
+        where: { mbr_id: borrowId },
         include: {
           copy: true,
           student: true,
@@ -490,9 +567,41 @@ const libraryService = {
     });
   },
 
-  async getBorrowHistory({ page, limit, student_id, user_id, status, copy_status }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+  /** Marks an open loan's copy lost and records the fine to charge, if any. */
+  async markLoanLost(borrowId, { penalty_cost, remarks } = {}) {
+    const record = await prisma.materialBorrowRecord.findUnique({
+      where: { mbr_id: borrowId },
+      include: { copy: { select: { status: true } } },
+    });
+    if (!record) throw new Error("Borrow record not found");
+    if (record.returned_at) throw new Error("Material has already been returned");
+    if (record.copy.status === "LOST" || record.copy.status === "GIVEN") {
+      throw new Error("Material has already been marked lost or given");
+    }
+    const data = { remarks };
+    if (isTyped(penalty_cost)) data.penalty_cost = penalty_cost;
+    return prisma.$transaction(async (tx) => {
+      await tx.materialCopy.update({ where: { copy_id: record.copy_id }, data: { status: "LOST" } });
+      return tx.materialBorrowRecord.update({ where: { mbr_id: borrowId }, data, include: { copy: true } });
+    });
+  },
+
+  async getBorrowHistory({
+    page,
+    limit,
+    student_id,
+    user_id,
+    status,
+    copy_status,
+    loan_status,
+    search,
+    item_type,
+    category_id,
+    subject_id,
+    grade_level,
+  }) {
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (student_id) {
@@ -508,14 +617,32 @@ const libraryService = {
       where.returned_at = { not: null };
     } else if (status === "overdue") {
       where.returned_at = null;
-      where.due_at = { lt: new Date() };
+      where.due_at = { lt: startOfManilaDay() };
     }
 
+    // Collected under AND so these filters never overwrite the ones above.
+    const filters = [];
     if (copy_status) {
-      where.copy = {
-        status: copy_status,
-      };
+      filters.push({ copy: { status: copy_status } });
     }
+    const byLoanStatus = loanStatusWhere(loan_status);
+    filters.push(byLoanStatus.record);
+    if (byLoanStatus.copy) {
+      filters.push({ copy: byLoanStatus.copy });
+    }
+    const item = {};
+    if (item_type) item.item_type = item_type;
+    if (category_id) item.category_id = parseInt(category_id);
+    if (subject_id) item.subject_id = parseInt(subject_id);
+    if (grade_level) item.gl_id = parseInt(grade_level);
+    if (Object.keys(item).length > 0) {
+      filters.push({ copy: { item } });
+    }
+    const bySearch = buildLoanSearch(search);
+    if (bySearch) {
+      filters.push(bySearch);
+    }
+    where.AND = filters;
 
     const [records, total] = await Promise.all([
       prisma.materialBorrowRecord.findMany({
@@ -533,7 +660,15 @@ const libraryService = {
               },
             },
           },
-          student: true,
+          student: {
+            include: {
+              class_lists: {
+                include: { class_list: { include: { section: true } } },
+                orderBy: { class_list: { syear_start: "desc" } },
+                take: 1,
+              },
+            },
+          },
           user: {
             select: {
               user_id: true,
@@ -542,20 +677,22 @@ const libraryService = {
             },
           },
         },
-        orderBy: {
-          borrowed_at: "desc",
-        },
+        orderBy: [{ borrowed_at: "desc" }, { mbr_id: "desc" }],
       }),
       prisma.materialBorrowRecord.count({ where }),
     ]);
 
     return {
-      records,
+      records: records.map((record) => ({
+        ...record,
+        student: toHistoryStudent(record.student),
+        ...loanFields(record),
+      })),
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -588,7 +725,7 @@ const libraryService = {
     return category;
   },
 
-  async updateCategory(categoryId, categoryName) {
+  async updateCategory(categoryId, { category_name, status }) {
     const existingCategory = await prisma.category.findUnique({
       where: { category_id: categoryId },
     });
@@ -596,23 +733,23 @@ const libraryService = {
       throw new Error("Category not found");
     }
 
-    const duplicateCategory = await prisma.category.findFirst({
-      where: {
-        category_name: categoryName,
-        NOT: {
-          category_id: categoryId,
+    const duplicateCategory =
+      category_name !== undefined &&
+      (await prisma.category.findFirst({
+        where: {
+          category_name,
+          NOT: {
+            category_id: categoryId,
+          },
         },
-      },
-    });
+      }));
     if (duplicateCategory) {
       throw new Error("Category already exists");
     }
 
     return prisma.category.update({
       where: { category_id: categoryId },
-      data: {
-        category_name: categoryName,
-      },
+      data: { category_name, status },
     });
   },
 
@@ -656,14 +793,16 @@ const libraryService = {
           fname: true,
           lname: true,
           lrn_number: true,
+          syear_start: true,
           grade_level: {
             select: {
               grade_level: true,
             },
           },
         },
-        orderBy: [{ lname: "asc" }, { fname: "asc" }, { lrn_number: "asc" }],
-        take: 10,
+        // A student has one row per school year: newest first so the dedupe below keeps the latest.
+        orderBy: [{ syear_start: "desc" }, { lname: "asc" }, { fname: "asc" }, { lrn_number: "asc" }],
+        take: 50,
       }),
       prisma.user.findMany({
         where: isNumericLookup
@@ -695,8 +834,19 @@ const libraryService = {
       }),
     ]);
 
+    const seenLrns = new Set();
+    const latestStudents = students
+      .filter((student) => {
+        if (!student.lrn_number) return true;
+        if (seenLrns.has(student.lrn_number)) return false;
+        seenLrns.add(student.lrn_number);
+        return true;
+      })
+      .sort((a, b) => a.lname.localeCompare(b.lname) || a.fname.localeCompare(b.fname))
+      .slice(0, 10);
+
     return [
-      ...students.map((student) => ({
+      ...latestStudents.map((student) => ({
         type: "student",
         id: student.student_id,
         display_name: `${student.fname} ${student.lname}`,
@@ -728,4 +878,11 @@ const libraryService = {
   },
 };
 
-module.exports = libraryService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(libraryService, {
+  ns: "library",
+  reads: {"getAllMaterials":30000,"getMaterialById":30000,"listCopies":30000,"getBorrowHistory":30000,"lookupBorrowers":30000,"getAllCategories":600000,"getAllSubjects":600000},
+  pure: [],
+});

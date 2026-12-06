@@ -5,7 +5,10 @@ import { FormInputError } from '../ui/FormInputError';
 import type { LibrarySubject } from '@/lib/api/types';
 import { GRADE_LEVELS } from '@/lib/libraryHelpers';
 import { ActionConfirmationModal } from '../general/ActionConfirmationModal';
+import { wasFeedbackShown } from '@/lib/api/base';
+import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 
+import { BTN_MODAL, BTN_PRIMARY, BTN_SECONDARY } from "@/components/librarian/styles";
 interface AddBookModalProps {
 	onClose: () => void;
 	onAdd?: (book: { title: string; author: string; subject_id: number; gl_id: number }) => Promise<void> | void;
@@ -49,6 +52,10 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 				gl_id: glId as number,
 			});
 			onClose();
+		} catch (error) {
+			if (!wasFeedbackShown(error)) {
+				useApiFeedbackStore.getState().showError(error instanceof Error ? error.message : "Failed to add book.");
+			}
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -81,7 +88,7 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 						<select
 							value={subjectId}
 							onChange={(event) => setSubjectId(Number(event.target.value))}
-							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all ${
+							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.subject ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}
 						>
@@ -98,7 +105,7 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 						<select
 							value={glId}
 							onChange={(event) => setGlId(Number(event.target.value))}
-							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all ${
+							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.gradeLevel ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}
 						>
@@ -115,7 +122,7 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 						type="button"
 						onClick={onClose}
 						disabled={isSubmitting}
-						className="bg-red-600 hover:bg-red-700 text-white px-8 py-3 text-lg rounded-full"
+						className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 					>
 						Cancel
 					</Button>
@@ -123,7 +130,7 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 						type="button"
 						onClick={handleAddClick}
 						disabled={isSubmitting}
-						className="bg-(--button-green) hover:bg-(--button-hover-green) text-white px-8 py-3 text-lg rounded-full disabled:bg-gray-400 disabled:hover:bg-gray-400"
+						className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 					>
 						{isSubmitting ? "Adding..." : "Add"}
 					</Button>

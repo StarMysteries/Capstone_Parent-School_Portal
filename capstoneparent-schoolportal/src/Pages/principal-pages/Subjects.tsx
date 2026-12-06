@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Search, UserPlus, X, ArrowLeft, Plus, Trash2 } from 'lucide-react';
-import { ActionConfirmationModal } from '@/components/general/ActionConfirmationModal';
+import { Search, UserPlus, X, ArrowLeft, Trash2, CalendarClock } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +10,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { ClassItem, SubjectItem, TeacherItem } from '@/Pages/principal-pages/types';
-import type { AvailableSubject } from '@/Pages/principal-pages/services/api';
+import {
+  DAYS,
+  DAY_NAMES,
+  compareBySchedule,
+  formatSchedule,
+  hasSchedule,
+  type DayCode,
+} from '@/lib/subjectSchedule';
 
 interface SubjectsProps {
   selectedClass: ClassItem;
@@ -22,9 +28,11 @@ interface SubjectsProps {
   onBack: () => void;
   onAssignTeacher: (subject: SubjectItem, teacherId: number) => Promise<boolean>;
   onAssignAdviser: (teacherId: number) => Promise<boolean>;
-  onLoadAvailableSubjects: () => Promise<AvailableSubject[]>;
-  onAddSubject: (subject: AvailableSubject) => Promise<boolean>;
-  onRemoveSubject: (subject: SubjectItem) => Promise<boolean>;
+  onDeleteClass: () => void;
+  onSaveSchedule: (
+    subject: SubjectItem,
+    schedule: { time_start: string; time_end: string; days: DayCode[] },
+  ) => Promise<boolean>;
 }
 
 export const Subjects = ({
@@ -36,9 +44,8 @@ export const Subjects = ({
   onBack,
   onAssignTeacher,
   onAssignAdviser,
-  onLoadAvailableSubjects,
-  onAddSubject,
-  onRemoveSubject,
+  onDeleteClass,
+  onSaveSchedule,
 }: SubjectsProps) => {
   const [searchQuery, setSearchQuery] = useState('');
   const hasActiveFilters = searchQuery.trim() !== '';
@@ -53,52 +60,43 @@ export const Subjects = ({
 
   const [isAssigning, setIsAssigning] = useState(false);
 
-  const [isAddSubjectModalOpen, setIsAddSubjectModalOpen] = useState(false);
-  const [availableSubjects, setAvailableSubjects] = useState<AvailableSubject[]>([]);
-  const [isLoadingAvailable, setIsLoadingAvailable] = useState(false);
-  const [subjectToRemove, setSubjectToRemove] = useState<SubjectItem | null>(null);
-
-  const handleOpenAddSubject = async () => {
-    setIsAddSubjectModalOpen(true);
-    setIsLoadingAvailable(true);
-    try {
-      setAvailableSubjects(await onLoadAvailableSubjects());
-    } catch {
-      setAvailableSubjects([]);
-    } finally {
-      setIsLoadingAvailable(false);
-    }
-  };
-
-  const handlePickSubject = async (subject: AvailableSubject) => {
-    if (isAssigning) return;
-    setIsAssigning(true);
-    try {
-      if (await onAddSubject(subject)) {
-        setAvailableSubjects((prev) => prev.filter((s) => s.subject_id !== subject.subject_id));
-      }
-    } finally {
-      setIsAssigning(false);
-    }
-  };
-
-  const handleConfirmRemoveSubject = async () => {
-    if (!subjectToRemove || isAssigning) return;
-    setIsAssigning(true);
-    try {
-      await onRemoveSubject(subjectToRemove);
-    } finally {
-      setIsAssigning(false);
-      setSubjectToRemove(null);
-    }
-  };
-
   const [teacherSearchQuery, setTeacherSearchQuery] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherItem | null>(null);
 
-  const filteredSubjects = subjects.filter((subject) =>
-    subject.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const [scheduleSubject, setScheduleSubject] = useState<SubjectItem | null>(null);
+  const [scheduleStart, setScheduleStart] = useState('');
+  const [scheduleEnd, setScheduleEnd] = useState('');
+  const [scheduleDays, setScheduleDays] = useState<DayCode[]>([]);
+
+  const filteredSubjects = subjects
+    .filter((subject) => subject.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    .sort(compareBySchedule);
+
+  const scheduleTimesInvalid = !!scheduleStart && !!scheduleEnd && scheduleEnd <= scheduleStart;
+  const scheduleComplete =
+    !!scheduleStart && !!scheduleEnd && scheduleDays.length > 0 && !scheduleTimesInvalid;
+
+  const handleOpenSetSchedule = (subject: SubjectItem) => {
+    setScheduleSubject(subject);
+    setScheduleStart(subject.time_start ?? '');
+    setScheduleEnd(subject.time_end ?? '');
+    setScheduleDays(subject.days);
+  };
+
+  const handleSubmitSchedule = async () => {
+    if (!scheduleSubject || !scheduleComplete || isAssigning) return;
+    setIsAssigning(true);
+    try {
+      const saved = await onSaveSchedule(scheduleSubject, {
+        time_start: scheduleStart,
+        time_end: scheduleEnd,
+        days: scheduleDays,
+      });
+      if (saved) setScheduleSubject(null);
+    } finally {
+      setIsAssigning(false);
+    }
+  };
 
   const filteredAdviserTeachers = teachers.filter((teacher) =>
     teacher.name.toLowerCase().includes(adviserSearchQuery.toLowerCase())
@@ -185,6 +183,11 @@ export const Subjects = ({
               <span className="font-semibold">Assigned Class Adviser: </span>
               <span>{selectedClass.teacher_name || 'Not Assigned'}</span>
             </div>
+
+            <div className="whitespace-nowrap rounded-md border border-gray-300 bg-white px-4 py-2">
+              <span className="font-semibold">Curriculum: </span>
+              <span>{selectedClass.curriculum_name || 'Not Assigned'}</span>
+            </div>
           </div>
 
           <div className="flex gap-3 flex-wrap">
@@ -195,13 +198,15 @@ export const Subjects = ({
               <UserPlus className="h-5 w-5" />
               Assign Class Adviser
             </Button>
-            <Button
-              className="bg-(--button-green) text-white hover:bg-green-700"
-              onClick={handleOpenAddSubject}
-            >
-              <Plus className="h-5 w-5" />
-              Add Subject
-            </Button>
+            {selectedClass.has_grades === false && selectedClass.curriculum_status === 'ACTIVE' ? (
+              <Button
+                className="bg-red-600 text-white hover:bg-red-700"
+                onClick={onDeleteClass}
+              >
+                <Trash2 className="h-5 w-5" />
+                Delete Class (Irreversible)
+              </Button>
+            ) : null}
           </div>
         </div>
 
@@ -214,6 +219,9 @@ export const Subjects = ({
                     Subject Name
                   </th>
                   <th className="px-6 py-3 text-center text-sm font-bold uppercase tracking-wider text-gray-900">
+                    Schedule
+                  </th>
+                  <th className="px-6 py-3 text-center text-sm font-bold uppercase tracking-wider text-gray-900">
                     Assigned Teacher
                   </th>
                   <th className="px-6 py-3 text-center text-sm font-bold uppercase tracking-wider text-gray-900">
@@ -224,7 +232,7 @@ export const Subjects = ({
               <tbody>
                 {isLoadingSubjects ? (
                   <tr>
-                    <td colSpan={3} className="px-6 py-8 text-center text-gray-500">
+                    <td colSpan={4} className="px-6 py-8 text-center text-gray-500">
                       Loading subjects...
                     </td>
                   </tr>
@@ -232,9 +240,24 @@ export const Subjects = ({
                   filteredSubjects.map((subject) => (
                     <tr key={subject.id} className="border-b border-gray-200 hover:bg-gray-50">
                       <td className="px-6 py-2 text-left">{subject.name}</td>
+                      <td className="px-6 py-2 text-center whitespace-nowrap">
+                        {hasSchedule(subject) ? (
+                          formatSchedule(subject)
+                        ) : (
+                          <span className="italic text-gray-400">Not set</span>
+                        )}
+                      </td>
                       <td className="px-6 py-2 text-center">{subject.teacher_name || '-'}</td>
                       <td className="px-6 py-2">
                         <div className="flex justify-center gap-2">
+                          <button
+                            onClick={() => handleOpenSetSchedule(subject)}
+                            className="rounded-full p-2 transition-colors hover:bg-gray-100"
+                            title="Set Schedule"
+                            aria-label={`Set schedule for ${subject.name}`}
+                          >
+                            <CalendarClock className="h-5 w-5 text-gray-600" />
+                          </button>
                           <button
                             onClick={() => handleOpenAssignTeacher(subject)}
                             className="rounded-full p-2 transition-colors hover:bg-gray-100"
@@ -242,20 +265,13 @@ export const Subjects = ({
                           >
                             <UserPlus className="h-5 w-5 text-gray-600" />
                           </button>
-                          <button
-                            onClick={() => setSubjectToRemove(subject)}
-                            className="rounded-full p-2 transition-colors hover:bg-gray-100"
-                            title="Remove Subject"
-                          >
-                            <Trash2 className="h-5 w-5 text-red-600" />
-                          </button>
                         </div>
                       </td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={3} className="px-6 py-8 text-center text-gray-500">
+                    <td colSpan={4} className="px-6 py-8 text-center text-gray-500">
                       No subjects found for this class
                     </td>
                   </tr>
@@ -265,66 +281,6 @@ export const Subjects = ({
           </div>
         </div>
       </div>
-
-      <Dialog open={isAddSubjectModalOpen} onOpenChange={(open) => { if (!isAssigning) setIsAddSubjectModalOpen(open); }}>
-        <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
-          <DialogHeader className="p-6 pb-4">
-            <div className="flex items-center justify-between">
-              <DialogTitle className="text-2xl font-bold text-gray-900">
-                Add Subject
-                <span className="mt-1 block text-base font-normal text-gray-600">
-                  Subjects assigned to {selectedClass.grade}
-                </span>
-              </DialogTitle>
-              <button
-                disabled={isAssigning}
-                onClick={() => setIsAddSubjectModalOpen(false)}
-                className="text-red-600 hover:text-red-700 transition-colors"
-              >
-                <X className="h-8 w-8 font-bold" strokeWidth={3} />
-              </button>
-            </div>
-            <DialogDescription className="sr-only">
-              Choose a subject assigned to this grade level to add to the class.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="px-6 pb-6">
-            <div className="max-h-[300px] overflow-y-auto rounded-lg border-2 border-gray-300 bg-white">
-              {isLoadingAvailable ? (
-                <div className="p-4 text-center text-gray-500">Loading subjects...</div>
-              ) : availableSubjects.length > 0 ? (
-                <div className="divide-y divide-gray-200">
-                  {availableSubjects.map((subject) => (
-                    <button
-                      key={subject.subject_id}
-                      disabled={isAssigning}
-                      onClick={() => handlePickSubject(subject)}
-                      className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:opacity-50"
-                    >
-                      <span className="text-gray-900">{subject.name}</span>
-                      <Plus className="h-4 w-4 text-gray-600" />
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-4 text-center text-gray-500">
-                  No more subjects available for this grade level
-                </div>
-              )}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <ActionConfirmationModal
-        isOpen={subjectToRemove !== null}
-        onClose={() => setSubjectToRemove(null)}
-        onConfirm={handleConfirmRemoveSubject}
-        title="Confirm Remove Subject"
-        message={`Are you sure you want to remove ${subjectToRemove?.name} from this class? Its grades will be deleted.`}
-        confirmLabel="Remove Subject"
-        isLoading={isAssigning}
-      />
 
       <Dialog open={isAssignAdviserModalOpen} onOpenChange={(open) => { if (!isAssigning) setIsAssignAdviserModalOpen(open); }}>
         <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
@@ -406,6 +362,102 @@ export const Subjects = ({
               className="h-12 w-full bg-(--button-green) text-lg font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isAssigning ? 'Assigning...' : 'Assign'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={scheduleSubject !== null} onOpenChange={(open) => { if (!isAssigning && !open) setScheduleSubject(null); }}>
+        <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
+          <DialogHeader className="p-6 pb-4">
+            <div className="flex items-center justify-between">
+              <DialogTitle className="text-2xl font-bold text-gray-900">
+                Set Schedule
+                {scheduleSubject && (
+                  <span className="mt-1 block text-base font-normal text-gray-600">
+                    for {scheduleSubject.name}
+                  </span>
+                )}
+              </DialogTitle>
+              <button
+                disabled={isAssigning}
+                onClick={() => setScheduleSubject(null)}
+                className="text-red-600 hover:text-red-700 transition-colors"
+                aria-label="Close"
+              >
+                <X className="h-8 w-8 font-bold" strokeWidth={3} />
+              </button>
+            </div>
+            <DialogDescription className="sr-only">
+              Set the start time, end time and days of the week of the selected subject.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="px-6 pb-6 space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-sm font-semibold text-gray-900">
+                Start Time
+                <Input
+                  type="time"
+                  value={scheduleStart}
+                  onChange={(e) => setScheduleStart(e.target.value)}
+                  disabled={isAssigning}
+                  className="h-12 bg-white border-2 border-gray-300"
+                />
+              </label>
+              <label className="space-y-1 text-sm font-semibold text-gray-900">
+                End Time
+                <Input
+                  type="time"
+                  value={scheduleEnd}
+                  onChange={(e) => setScheduleEnd(e.target.value)}
+                  disabled={isAssigning}
+                  className={`h-12 bg-white border-2 ${scheduleTimesInvalid ? 'border-red-500' : 'border-gray-300'}`}
+                />
+              </label>
+            </div>
+            {scheduleTimesInvalid ? (
+              <p role="alert" className="text-sm font-semibold text-red-600">
+                End time must be later than start time.
+              </p>
+            ) : null}
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-semibold text-gray-900">Days</legend>
+              <div className="flex flex-wrap gap-2">
+                {DAYS.map((day) => {
+                  const selected = scheduleDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      title={DAY_NAMES[day]}
+                      aria-pressed={selected}
+                      disabled={isAssigning}
+                      onClick={() =>
+                        setScheduleDays((current) =>
+                          current.includes(day) ? current.filter((d) => d !== day) : [...current, day],
+                        )
+                      }
+                      className={`h-12 min-w-12 rounded-lg border-2 px-3 font-bold transition-colors ${
+                        selected
+                          ? 'border-green-600 bg-(--button-green) text-white'
+                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <Button
+              onClick={handleSubmitSchedule}
+              disabled={!scheduleComplete || isAssigning}
+              className="h-12 w-full bg-(--button-green) text-lg font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isAssigning ? 'Saving...' : 'Save Schedule'}
             </Button>
           </div>
         </DialogContent>

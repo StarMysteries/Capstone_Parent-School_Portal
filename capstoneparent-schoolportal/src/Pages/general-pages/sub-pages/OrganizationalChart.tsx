@@ -78,7 +78,7 @@ export const OrganizationalChart = () => {
   const isLoading = useAboutUsStore((state) => state.loading.orgCharts);
   const fetchOrgCharts = useAboutUsStore((state) => state.fetchOrgCharts);
   const updateOrgChart = useAboutUsStore((state) => state.updateOrgChart);
-  const [selectedYear, setSelectedYear] = useState<string | null>(null);
+  const [pickedYear, setSelectedYear] = useState<string | null>(null);
   const [selectedChartId, setSelectedChartId] = useState<number | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -87,20 +87,11 @@ export const OrganizationalChart = () => {
     fetchOrgCharts().catch(() => undefined);
   }, [fetchOrgCharts]);
 
-  useEffect(() => {
-    if (charts.length > 0) {
-      setSelectedYear((prev) => {
-        if (prev && charts.some((chart) => chart.year === prev)) {
-          return prev;
-        }
-
-        return charts[0].year;
-      });
-      return;
-    }
-
-    setSelectedYear(null);
-  }, [charts]);
+  // Fall back to the first chart's year when the picked year is missing.
+  const selectedYear =
+    pickedYear && charts.some((chart) => chart.year === pickedYear)
+      ? pickedYear
+      : (charts[0]?.year ?? null);
 
   const groupedCharts = useMemo(
     () =>

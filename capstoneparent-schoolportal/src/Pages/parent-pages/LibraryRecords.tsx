@@ -3,59 +3,62 @@ import { NavbarParent } from "@/components/parent/NavbarParent";
 import { ChevronDown, Search, Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useParentStore } from "@/lib/store/parentStore";
-import { parentsApi } from "@/lib/api/parentsApi";
+import { parentsApi, type ParentChild, type ChildLibraryRecord } from "@/lib/api/parentsApi";
+import { fetchAllPages } from "@/lib/api/libraryApi";
+import { formatCopyCode, paginate } from "@/lib/libraryHelpers";
+import { Pager } from "@/components/librarian/CopyPager";
+import { useFilterPage } from "@/hooks/useFilterPage";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
+
+const EMPTY_ROWS: ChildLibraryRecord[] = [];
+
+// Server-derived loan_status, so it matches the librarian view (a lost copy is Lost, not Borrowed).
+const displayStatus = (rec: { loan_status?: string }) =>
+  rec.loan_status === "UNRETURNED" ? "OVERDUE" : (rec.loan_status ?? "BORROWED");
 
 export const LibraryRecords = () => {
   const navigate = useNavigate();
   const { activeChild, children, setActiveChild } = useParentStore();
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [pagination, setPagination] = useState<any>({ page: 1, limit: 10, total: 0 });
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const scope = useUserScope();
 
   useEffect(() => {
-    if (!activeChild) {
-      navigate("/parentview");
-      return;
-    }
+    if (!activeChild) navigate("/parentview");
+  }, [activeChild, navigate]);
 
-    const fetchHistory = async () => {
-      setLoading(true);
-      try {
-        const res = await parentsApi.getChildLibraryRecords(activeChild.student_id, {
-          page: pagination.page,
-          limit: pagination.limit
-        });
-        setRecords(res.data);
-        if (res.pagination) setPagination((prev: any) => ({ ...prev, ...res.pagination }));
-      } catch (err) {
-        console.error("Failed to fetch library records", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchHistory();
-  }, [activeChild, navigate, pagination.page]);
+  // Every page is fetched so search, status filter and total fines cover all records.
+  const recordsQ = useQuery({
+    queryKey: schoolKeys.parent.library(scope, { studentId: activeChild?.student_id, limit: 100 }),
+    queryFn: () =>
+      fetchAllPages((page) =>
+        parentsApi.getChildLibraryRecords(activeChild!.student_id, { page, limit: 100 }),
+      ),
+    enabled: !!activeChild && scope.userId !== null,
+  });
+  const records = recordsQ.data ?? EMPTY_ROWS;
+  const loading = recordsQ.isFetching;
 
   const otherChildren = children.filter(
     (child) => child.student_id !== activeChild?.student_id && (child.status === "VERIFIED" || child.status === "ENROLLED")
   );
 
-  const handleSelectChild = (child: any) => {
+  const handleSelectChild = (child: ParentChild) => {
     setActiveChild(child);
     setIsDropdownOpen(false);
   };
 
   const filteredRecords = records.filter((rec) => {
     const matchesSearch = rec.copy?.item?.item_name?.toLowerCase().includes(searchQuery.toLowerCase());
-    const status = rec.returned_at ? "RETURNED" : (new Date(rec.due_at) < new Date() ? "OVERDUE" : "BORROWED");
+    const status = displayStatus(rec);
     const matchesStatus = statusFilter === "all" || status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+  const [page, setPage] = useFilterPage(`${activeChild?.student_id}|${searchQuery}|${statusFilter}`);
+  const paged = paginate(filteredRecords, page);
   const hasActiveFilters =
     searchQuery.trim() !== "" || statusFilter !== "all";
 
@@ -64,6 +67,8 @@ export const LibraryRecords = () => {
       case "BORROWED": return "bg-green-500 text-white";
       case "RETURNED": return "bg-blue-500 text-white";
       case "OVERDUE": return "bg-red-600 text-white";
+      case "LOST": return "bg-red-800 text-white";
+      case "GIVEN": return "bg-amber-500 text-white";
       default: return "bg-gray-500 text-white";
     }
   };
@@ -75,7 +80,7 @@ export const LibraryRecords = () => {
 
   if (!activeChild) return null;
 
-  const totalFines = records.reduce((sum, rec) => sum + Number(rec.penalty_cost || 0), 0);
+  const totalFines = records.reduce((sum, rec) => sum + Number(rec.fine ?? rec.penalty_cost ?? 0), 0);
 
   return (
     <div className="min-h-screen bg-white">
@@ -118,7 +123,7 @@ export const LibraryRecords = () => {
                 </button>
                 {isDropdownOpen && (
                   <div className="absolute right-0 mt-2 w-64 rounded-lg border border-gray-300 bg-white shadow-lg z-10">
-                    {otherChildren.map((child: any) => (
+                    {otherChildren.map((child: ParentChild) => (
                       <button
                         key={child.student_id}
                         type="button"
@@ -160,6 +165,8 @@ export const LibraryRecords = () => {
                   <option value="BORROWED">Borrowed</option>
                   <option value="OVERDUE">Overdue</option>
                   <option value="RETURNED">Returned</option>
+                  <option value="LOST">Lost</option>
+                  <option value="GIVEN">Given</option>
                 </select>
                 {hasActiveFilters ? (
                   <button
@@ -193,13 +200,16 @@ export const LibraryRecords = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredRecords.map((rec) => {
-                      const status = rec.returned_at ? "RETURNED" : (new Date(rec.due_at) < new Date() ? "OVERDUE" : "BORROWED");
+                    {paged.rows.map((rec) => {
+                      const status = displayStatus(rec);
                       return (
                         <tr key={rec.mbr_id} className="hover:bg-gray-50">
                           <td className="border border-gray-400 px-3 py-3">
                             <p className="font-medium">{rec.copy?.item?.item_name}</p>
-                            <p className="text-xs text-gray-500">Copy: {rec.copy?.copy_code}</p>
+                            <p className="text-xs text-gray-500">
+                              Copy: {rec.copy?.copy_code}
+                              {rec.copy?.item ? ` (ID: ${formatCopyCode(rec.copy.item.item_type, rec.copy.item_id, rec.copy.copy_code)})` : ""}
+                            </p>
                           </td>
                           <td className="border border-gray-400 px-3 py-3">{formatDate(rec.borrowed_at)}</td>
                           <td className="border border-gray-400 px-3 py-3">{formatDate(rec.due_at)}</td>
@@ -209,7 +219,7 @@ export const LibraryRecords = () => {
                             </span>
                           </td>
                           <td className="border border-gray-400 px-3 py-3 text-center">
-                            {Number(rec.penalty_cost) > 0 ? `₱ ${Number(rec.penalty_cost).toFixed(2)}` : "-"}
+                            {Number(rec.fine ?? rec.penalty_cost) > 0 ? `₱ ${Number(rec.fine ?? rec.penalty_cost).toFixed(2)}` : "-"}
                           </td>
                         </tr>
                       );
@@ -218,6 +228,7 @@ export const LibraryRecords = () => {
                 </table>
               </div>
             )}
+            <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </section>
 
           <aside className="rounded-xl border-2 border-gray-300 bg-white p-6 shadow-sm self-start">
@@ -225,7 +236,7 @@ export const LibraryRecords = () => {
             <div className="space-y-4">
               <div className="flex justify-between border-b pb-2">
                 <span className="text-gray-600">Total Borrowed</span>
-                <span className="font-bold">{pagination.total}</span>
+                <span className="font-bold">{records.length}</span>
               </div>
               <div className="flex justify-between pt-2">
                 <span className="text-gray-600">Total Fines</span>

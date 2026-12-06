@@ -1,5 +1,7 @@
 const { generateReportCard } = require("../utils/gradeConfig");
+const { clampLimit } = require("../utils/pagination");
 
+const { toUpperCaseName } = require("../utils/titleCase");
 const prisma = require("../config/database");
 const {
   createFailure,
@@ -7,6 +9,7 @@ const {
   validateStudentFields,
   LRN_PATTERN,
 } = require("../utils/importResult");
+const { describeIdentityMismatch, describeLrnProblem } = require("../utils/importValidation");
 const {
   buildStudentGradePdf,
   sanitizeFileName,
@@ -18,8 +21,12 @@ const normalizeSex = (sex) => {
   return sex;
 };
 
+const SCHOOL_YEAR_PAST_MESSAGE = "School year start cannot be earlier than the current year";
+
 // A student record is unique per LRN and school year.
 const studentYearKey = (lrn, syearStart, syearEnd) => `${lrn}|${syearStart}|${syearEnd}`;
+
+const STUDENT_STATUSES = ["ENROLLED", "GRADUATED", "TRANSFERRED", "DROPPED", "SUSPENDED"];
 
 const normalizeGradeLevelName = (gradeLevel) => {
   const normalized = String(gradeLevel || "")
@@ -98,6 +105,27 @@ const studentsService = {
   async canAccessStudent(user, _studentId) {
     const roles = (user?.roles || []).map((r) => r.role);
     return ["Admin", "Principal", "Teacher"].some((role) => roles.includes(role));
+  },
+
+  /**
+   * Report cards: Admin/Principal export any student; a Teacher only students in a
+   * class they advise or a subject they teach.
+   */
+  async canExportStudent(user, studentId) {
+    const roles = (user?.roles || []).map((r) => r.role);
+    if (roles.includes("Admin") || roles.includes("Principal")) return true;
+    if (!roles.includes("Teacher")) return false;
+    const match = await prisma.student.findFirst({
+      where: {
+        student_id: studentId,
+        OR: [
+          { class_lists: { some: { class_list: { class_adviser: user.user_id } } } },
+          { subject_records: { some: { subject_record: { subject_teacher: user.user_id } } } },
+        ],
+      },
+      select: { student_id: true },
+    });
+    return Boolean(match);
   },
 
   /**
@@ -182,6 +210,17 @@ const studentsService = {
     return students;
   },
 
+  async getSchoolYears(user) {
+    const accessFilter = this.studentAccessFilter(user);
+    const rows = await prisma.student.findMany({
+      where: accessFilter ? { AND: [accessFilter] } : {},
+      distinct: ["syear_start"],
+      select: { syear_start: true },
+      orderBy: { syear_start: "desc" },
+    });
+    return rows.map((r) => r.syear_start);
+  },
+
   async getAllStudents({
     page = 1,
     limit = 10,
@@ -190,10 +229,11 @@ const studentsService = {
     syear_start,
     clist_id,
     search,
+    group_by_lrn,
     user,
   } = {}) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit, 100000);
+    const take = clampLimit(limit, 100000);
 
     const where = {};
     const accessFilter = this.studentAccessFilter(user);
@@ -238,60 +278,74 @@ const studentsService = {
       }
     }
 
+    const studentSelect = {
+      student_id: true,
+      fname: true,
+      lname: true,
+      sex: true,
+      lrn_number: true,
+      gl_id: true,
+      syear_start: true,
+      syear_end: true,
+      status: true,
+      created_at: true,
+      updated_at: true,
+      grade_level: true,
+      class_lists: {
+        select: {
+          clist_id: true,
+          class_list: {
+            select: {
+              section: {
+                select: {
+                  section_name: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      subject_records: {
+        select: {
+          srs_id: true,
+          srecord_id: true,
+          student_id: true,
+          q1_grade: true,
+          q2_grade: true,
+          q3_grade: true,
+          q4_grade: true,
+          avg_grade: true,
+          remarks: true,
+          subject_record: {
+            select: {
+              subject_name: true,
+              class_lists: {
+                select: { clist_id: true }
+              },
+            },
+          },
+        }
+      },
+    };
+
+    if (group_by_lrn === true || group_by_lrn === "true") {
+      return this.getGroupedStudents({
+        where,
+        accessFilter,
+        filters: { status, grade_level, syear_start },
+        page: parseInt(page),
+        limit: take,
+        skip,
+        studentSelect,
+      });
+    }
+
     const [students, total] = await Promise.all([
       prisma.student.findMany({
         where,
         skip,
         take,
-        select: {
-          student_id: true,
-          fname: true,
-          lname: true,
-          sex: true,
-          lrn_number: true,
-          gl_id: true,
-          syear_start: true,
-          syear_end: true,
-          status: true,
-          created_at: true,
-          updated_at: true,
-          grade_level: true,
-          class_lists: {
-            select: {
-              clist_id: true,
-              class_list: {
-                select: {
-                  section: {
-                    select: {
-                      section_name: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
-          subject_records: {
-            select: {
-              srs_id: true,
-              srecord_id: true,
-              student_id: true,
-              q1_grade: true,
-              q2_grade: true,
-              q3_grade: true,
-              q4_grade: true,
-              avg_grade: true,
-              remarks: true,
-              subject_record: {
-                select: {
-                  subject_name: true,
-                  class_lists: {
-                    select: { clist_id: true }
-                  },
-                },
-              },
-            }
-          },
-        },
+        select: studentSelect,
         orderBy: [{ fname: "asc" }, { lname: "asc" }],
       }),
       prisma.student.count({ where }),
@@ -321,9 +375,64 @@ const studentsService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit, 100000),
+        totalPages: Math.ceil(total / clampLimit(limit, 100000)),
       },
+    };
+  },
+
+  // One row per LRN: every school-year record is collated into `school_years`, and the row's
+  // own fields come from the latest record that matches the active filters (or the latest overall).
+  async getGroupedStudents({ where, accessFilter, filters, page, limit, skip, studentSelect }) {
+    const groups = await prisma.student.groupBy({
+      by: ["lrn_number"],
+      where,
+      _min: { fname: true, lname: true },
+      orderBy: [{ _min: { fname: "asc" } }, { _min: { lname: "asc" } }, { lrn_number: "asc" }],
+    });
+    const total = groups.length;
+    const lrns = groups.slice(skip, skip + limit).map((g) => g.lrn_number);
+
+    const records = await prisma.student.findMany({
+      where: {
+        lrn_number: { in: lrns },
+        ...(accessFilter ? { AND: [accessFilter] } : {}),
+      },
+      select: studentSelect,
+      orderBy: [{ syear_start: "asc" }, { student_id: "asc" }],
+    });
+
+    const matchesFilters = (r) =>
+      (!filters.status || r.status === filters.status) &&
+      (!filters.grade_level || r.gl_id === parseInt(filters.grade_level)) &&
+      (!filters.syear_start || r.syear_start === parseInt(filters.syear_start));
+
+    const byLrn = new Map();
+    for (const record of records) {
+      if (!byLrn.has(record.lrn_number)) byLrn.set(record.lrn_number, []);
+      byLrn.get(record.lrn_number).push(record);
+    }
+
+    const students = lrns.map((lrn) => {
+      const history = byLrn.get(lrn) ?? [];
+      const matching = history.filter(matchesFilters);
+      const display = (matching.length ? matching : history).at(-1);
+      const section_name = display.class_lists?.[0]?.class_list?.section?.section_name ?? null;
+      return {
+        ...display,
+        clist_id: display.class_lists?.[0]?.clist_id ?? null,
+        section_name,
+        school_years: history.map((r) => ({
+          student_id: r.student_id,
+          syear_start: r.syear_start,
+          syear_end: r.syear_end,
+        })),
+      };
+    });
+
+    return {
+      students,
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   },
 
@@ -390,8 +499,8 @@ const studentsService = {
 
     const student = await prisma.student.create({
       data: {
-        fname,
-        lname,
+        fname: toUpperCaseName(fname),
+        lname: toUpperCaseName(lname),
         sex: normalizeSex(sex),
         lrn_number,
         gl_id,
@@ -438,11 +547,11 @@ const studentsService = {
         continue;
       }
       if (!LRN_PATTERN.test(lrn)) {
-        fail("LRN Number", `LRN must be exactly 12 digits (got "${lrn}").`);
+        fail("LRN Number", describeLrnProblem(lrn) ?? `LRN must be exactly 12 digits (got "${lrn}").`);
         continue;
       }
       if (!fname) {
-        fail("First Name", "First Name is required.");
+        fail("First Name", 'First Name is required. In a "Student Name" column, write the name as "Last, First".');
         continue;
       }
       if (!lname) {
@@ -480,6 +589,12 @@ const studentsService = {
         continue;
       }
 
+      const status = String(row?.status ?? "").trim().toUpperCase() || "ENROLLED";
+      if (!STUDENT_STATUSES.includes(status)) {
+        fail("Status", `Unknown status "${row.status}". Use one of: ${STUDENT_STATUSES.join(", ")}.`);
+        continue;
+      }
+
       const fileKey = studentYearKey(lrn, syear_start, syear_end);
       if (firstRowByLrn.has(fileKey)) {
         fail("LRN Number", `Duplicate LRN for the same school year in this file (first used on row ${firstRowByLrn.get(fileKey)}).`);
@@ -488,8 +603,10 @@ const studentsService = {
       firstRowByLrn.set(fileKey, rowNumber);
 
       normalizedRows.push({
-        fname,
-        lname,
+        rowNumber,
+        status,
+        fname: toUpperCaseName(fname),
+        lname: toUpperCaseName(lname),
         sex,
         lrn_number: lrn,
         gl_id,
@@ -528,6 +645,13 @@ const studentsService = {
       ]),
     );
 
+    // Latest record per LRN, used when the row's school year has no record yet.
+    const latestByLrn = new Map(
+      [...existingStudents]
+        .sort((a, b) => a.syear_start - b.syear_start)
+        .map((student) => [student.lrn_number, student]),
+    );
+
     const importSummary = await prisma.$transaction(async (tx) => {
       const ids = [];
       let added = 0;
@@ -543,13 +667,23 @@ const studentsService = {
           gl_id: row.gl_id,
           syear_start: row.syear_start,
           syear_end: row.syear_end,
-          status: "ENROLLED",
+          status: row.status,
         };
 
         const rowKey = studentYearKey(row.lrn_number, row.syear_start, row.syear_end);
         const existingStudent = existingStudentByKey.get(rowKey);
 
+        const owner = existingStudent ?? latestByLrn.get(row.lrn_number);
+        const mismatch = owner && describeIdentityMismatch(owner, row);
+        if (mismatch) {
+          failures.push(createFailure({ row: row.rowNumber, identifier: row.lrn_number, ...mismatch }));
+          continue;
+        }
+
         if (existingStudent) {
+          // Identity matches apart from case or spacing: keep the stored spelling.
+          const { fname, lname, sex } = existingStudent;
+          Object.assign(payload, { fname, lname, sex });
           if (isImportedStudentUnchanged(existingStudent, payload)) {
             ids.push(existingStudent.student_id);
             unchanged += 1;
@@ -583,6 +717,8 @@ const studentsService = {
         added += 1;
       }
 
+      assertSomethingImportable({ added, replaced, unchanged }, failures);
+
       return { ids, added, replaced, unchanged };
     }, { timeout: 60000, maxWait: 10000 });
 
@@ -613,8 +749,8 @@ const studentsService = {
     for (const field of ["gl_id", "syear_start", "syear_end"]) {
       if (rawUpdateData[field] !== undefined) updateData[field] = Number(rawUpdateData[field]);
     }
-    if (typeof updateData.fname === "string") updateData.fname = updateData.fname.trim();
-    if (typeof updateData.lname === "string") updateData.lname = updateData.lname.trim();
+    if (updateData.fname !== undefined) updateData.fname = toUpperCaseName(updateData.fname);
+    if (updateData.lname !== undefined) updateData.lname = toUpperCaseName(updateData.lname);
     if (updateData.lrn_number !== undefined) {
       updateData.lrn_number = String(updateData.lrn_number).trim();
     }
@@ -625,6 +761,15 @@ const studentsService = {
     });
     if (!existingStudent) {
       throw new Error("Student not found");
+    }
+
+    // Moving a student to a past school year is refused; unchanged old years stay editable.
+    if (
+      updateData.syear_start !== undefined &&
+      updateData.syear_start !== existingStudent.syear_start &&
+      updateData.syear_start < new Date().getFullYear()
+    ) {
+      throw new Error(SCHOOL_YEAR_PAST_MESSAGE);
     }
 
     // Check if new LRN is already taken by another student
@@ -821,4 +966,11 @@ const studentsService = {
 },
 };
 
-module.exports = studentsService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(studentsService, {
+  ns: "students",
+  reads: {"lookupStudents":30000,"getSchoolYears":30000,"getAllStudents":30000,"getStudentById":30000,"getStudentGrades":30000,"getStudentAttendance":30000},
+  pure: ["searchByLRN","canAccessStudent","canExportStudent","studentAccessFilter","exportQuarterlyGrades","getGroupedStudents"],
+});

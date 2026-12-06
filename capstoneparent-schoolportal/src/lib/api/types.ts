@@ -66,6 +66,8 @@ export interface StudentRecord {
   grade_level?: GradeLevel;
   clist_id?: number | null;
   section_name?: string | null;
+  /** Grouped list only: every school-year record stored for this LRN, oldest first. */
+  school_years?: Array<{ student_id: number; syear_start: number; syear_end: number }>;
 }
 
 export interface PaginationMeta {
@@ -80,9 +82,12 @@ export interface ApiPaginatedData<T> {
   pagination: PaginationMeta;
 }
 
+export type CategoryStatus = "ACTIVE" | "INACTIVE";
+
 export interface LibraryCategory {
   category_id: number;
   category_name: string;
+  status: CategoryStatus;
 }
 
 export interface LibrarySubject {
@@ -130,6 +135,8 @@ export interface BorrowerLookupResult {
   meta?: string | null;
 }
 
+export type LoanStatus = "BORROWED" | "UNRETURNED" | "RETURNED" | "LOST" | "GIVEN";
+
 export interface BorrowRecord {
   mbr_id: number;
   copy_id: number;
@@ -140,7 +147,16 @@ export interface BorrowRecord {
   due_at: string;
   returned_at?: string | null;
   remarks?: string | null;
+  loan_status?: LoanStatus; // history endpoint only
+  overdue_days?: number; // computed by the server, up to the return date for closed loans
+  fine?: number; // open loans only, computed by the server
   copy?: MaterialCopy & { item?: LearningMaterial };
-  student?: { fname: string; lname: string };
+  student?: {
+    fname: string;
+    lname: string;
+    gl_id: number;
+    lrn_number?: string | null;
+    section?: string | null;
+  };
   user?: { fname: string; lname: string };
 }

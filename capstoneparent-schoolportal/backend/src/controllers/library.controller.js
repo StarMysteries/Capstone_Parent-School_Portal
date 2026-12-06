@@ -1,4 +1,7 @@
 const libraryService = require("../services/library.service");
+const { COPY_LIMIT_PREFIX } = require("../services/copyLimit");
+
+const COPY_CONFLICT_MESSAGE = "Copy numbers changed while saving. Please try again.";
 
 const libraryController = {
   async getAllMaterials(req, res, next) {
@@ -32,7 +35,8 @@ const libraryController = {
   async getMaterialById(req, res, next) {
     try {
       const { id } = req.params;
-      const material = await libraryService.getMaterialById(parseInt(id));
+      const includeLoans = req.user.roles.some((r) => ["Librarian", "Admin"].includes(r.role));
+      const material = await libraryService.getMaterialById(parseInt(id), { includeLoans });
 
       res.status(200).json({
         data: material,
@@ -65,6 +69,9 @@ const libraryController = {
       if (error.message === "Category not found") {
         return res.status(404).json({ message: error.message });
       }
+      if (error.message === "Category is inactive") {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "Grade level not found") {
         return res.status(404).json({ message: error.message });
       }
@@ -96,6 +103,9 @@ const libraryController = {
       if (error.message === "Category not found") {
         return res.status(404).json({ message: error.message });
       }
+      if (error.message === "Category is inactive") {
+        return res.status(400).json({ message: error.message });
+      }
       if (error.message === "Grade level not found") {
         return res.status(404).json({ message: error.message });
       }
@@ -126,7 +136,7 @@ const libraryController = {
     try {
       const result = await libraryService.addCopies({
         item_id: parseInt(req.params.id),
-        copy_codes: req.body.copy_codes,
+        quantity: req.body.quantity,
       });
 
       res.status(201).json({
@@ -137,8 +147,11 @@ const libraryController = {
       if (error.message === "Material not found") {
         return res.status(404).json({ message: error.message });
       }
-      if (error.message === "Copy code already exists for this material") {
+      if (error.message.startsWith(COPY_LIMIT_PREFIX)) {
         return res.status(409).json({ message: error.message });
+      }
+      if (error.code === "P2002") {
+        return res.status(409).json({ message: COPY_CONFLICT_MESSAGE });
       }
       next(error);
     }
@@ -147,12 +160,10 @@ const libraryController = {
   async addCopy(req, res, next) {
     try {
       const { id } = req.params;
-      const copyData = {
+      const copy = await libraryService.addCopy({
         item_id: parseInt(id),
-        ...req.body,
-      };
-
-      const copy = await libraryService.addCopy(copyData);
+        condition: req.body.condition,
+      });
 
       res.status(201).json({
         message: "Copy added successfully",
@@ -162,12 +173,21 @@ const libraryController = {
       if (error.message === "Material not found") {
         return res.status(404).json({ message: error.message });
       }
-      if (
-        error.message === "Copy code already exists" ||
-        error.message === "Copy code already exists for this material"
-      ) {
+      if (error.message.startsWith(COPY_LIMIT_PREFIX)) {
         return res.status(409).json({ message: error.message });
       }
+      if (error.code === "P2002") {
+        return res.status(409).json({ message: COPY_CONFLICT_MESSAGE });
+      }
+      next(error);
+    }
+  },
+
+  async listCopies(req, res, next) {
+    try {
+      const result = await libraryService.listCopies(req.query);
+      res.status(200).json({ data: result.copies, pagination: result.pagination });
+    } catch (error) {
       next(error);
     }
   },
@@ -189,6 +209,9 @@ const libraryController = {
     } catch (error) {
       if (error.message === "Material copy not found") {
         return res.status(404).json({ message: error.message });
+      }
+      if (error.message.startsWith("This copy has ")) {
+        return res.status(409).json({ message: error.message });
       }
       next(error);
     }
@@ -219,6 +242,9 @@ const libraryController = {
       if (error.message === "User not found") {
         return res.status(404).json({ message: error.message });
       }
+      if (error.message.startsWith("This student cannot borrow:")) {
+        return res.status(403).json({ message: error.message });
+      }
       next(error);
     }
   },
@@ -244,21 +270,36 @@ const libraryController = {
       if (error.message === "Material has already been returned") {
         return res.status(409).json({ message: error.message });
       }
+      if (error.message.startsWith("This item is marked")) {
+        return res.status(409).json({ message: error.message });
+      }
+      if (error.message.startsWith("Fine to charge")) {
+        return res.status(400).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
+  async markLoanLost(req, res, next) {
+    try {
+      const { penalty_cost, remarks } = req.body;
+      const record = await libraryService.markLoanLost(parseInt(req.params.borrowId), { penalty_cost, remarks });
+      res.status(200).json({ message: "Marked as lost", data: record });
+    } catch (error) {
+      if (error.message === "Borrow record not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      if (error.message.startsWith("Material has already")) {
+        return res.status(409).json({ message: error.message });
+      }
       next(error);
     }
   },
 
   async getBorrowHistory(req, res, next) {
     try {
-      const { page = 1, limit = 10, student_id, user_id, status, copy_status } = req.query;
-      const result = await libraryService.getBorrowHistory({
-        page,
-        limit,
-        student_id,
-        user_id,
-        status,
-        copy_status,
-      });
+      const { page = 1, limit = 10, ...filters } = req.query;
+      const result = await libraryService.getBorrowHistory({ ...filters, page, limit });
 
       res.status(200).json({
         data: result.records,
@@ -326,8 +367,11 @@ const libraryController = {
   async updateCategory(req, res, next) {
     try {
       const { categoryId } = req.params;
-      const { category_name } = req.body;
-      const category = await libraryService.updateCategory(parseInt(categoryId), category_name);
+      const { category_name, status } = req.body;
+      const category = await libraryService.updateCategory(parseInt(categoryId), {
+        category_name,
+        status,
+      });
 
       res.status(200).json({
         message: "Category updated successfully",

@@ -1,8 +1,58 @@
-import type { ClassItem, SubjectItem, Student } from '@/Pages/teacher-pages/types';
+import type { ClassItem, SubjectItem, Student, SubjectGrade, AttendanceRecord } from '@/Pages/teacher-pages/types';
 import type { SectionItem } from '@/Pages/principal-pages/types';
 import { apiFetch, bearerHeaders } from '@/lib/api/base';
 
-const mapStudent = (item: any): Student => {
+// Raw backend payload shapes (only fields read here).
+interface RawSubjectRecord {
+  subject_name?: string;
+  subject_record?: { subject_name?: string };
+  q1_grade?: unknown;
+  q2_grade?: unknown;
+  q3_grade?: unknown;
+  q4_grade?: unknown;
+  avg_grade?: unknown;
+  remarks?: string;
+}
+
+interface RawStudent {
+  student_id: number;
+  sex: string;
+  gl_id: number;
+  fname: string;
+  lname: string;
+  lrn_number: string;
+  syear_start: number;
+  syear_end: number;
+  section_name?: string;
+  grade_level?: { grade_level?: string };
+  clist_id?: number | null;
+  class_lists?: { clist_id?: number }[];
+  subject_records?: RawSubjectRecord[];
+  attendance_records?: AttendanceRecord[];
+  finalAvgGrade?: number | string;
+  remarks?: string;
+}
+
+interface RawClassList {
+  clist_id: number;
+  class_list?: {
+    grade_level?: { grade_level?: string };
+    section?: { section_name?: string };
+    syear_start?: number;
+    syear_end?: number;
+  } | null;
+}
+
+interface RawClass extends ClassItem {
+  _count?: { students?: number };
+}
+
+interface RawSubject extends SubjectItem {
+  students?: unknown[];
+  class_lists?: RawClassList[];
+}
+
+const mapStudent = (item: RawStudent): Student => {
   const getNumericGrade = (value: unknown) => {
     if (value === null || value === undefined || value === '') {
       return null;
@@ -12,7 +62,7 @@ const mapStudent = (item: any): Student => {
     return Number.isFinite(parsed) ? parsed : null;
   };
 
-  const subjectRecords = (item.subject_records ?? []).map((record: any) => ({
+  const subjectRecords = (item.subject_records ?? []).map((record) => ({
     ...record,
     subject_name: record.subject_name ?? record.subject_record?.subject_name ?? '',
     q1_grade: getNumericGrade(record.q1_grade),
@@ -24,8 +74,8 @@ const mapStudent = (item: any): Student => {
   }));
 
   const numericAverages = subjectRecords
-    .map((record: any) => record.avg_grade)
-    .filter((grade: number) => Number.isFinite(grade));
+    .map((record) => record.avg_grade)
+    .filter((grade): grade is number => typeof grade === 'number' && Number.isFinite(grade));
 
   const computedFinalAverage = numericAverages.length > 0
     ? Math.round(
@@ -51,16 +101,16 @@ const mapStudent = (item: any): Student => {
       ? `${item.grade_level?.grade_level || ''} - ${item.section_name}`
       : item.grade_level?.grade_level || '',
     clist_id: item.clist_id ?? item.class_lists?.[0]?.clist_id ?? null,
-    subject_records: subjectRecords,
+    subject_records: subjectRecords as unknown as SubjectGrade[],
     attendance_records: item.attendance_records ?? [],
     finalAvgGrade: item.finalAvgGrade ?? computedFinalAverage,
     remarks: item.remarks ?? computedRemarks,
-  };
+  } as Student;
 };
 
 export const fetchClasses = async (): Promise<ClassItem[]> => {
   try {
-    const response = await apiFetch<{ data: any[] }>('/classes/teacher/list', {
+    const response = await apiFetch<{ data: RawClass[] }>('/classes/teacher/list', {
       headers: bearerHeaders(),
     });
     return response.data.map(item => ({
@@ -77,7 +127,7 @@ export const fetchClasses = async (): Promise<ClassItem[]> => {
 
 export const fetchSubjects = async (): Promise<SubjectItem[]> => {
   try {
-    const response = await apiFetch<{ data: any[] }>('/classes/subjects/teacher', {
+    const response = await apiFetch<{ data: RawSubject[] }>('/classes/subjects/teacher', {
       headers: bearerHeaders(),
     });
     return response.data.map((item) => {
@@ -89,7 +139,7 @@ export const fetchSubjects = async (): Promise<SubjectItem[]> => {
         ...item,
         studentCount: item.students?.length ?? 0,
         classListIds: (item.class_lists ?? [])
-          .map((classListItem: any) => classListItem.clist_id)
+          .map((classListItem) => classListItem.clist_id)
           .filter((classListId: unknown) => Number.isFinite(classListId)),
         grade: firstClass?.grade_level?.grade_level || '',
         section: firstClass?.section?.section_name || '',
@@ -111,7 +161,7 @@ export const fetchStudents = async (clist_id?: number): Promise<Student[]> => {
     }
 
     const endpoint = `/students?${searchParams.toString()}`;
-    const response = await apiFetch<{ data: any[] }>(endpoint, {
+    const response = await apiFetch<{ data: RawStudent[] }>(endpoint, {
       headers: bearerHeaders(),
     });
     return response.data.map(mapStudent);
@@ -122,15 +172,34 @@ export const fetchStudents = async (clist_id?: number): Promise<Student[]> => {
 };
 
 export const fetchStudentById = async (studentId: number): Promise<Student> => {
-  const response = await apiFetch<{ data: any }>(`/students/${studentId}`, {
+  const response = await apiFetch<{ data: RawStudent }>(`/students/${studentId}`, {
     headers: bearerHeaders(),
   });
   return mapStudent(response.data);
 };
 
+export interface QuarterlyAverageRow {
+  student_id: number;
+  lrn_number: string;
+  fname: string;
+  lname: string;
+  q1: number | null;
+  q2: number | null;
+  q3: number | null;
+  q4: number | null;
+}
+
+export const fetchQuarterlyAverages = async (clist_id: number): Promise<QuarterlyAverageRow[]> => {
+  const response = await apiFetch<{ data: QuarterlyAverageRow[] }>(
+    `/classes/${clist_id}/quarterly-averages`,
+    { headers: bearerHeaders() },
+  );
+  return response.data;
+};
+
 export const fetchSections = async (): Promise<SectionItem[]> => {
   try {
-    const response = await apiFetch<{ data: any[] }>('/classes/sections/all', {
+    const response = await apiFetch<{ data: { section_id: number; section_name: string; gl_id?: number | null }[] }>('/classes/sections/all', {
       headers: bearerHeaders(),
     });
     return response.data.map((item) => ({
@@ -144,9 +213,9 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
   }
 };
 
-export const fetchGradeLevels = async (): Promise<any[]> => {
+export const fetchGradeLevels = async (): Promise<{ id: number; name: string }[]> => {
   try {
-    const response = await apiFetch<{ data: any[] }>('/classes/grade-levels/all', {
+    const response = await apiFetch<{ data: { gl_id: number; grade_level: string }[] }>('/classes/grade-levels/all', {
       headers: bearerHeaders(),
     });
     return response.data.map((item) => ({

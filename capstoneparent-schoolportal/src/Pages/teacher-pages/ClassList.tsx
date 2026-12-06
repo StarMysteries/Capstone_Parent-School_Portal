@@ -1,5 +1,5 @@
 import { NavbarTeacher } from "@/components/teacher/NavbarTeacher";
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Select,
@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { ArrowLeft, Search, Download, Upload, Image, Loader2 } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Search, Download, Upload, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ImportResultModal } from '@/components/general/ImportResultModal';
 import { useClassData } from '@/Pages/teacher-pages/hooks/useClassData';
@@ -19,16 +19,20 @@ import { ClassSummary } from "./ClassSummary";
 import { StudentGrades } from "./StudentGrades";
 import { SubjectSummary } from "./SubjectSummary";
 import { FileUploadModal } from './FileUploadModal';
+import { QuarterlyAverages } from './QuarterlyAverages';
+import { TablePager } from './TablePager';
+import { usePagination } from './hooks/usePagination';
 import { ViewScheduleModal } from '@/components/general/ViewScheduleModal';
 import {
   downloadGradeSheetTemplate,
   downloadSubjectGradeSheetTemplate,
   exportAllQuartersGradeSheet,
   uploadGradeAttendanceWorkbook,
-  uploadClassSchedulePicture,
   uploadSubjectGradeSheet,
 } from './services/fileService';
 import { fetchStudentById } from './services/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { invalidateSchoolData } from '@/lib/queryKeys.school';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 import type { ImportSummaryData } from '@/lib/importSummary';
 import { resolveImportSummary } from '@/lib/importSummary';
@@ -58,9 +62,11 @@ export const ClassList = () => {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [isLoadingStudentDetail, setIsLoadingStudentDetail] = useState(false);
 
+  // Grade 3-6 advisers view grades only (enforced on the backend too).
+  const isViewOnlyAdviserClass = /^Grade [3-6]$/.test(selectedClass?.grade ?? '');
+
   // Modal states for file uploads
   const [isImportWorkbookModalOpen, setIsImportWorkbookModalOpen] = useState(false);
-  const [isUploadScheduleModalOpen, setIsUploadScheduleModalOpen] = useState(false);
   const [isViewScheduleModalOpen, setIsViewScheduleModalOpen] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportSummaryData | null>(null);
   const [isDownloadingClassTemplate, setIsDownloadingClassTemplate] = useState(false);
@@ -81,8 +87,8 @@ export const ClassList = () => {
     filterStudents,
     getStudentsForClass,
     loadStudents,
-    loadClasses,
   } = useClassData();
+  const queryClient = useQueryClient();
 
   // Section names offered for a grade filter: that grade's sections plus legacy
   // sections without a grade. All unique names when no grade is selected.
@@ -137,6 +143,19 @@ export const ClassList = () => {
     });
     return Array.from(yearsSet).sort().reverse();
   }, [classes]);
+
+  // Default both year filters to the current school year once, when it exists in the data.
+  const defaultedYear = useRef(false);
+  useEffect(() => {
+    if (defaultedYear.current || schoolYears.length === 0) return;
+    defaultedYear.current = true;
+    const y = new Date().getFullYear();
+    const current = `${y}-${y + 1}`;
+    if (schoolYears.includes(current)) {
+      setClassYear(current);
+      setSubjectYear(current);
+    }
+  }, [schoolYears]);
 
   // Students for selected subject (filtered by subject record enrollment)
   const studentsForSelectedSubject = useMemo(() => {
@@ -200,6 +219,14 @@ export const ClassList = () => {
     () => filterStudents(studentsForSelectedClass, studentSearchQuery, remarksFilter),
     [studentsForSelectedClass, studentSearchQuery, remarksFilter]
   );
+  const classPager = usePagination(
+    filteredStudents,
+    `${selectedClass?.clist_id}|${studentSearchQuery}|${remarksFilter}`,
+  );
+  const subjectPager = usePagination(
+    filteredSubjectStudents,
+    `${selectedSubject?.srecord_id}|${studentSearchQuery}|${remarksFilter}`,
+  );
   const hasActiveClassFilters =
     classGradeLevel !== 'allgrades' || classSection !== 'all' || classYear !== 'all';
   const hasActiveSubjectFilters =
@@ -217,11 +244,11 @@ export const ClassList = () => {
     setIsDownloadingClassTemplate(true);
     try {
       if (activeTab === 'subject' && selectedSubject) {
-        await downloadSubjectGradeSheetTemplate();
+        await downloadSubjectGradeSheetTemplate(selectedSubject.srecord_id);
       } else {
-        await downloadGradeSheetTemplate();
+        await downloadGradeSheetTemplate(selectedClass?.clist_id);
       }
-    } catch (error) {
+    } catch {
       showError('Failed to download template. Please try again.');
     } finally {
       setIsDownloadingClassTemplate(false);
@@ -234,36 +261,10 @@ export const ClassList = () => {
     setIsExportingClassGrades(true);
     try {
       await exportAllQuartersGradeSheet(selectedClass.clist_id);
-    } catch (error) {
+    } catch {
       showError('Failed to export grades. Please try again.');
     } finally {
       setIsExportingClassGrades(false);
-    }
-  };
-
-  // Upload handlers
-  const handleUploadSchedulePicture = async (file: File) => {
-    if (!selectedClass) return;
-    
-    try {
-      const response = await uploadClassSchedulePicture(selectedClass.clist_id, file);
-      
-      // Refresh the classes list to get updated signed URLs for all classes
-      await loadClasses();
-      
-      // Update the selected class state with the new data
-      if (response && response.data) {
-        // Map the response data to match our ClassItem interface (similar to fetchClasses mapping)
-        const updatedClassData = {
-          ...response.data,
-          grade: response.data.grade_level?.grade_level,
-          section_name: response.data.section?.section_name,
-          student_count: response.data._count?.students || 0
-        };
-        setSelectedClass(updatedClassData);
-      }
-    } catch (error) {
-      throw error instanceof Error ? error : new Error('Failed to upload class schedule');
     }
   };
 
@@ -273,10 +274,10 @@ export const ClassList = () => {
       
       if (activeTab === 'subject' && selectedSubject) {
         response = await uploadSubjectGradeSheet(selectedSubject.srecord_id, file);
-        loadStudents(selectedSubject.classListIds?.[0]);
+        await invalidateSchoolData(queryClient);
       } else if (selectedClass) {
         response = await uploadGradeAttendanceWorkbook(selectedClass.clist_id, file);
-        loadStudents(selectedClass.clist_id);
+        await invalidateSchoolData(queryClient);
       } else {
         return;
       }
@@ -603,6 +604,9 @@ export const ClassList = () => {
                     <TabsTrigger value="students" className="flex-1 rounded-none data-[state=active]:bg-(--div-bg)">
                       Student List
                     </TabsTrigger>
+                    <TabsTrigger value="quarterly" className="flex-1 rounded-none data-[state=active]:bg-(--div-bg)">
+                      Quarterly Averages
+                    </TabsTrigger>
                     <TabsTrigger value="summary" className="flex-1 rounded-none data-[state=active]:bg-(--div-bg)">
                       Class Summary
                     </TabsTrigger>
@@ -670,26 +674,21 @@ export const ClassList = () => {
                       </div>
 
                       <div className="flex gap-3 flex-wrap justify-center md:justify-start">
-                        <Button 
-                          className="bg-(--button-green) hover:bg-green-700 text-white"
-                          onClick={() => setIsImportWorkbookModalOpen(true)}
-                        >
-                          <Upload className="mr-2 h-4 w-4" />
-                          Import Grades & Attendance (.xlsx)
-                        </Button>
+                        {!isViewOnlyAdviserClass && (
+                          <Button 
+                            className="bg-(--button-green) hover:bg-green-700 text-white"
+                            onClick={() => setIsImportWorkbookModalOpen(true)}
+                          >
+                            <Upload className="mr-2 h-4 w-4" />
+                            Import Grades & Attendance (.xlsx)
+                          </Button>
+                        )}
                         <Button 
                           className="bg-(--button-green) hover:bg-green-700 text-white"
                           onClick={() => setIsViewScheduleModalOpen(true)}
                         >
-                          <Image className="mr-2 h-4 w-4" />
+                          <CalendarDays className="mr-2 h-4 w-4" />
                           View Current Class Schedule
-                        </Button>
-                        <Button 
-                          className="bg-(--button-green) hover:bg-green-700 text-white"
-                          onClick={() => setIsUploadScheduleModalOpen(true)}
-                        >
-                          <Upload className="mr-2 h-4 w-4" />
-                          Upload Class Schedule Picture
                         </Button>
                         <Button 
                           className="bg-(--button-green) hover:bg-green-700 text-white"
@@ -703,18 +702,22 @@ export const ClassList = () => {
                           )}
                           {isExportingClassGrades ? 'Exporting Grade Sheet...' : 'Export Quarterly Grade Sheet (.zip)'}
                         </Button>
-                        <Button 
-                          className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
-                          onClick={handleDownloadTemplate}
-                          disabled={isDownloadingClassTemplate}
-                        >
-                          {isDownloadingClassTemplate ? (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          ) : (
-                            <Download className="mr-2 h-4 w-4" />
-                          )}
-                          {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades & Attendance Template (.xlsx)'}
-                        </Button>
+                        {!isViewOnlyAdviserClass && (
+                          <>
+                            <Button 
+                              className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
+                              onClick={() => void handleDownloadTemplate()}
+                              disabled={isDownloadingClassTemplate}
+                            >
+                              {isDownloadingClassTemplate ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <Download className="mr-2 h-4 w-4" />
+                              )}
+                              {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades & Attendance Template (.xlsx)'}
+                            </Button>
+                          </>
+                        )}
                       </div>
 
                       <div className="bg-white rounded-lg border border-gray-200">
@@ -723,13 +726,13 @@ export const ClassList = () => {
                             <thead className="bg-gray-100">
                               <tr>
                                 <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                  Student Name
-                                </th>
-                                <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                   LRN
                                 </th>
                                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                  Final Avg Grade
+                                  Student Name
+                                </th>
+                                <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
+                                  Final Average Grade
                                 </th>
                                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                   Remarks
@@ -744,17 +747,17 @@ export const ClassList = () => {
                                   </td>
                                 </tr>
                               ) : filteredStudents.length > 0 ? (
-                                filteredStudents.map((student) => (
+                                classPager.pageItems.map((student) => (
                                   <tr 
                                     key={student.student_id}
                                     className="hover:bg-gray-50 cursor-pointer"
                                     onClick={() => handleSelectStudent(student)}
-                                  >
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
-                                      {student.name}
-                                    </td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                  >                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
                                       {student.lrn_number}
+                                    </td>
+
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                      {student.name}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
                                       {student.finalAvgGrade}
@@ -782,9 +785,24 @@ export const ClassList = () => {
                             </tbody>
                           </table>
                         </div>
+                        <TablePager {...classPager} />
                       </div>
                     </>
                   )}
+                  </TabsContent>
+
+                  <TabsContent value="quarterly" className="flex-1 p-4 md:p-6 space-y-4 mt-0 overflow-y-auto">
+                    <Button
+                      className="bg-(--button-green) hover:bg-green-700 text-white"
+                      onClick={() => {
+                        setSelectedClass(null);
+                        setSelectedStudent(null);
+                      }}
+                    >
+                      <ArrowLeft className="mr-2 h-4 w-4" />
+                      Back
+                    </Button>
+                    <QuarterlyAverages classId={selectedClass.clist_id} />
                   </TabsContent>
 
                   <TabsContent value="summary" className="flex-1 overflow-y-auto">
@@ -890,11 +908,11 @@ export const ClassList = () => {
                         disabled={!selectedSubject?.classListIds?.[0]}
                       >
                         <Upload className="mr-2 h-4 w-4" />
-                        Import Subject Grades & Attendance (.xlsx)
+                        Import Subject Grades (.xlsx)
                       </Button>
                       <Button 
                         className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
-                        onClick={handleDownloadTemplate}
+                        onClick={() => void handleDownloadTemplate()}
                         disabled={isDownloadingClassTemplate}
                       >
                         {isDownloadingClassTemplate ? (
@@ -902,7 +920,7 @@ export const ClassList = () => {
                         ) : (
                           <Download className="mr-2 h-4 w-4" />
                         )}
-                        {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades & Attendance Template (.xlsx)'}
+                        {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades Template (.xlsx)'}
                       </Button>
                     </div>
 
@@ -912,13 +930,13 @@ export const ClassList = () => {
                           <thead className="bg-gray-100">
                             <tr>
                               <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                Student Name
-                              </th>
-                              <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 LRN
                               </th>
                               <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
-                                Final Avg Grade
+                                Student Name
+                              </th>
+                              <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
+                                Final Average Grade
                               </th>
                               <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 Remarks
@@ -933,7 +951,7 @@ export const ClassList = () => {
                                 </td>
                               </tr>
                             ) : filteredSubjectStudents.length > 0 ? (
-                              filteredSubjectStudents.map((student) => (
+                              subjectPager.pageItems.map((student) => (
                                 <tr
                                   key={student.id}
                                   className="hover:bg-gray-50 cursor-pointer"
@@ -946,12 +964,12 @@ export const ClassList = () => {
                                       handleSelectStudent(matchingStudent);
                                     }
                                   }}
-                                >
-                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
-                                    {student.name}
-                                  </td>
-                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                >                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-left text-gray-900">
                                     {student.lrn}
+                                  </td>
+
+                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
+                                    {student.name}
                                   </td>
                                   <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900">
                                     {student.finalAvgGrade}
@@ -979,6 +997,7 @@ export const ClassList = () => {
                           </tbody>
                         </table>
                       </div>
+                      <TablePager {...subjectPager} />
                     </div>
                     </>
                     )}
@@ -1009,19 +1028,11 @@ export const ClassList = () => {
         isOpen={isImportWorkbookModalOpen}
         onClose={() => setIsImportWorkbookModalOpen(false)}
         onUpload={handleImportWorkbook}
-        title={`Import ${activeTab === 'subject' ? 'Subject Grades & Attendance' : 'Grades and Attendance'}`}
+        title={`Import ${activeTab === 'subject' ? 'Subject Grades' : 'Grades and Attendance'}`}
         acceptedFileTypes={['.xlsx']}
         maxSizeMB={5}
       />
 
-      <FileUploadModal 
-        isOpen={isUploadScheduleModalOpen}
-        onClose={() => setIsUploadScheduleModalOpen(false)}
-        onUpload={handleUploadSchedulePicture}
-        title="Upload Class Schedule"
-        maxSizeMB={5}
-        acceptedFileTypes={['.png', '.jpg', '.jpeg']}
-      />
       <ImportResultModal
         isOpen={Boolean(importSummary)}
         onClose={() => setImportSummary(null)}
@@ -1031,7 +1042,7 @@ export const ClassList = () => {
       <ViewScheduleModal
         isOpen={isViewScheduleModalOpen}
         onClose={() => setIsViewScheduleModalOpen(false)}
-        scheduleUrl={selectedClass?.class_sched}
+        classId={selectedClass?.clist_id}
         className={selectedClass ? `${selectedClass.grade} - ${selectedClass.section_name}` : undefined}
       />
     </div>

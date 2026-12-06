@@ -6,6 +6,7 @@ const morgan = require("morgan");
 const cookieParser = require("cookie-parser");
 const routes = require("./routes");
 const errorHandler = require("./middlewares/errorHandler");
+const requestTiming = require("./middlewares/requestTiming");
 const { globalLimiter } = require("./middlewares/rateLimiter");
 const parentsService = require("./services/parents.service");
 
@@ -63,6 +64,7 @@ if (process.env.NODE_ENV === "development") {
 }
 
 // Apply global rate limiter to all API routes
+app.use("/api", requestTiming);
 app.use("/api", globalLimiter);
 
 // Health check route (not rate-limited)

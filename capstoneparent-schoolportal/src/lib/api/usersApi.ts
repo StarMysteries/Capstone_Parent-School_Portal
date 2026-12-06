@@ -22,7 +22,7 @@ export const usersApi = {
     });
   },
 
-  updateProfile(userId: number, data: any, options: { skipSuccessFeedback?: boolean } = {}) {
+  updateProfile(userId: number, data: Record<string, unknown>, options: { skipSuccessFeedback?: boolean } = {}) {
     return apiFetch<ApiData<AuthUser>>(`/users/${userId}`, {
       method: "PUT",
       successMessage: "Profile updated successfully.",

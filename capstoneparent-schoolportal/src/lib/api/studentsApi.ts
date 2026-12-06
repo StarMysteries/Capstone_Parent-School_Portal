@@ -21,6 +21,17 @@ export interface StudentListParams {
   grade_level?: number;
   syear_start?: number;
   search?: string;
+  /** One row per LRN with all of its school years collated. */
+  group_by_lrn?: boolean;
+}
+
+export interface StudentExportParams {
+  status?: StudentStatus;
+  grade_level?: number;
+  syear_start?: number;
+  search?: string;
+  clist_id?: number;
+  name_contains?: string;
 }
 
 export interface StudentPayload {
@@ -77,6 +88,9 @@ export const studentsApi = {
     if (params.search) {
       searchParams.set("search", params.search);
     }
+    if (params.group_by_lrn) {
+      searchParams.set("group_by_lrn", "true");
+    }
 
     const query = searchParams.toString();
 
@@ -112,7 +126,7 @@ export const studentsApi = {
       "/students/import",
       {
         method: "POST",
-        successMessage: "Student CSV uploaded successfully.",
+        successMessage: "Student list uploaded successfully.",
         skipErrorFeedback: true,
         headers: bearerHeaders(),
         body: formData,
@@ -123,6 +137,16 @@ export const studentsApi = {
   getImportTemplate() {
     return apiFetch<StudentImportTemplateResponse>("/students/import-template", {
       method: "GET",
+      headers: bearerHeaders(),
+    });
+  },
+
+  exportList(params: StudentExportParams) {
+    const searchParams = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value) searchParams.set(key, String(value));
+    }
+    return apiFetch<StudentImportTemplateResponse>(`/students/export?${searchParams}`, {
       headers: bearerHeaders(),
     });
   },
@@ -150,6 +174,13 @@ export const studentsApi = {
     });
   },
 
+  getSchoolYears() {
+    return apiFetch<{ data: number[] }>("/students/school-years", {
+      method: "GET",
+      headers: bearerHeaders(),
+    });
+  },
+
   getGradeLevels() {
     return apiFetch<{ data: GradeLevel[] }>("/classes/grade-levels/all", {
       method: "GET",
@@ -169,4 +200,14 @@ export async function downloadStudentImportTemplate() {
 
   const blob = await downloadResponse.blob();
   triggerBrowserDownload(blob, fileName);
+}
+
+export async function downloadStudentList(params: StudentExportParams) {
+  const { data } = await studentsApi.exportList(params);
+  const anchor = document.createElement("a");
+  anchor.href = data.downloadUrl;
+  anchor.download = data.fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 }

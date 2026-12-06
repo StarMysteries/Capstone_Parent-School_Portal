@@ -4,34 +4,14 @@ const classesController = require('../controllers/classes.controller');
 const validate = require('../middlewares/validation');
 const { authenticate, authorize } = require('../middlewares/auth');
 const multer = require('multer');
-const path = require('path');
 
 const router = express.Router();
-
-const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 // Configure multer for memory storage
 const storage = multer.memoryStorage();
 const upload = multer({
   storage: storage,
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
-});
-
-// Class schedule images: JPG/PNG only (matches the allowed teacher_files types)
-const SCHEDULE_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
-const SCHEDULE_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
-const scheduleUpload = multer({
-  storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
-  fileFilter: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    if (SCHEDULE_MIME_TYPES.includes(file.mimetype) && SCHEDULE_EXTENSIONS.includes(ext)) {
-      return cb(null, true);
-    }
-    const err = new Error('Only JPG and PNG images are allowed for the class schedule');
-    err.status = 400;
-    cb(err);
-  },
 });
 
 // All routes require authentication
@@ -107,7 +87,7 @@ router.get('/grade-levels/all',
 
 // Create section
 router.post('/sections',
-  authorize('Admin', 'Principal'),
+  authorize('Principal'),
   [
     body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
     body('section_name').isString().trim().isLength({ min: 1, max: 50 })
@@ -117,25 +97,20 @@ router.post('/sections',
   classesController.createSection
 );
 
-// Update section
-router.put('/sections/:id',
-  authorize('Admin', 'Principal'),
-  [
-    param('id').isInt(),
-    body('gl_id').isInt({ min: 1 }).withMessage('Grade level is required'),
-    body('section_name').isString().trim().isLength({ min: 1, max: 50 })
-      .withMessage('Section name must be between 1 and 50 characters')
-  ],
-  validate,
-  classesController.updateSection
-);
-
 // Delete section
 router.delete('/sections/:id',
-  authorize('Admin', 'Principal'),
+  authorize('Principal'),
   param('id').isInt(),
   validate,
   classesController.deleteSection
+);
+
+// Quarterly general averages per student (class adviser, Admin, Principal)
+router.get('/:id/quarterly-averages',
+  authorize('Teacher', 'Admin', 'Principal'),
+  param('id').isInt(),
+  validate,
+  classesController.getQuarterlyAverages
 );
 
 // Get class by ID
@@ -153,9 +128,9 @@ router.post('/',
     body('gl_id').isInt(),
     body('section_id').isInt(),
     body('class_adviser').isInt().withMessage('Class adviser is required'),
+    body('curriculum').isInt({ min: 1, max: 2147483647 }).withMessage('Curriculum is required'),
     body('syear_start').isInt({ min: 2000, max: 2100 }),
     body('syear_end').isInt({ min: 2000, max: 2100 }),
-    body('class_sched').optional()
   ],
   validate,
   classesController.createClass
@@ -169,20 +144,10 @@ router.put('/:id',
     body('gl_id').optional().isInt(),
     body('section_id').optional().isInt(),
     body('class_adviser').optional().isInt(),
-    body('class_sched').optional()
+    body('curriculum').optional().isInt({ min: 1, max: 2147483647 }),
   ],
   validate,
   classesController.updateClass
-);
-
-// Upload class schedule image
-router.post(
-  '/:id/upload-schedule',
-  authorize('Teacher', 'Admin', 'Principal'),
-  param('id').isInt(),
-  scheduleUpload.single('file'),
-  validate,
-  classesController.uploadClassSchedule
 );
 
 // Delete class
@@ -199,8 +164,6 @@ router.post('/:id/subjects',
   [
     param('id').isInt(),
     body('subject_id').isInt(),
-    body('time_start').optional().matches(timePattern),
-    body('time_end').optional().matches(timePattern),
     body('subject_teacher').optional().isInt()
   ],
   validate,
@@ -221,6 +184,27 @@ router.delete('/:id/subjects/:srecordId',
   [param('id').isInt(), param('srecordId').isInt()],
   validate,
   classesController.removeSubjectFromClass
+);
+
+// Set when a subject meets (time range + weekdays)
+router.put('/subjects/:subjectId/schedule',
+  authorize('Admin', 'Principal'),
+  [
+    param('subjectId').isInt({ min: 1, max: 2147483647 }),
+    body('time_start').isString(),
+    body('time_end').isString(),
+    body('days').isArray({ min: 1, max: 6 })
+  ],
+  validate,
+  classesController.setSubjectSchedule
+);
+
+// Schedule of a class (subjects with time and days)
+router.get('/:id/schedule',
+  authorize('Teacher', 'Admin', 'Principal'),
+  param('id').isInt({ min: 1, max: 2147483647 }),
+  validate,
+  classesController.getClassSchedule
 );
 
 // Get class subjects

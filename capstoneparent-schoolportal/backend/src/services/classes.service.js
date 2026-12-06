@@ -1,12 +1,30 @@
 const { Prisma } = require("@prisma/client");
+const { clampLimit } = require("../utils/pagination");
 const prisma = require("../config/database");
+const { toUpperCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
-const { applyFileReplacement, refreshSignedUrl } = require("../utils/supabaseStorage");
+const { withNameLock } = require("../utils/nameLock");
+const {
+  toDbTime,
+  parseSchedule,
+  schedulesOverlap,
+  withSchedule,
+} = require("../utils/subjectSchedule");
+const {
+  normalizeSubjectTitle,
+  describeIdentityMismatch,
+  describeLrnProblem,
+} = require("../utils/importValidation");
 const {
   createZipBuffer,
   sanitizeFileName,
 } = require("../utils/gradeExport");
-const { generateReportCard, isSelfContainedGrade } = require("../utils/gradeConfig");
+const {
+  generateReportCard,
+  isSelfContainedGrade,
+  isViewOnlyAdviserGrade,
+  quarterGeneralAverages,
+} = require("../utils/gradeConfig");
 const {
   ImportError,
   createFailure,
@@ -19,9 +37,9 @@ const UPDATABLE_CLASS_FIELDS = [
   "gl_id",
   "section_id",
   "class_adviser",
+  "curriculum",
   "syear_start",
   "syear_end",
-  "class_sched",
 ];
 
 const SECTION_NAME_MAX_LENGTH = 50;
@@ -39,7 +57,7 @@ const validateSectionInput = async (data = {}) => {
   }
 
   const sectionName =
-    typeof data.section_name === "string" ? data.section_name.trim() : "";
+    typeof data.section_name === "string" ? data.section_name.trim().toUpperCase() : "";
   if (sectionName.length < 1 || sectionName.length > SECTION_NAME_MAX_LENGTH) {
     throw httpError(
       400,
@@ -57,17 +75,20 @@ const validateSectionInput = async (data = {}) => {
   return { gl_id: glId, section_name: sectionName };
 };
 
-const ensureSectionNameAvailable = async (glId, sectionName, excludeSectionId) => {
-  const duplicate = await prisma.section.findFirst({
+// Section names are unique across all grade levels, ignoring letter case.
+const SECTION_NAME_LOCK = 7002;
+const SCHEDULE_LOCK = 7003;
+
+const ensureSectionNameAvailable = async (db, sectionName, excludeSectionId) => {
+  const duplicate = await db.section.findFirst({
     where: {
-      gl_id: glId,
-      section_name: sectionName,
+      section_name: { equals: sectionName, mode: "insensitive" },
       ...(excludeSectionId ? { NOT: { section_id: excludeSectionId } } : {}),
     },
     select: { section_id: true },
   });
   if (duplicate) {
-    throw httpError(409, "Section name already exists in this grade level");
+    throw httpError(409, "A section with this name already exists");
   }
 };
 
@@ -112,17 +133,6 @@ const ensureStudentMatchesClassGrade = (student, classData) => {
   }
 };
 
-const normalizeSubjectTitle = (value) =>
-  String(value ?? "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-
-const DEFAULT_SUBJECT_TIME_START = "07:00";
-const DEFAULT_SUBJECT_TIME_END = "08:00";
-
-const createSubjectRecordTime = (time, fallback) =>
-  new Date(`1970-01-01T${time || fallback}:00`);
 
 const assertActiveUser = async (db, userId, label) => {
   const user = await findOrThrow(
@@ -218,10 +228,11 @@ const setAdviserAsSubjectTeacher = async (db, classId, adviserId) => {
   });
 };
 
-const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId) => {
+const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId, curriculumId) => {
   const predefinedSubjects = await db.gradeLevelSubject.findMany({
     where: {
       gl_id: gradeLevelId,
+      curriculum: curriculumId,
       subject: {
         deleted_at: null,
       },
@@ -252,8 +263,6 @@ const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId) => {
       data: {
         subject_name: predefinedSubject.subject.name,
         subject_id: predefinedSubject.subject.subject_id,
-        time_start: createSubjectRecordTime(null, DEFAULT_SUBJECT_TIME_START),
-        time_end: createSubjectRecordTime(null, DEFAULT_SUBJECT_TIME_END),
       },
     });
 
@@ -268,6 +277,27 @@ const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId) => {
   });
 
   return subjectRecords;
+};
+
+// Replaces a class's subject records with those of its (new) grade level and curriculum.
+// Only called for classes without grades, so nothing recorded is lost except teacher assignments.
+const reseedClassSubjects = async (db, classId, gradeLevelId, curriculumId) => {
+  const oldLinks = await db.classListSubjectRecord.findMany({
+    where: { clist_id: classId },
+    select: { srecord_id: true },
+  });
+  await db.subjectRecord.deleteMany({
+    where: { srecord_id: { in: oldLinks.map((l) => l.srecord_id) } },
+  });
+  await seedPredefinedSubjectsForClass(db, classId, gradeLevelId, curriculumId);
+
+  const enrolled = await db.classListStudent.findMany({
+    where: { clist_id: classId },
+    select: { student_id: true },
+  });
+  for (const { student_id } of enrolled) {
+    await syncStudentIntoClassSubjects(db, classId, student_id);
+  }
 };
 
 const syncStudentIntoClassSubjects = async (db, classId, studentId) => {
@@ -305,6 +335,43 @@ const removeStudentFromClassSubjects = async (db, classId, studentId) => {
     },
   });
 };
+
+const assertActiveCurriculum = async (db, curriculumId) => {
+  const curriculum = await db.curriculum.findUnique({ where: { curr_id: curriculumId } });
+  if (!curriculum) throw httpError(404, "Curriculum not found");
+  if (curriculum.curr_status !== "ACTIVE") throw httpError(400, "Curriculum is inactive");
+};
+
+const assertCurriculumHasSubjects = async (db, curriculumId, gradeLevelId, prefix) => {
+  const count = await db.gradeLevelSubject.count({
+    where: { curriculum: curriculumId, gl_id: gradeLevelId, subject: { deleted_at: null } },
+  });
+  if (count === 0) {
+    throw httpError(
+      400,
+      `${prefix}: this curriculum has no subjects assigned to the selected grade level`,
+    );
+  }
+};
+
+const GRADED_STUDENT_FILTER = {
+  OR: [
+    { q1_grade: { not: null } },
+    { q2_grade: { not: null } },
+    { q3_grade: { not: null } },
+    { q4_grade: { not: null } },
+  ],
+};
+
+// True when any student (or only `studentId`) of the class's subjects already has a quarter grade.
+const classHasGrades = async (db, classId, studentId) =>
+  (await db.subjectRecordStudent.count({
+    where: {
+      ...(studentId !== undefined && { student_id: studentId }),
+      subject_record: { class_lists: { some: { clist_id: classId } } },
+      ...GRADED_STUDENT_FILTER,
+    },
+  })) > 0;
 
 const GRADE_QUARTERS = ["q1_grade", "q2_grade", "q3_grade", "q4_grade"];
 
@@ -422,6 +489,11 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
       );
       continue;
     }
+    const lrnProblem = describeLrnProblem(lrn);
+    if (lrnProblem) {
+      failures.push(createFailure({ ...base, field: "LRN Number", reason: lrnProblem }));
+      continue;
+    }
 
     const parsed = readRowGrades(row);
     if (!parsed.grades) {
@@ -441,7 +513,7 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
     }
     firstRowByLrn.set(lrn, row?.rowNumber);
 
-    candidates.push({ lrn, base, ...parsed.grades });
+    candidates.push({ lrn, base, name: row.name, sex: row.sex, ...parsed.grades });
   }
 
   const emptyPrepared = {
@@ -458,7 +530,7 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
 
   const students = await prisma.student.findMany({
     where: { lrn_number: { in: candidates.map((row) => row.lrn) } },
-    select: { student_id: true, lrn_number: true },
+    select: { student_id: true, lrn_number: true, fname: true, lname: true, sex: true },
     orderBy: { syear_start: "asc" },
   });
   // The same LRN can exist for several school years: prefer the record in scope, else the latest year.
@@ -492,6 +564,7 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
   );
 
   const prepared = emptyPrepared;
+  const studentById = new Map(students.map((student) => [student.student_id, student]));
 
   for (const row of candidates) {
     const student_id = studentIdByLrn.get(row.lrn);
@@ -513,6 +586,12 @@ const prepareSubjectGradeImport = async (srecord_id, rows, options = {}) => {
           reason: `Student is not enrolled in ${scopeLabel}.`,
         }),
       );
+      continue;
+    }
+
+    const mismatch = describeIdentityMismatch(studentById.get(student_id), row);
+    if (mismatch) {
+      failures.push(createFailure({ ...row.base, ...mismatch }));
       continue;
     }
 
@@ -765,7 +844,7 @@ const loadClassForImport = async (classId, user) => {
 const loadClassStudentsForImport = (classId) =>
   prisma.student.findMany({
     where: { class_lists: { some: { clist_id: classId } } },
-    select: { student_id: true, fname: true, lname: true, lrn_number: true },
+    select: { student_id: true, fname: true, lname: true, lrn_number: true, sex: true },
   });
 
 const buildNameLookup = (students, valueOf) => {
@@ -814,6 +893,11 @@ const prepareClassGradeImport = async (classId, rows, changedBy) => {
     classStudents.map((s) => String(s.lrn_number ?? "").trim()).filter(Boolean),
   );
   const lrnByName = buildNameLookup(classStudents, (student) => student.lrn_number);
+  const classStudentByLrn = new Map(
+    classStudents.map((student) => [String(student.lrn_number ?? "").trim(), student]),
+  );
+  // The adviser sheet yields one row per subject: report each sheet row's mismatch once.
+  const mismatchedRows = new Set();
 
   const failures = [];
   const unknownSubjects = new Set();
@@ -897,6 +981,12 @@ const prepareClassGradeImport = async (classId, rows, changedBy) => {
       resolvedLrn = byName;
     }
 
+    const lrnProblem = describeLrnProblem(resolvedLrn);
+    if (lrnProblem) {
+      failures.push(createFailure({ ...base, field: "LRN Number", reason: lrnProblem }));
+      continue;
+    }
+
     if (!allowedLrns.has(String(resolvedLrn).trim())) {
       failures.push(
         createFailure({
@@ -905,6 +995,19 @@ const prepareClassGradeImport = async (classId, rows, changedBy) => {
           reason: "Student is not enrolled in this class.",
         }),
       );
+      continue;
+    }
+
+    // A name-resolved row already matched by name; only its sex still needs checking.
+    const mismatch = describeIdentityMismatch(classStudentByLrn.get(String(resolvedLrn).trim()), {
+      name: row.lrn ? row.name : "",
+      sex: row.sex,
+    });
+    if (mismatch) {
+      if (!mismatchedRows.has(row.rowNumber)) {
+        mismatchedRows.add(row.rowNumber);
+        failures.push(createFailure({ ...base, ...mismatch }));
+      }
       continue;
     }
 
@@ -958,6 +1061,7 @@ const prepareAttendanceImport = async (rows, classId) => {
       .map((student) => [String(student.lrn_number), student.student_id]),
   );
   const studentIdByName = buildNameLookup(classStudents, (student) => student.student_id);
+  const studentById = new Map(classStudents.map((student) => [student.student_id, student]));
 
   const existingRecords =
     classStudents.length === 0
@@ -1002,6 +1106,12 @@ const prepareAttendanceImport = async (rows, classId) => {
       continue;
     }
 
+    const lrnProblem = describeLrnProblem(lrn);
+    if (lrnProblem) {
+      failures.push(createFailure({ ...base, field: "LRN Number", reason: lrnProblem }));
+      continue;
+    }
+
     const studentId = lrn
       ? studentIdByLrn.get(lrn)
       : studentIdByName.get(normalizeAttendanceStudentName(name));
@@ -1026,6 +1136,15 @@ const prepareAttendanceImport = async (rows, classId) => {
             : "No student with this name is enrolled in this class.",
         }),
       );
+      continue;
+    }
+
+    const mismatch = describeIdentityMismatch(studentById.get(studentId), {
+      name: lrn ? name : "",
+      sex: row.sex,
+    });
+    if (mismatch) {
+      failures.push(createFailure({ ...base, ...mismatch }));
       continue;
     }
 
@@ -1156,8 +1275,8 @@ const fetchImportedAttendanceRecords = (touchedStudentIds) => {
 
 const classesService = {
   async getAllClasses({ page, limit, school_year, grade_level, user }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (school_year) {
@@ -1189,6 +1308,7 @@ const classesService = {
         include: {
           grade_level: true,
           section: true,
+          curriculum_ref: true,
           adviser: {
             select: { user_id: true, fname: true, lname: true },
           },
@@ -1205,22 +1325,29 @@ const classesService = {
       prisma.classList.count({ where }),
     ]);
 
-    const classesWithRefreshedSched = await Promise.all(
-      classes.map(async (c) => {
-        if (c.class_sched) {
-          c.class_sched = await refreshSignedUrl(c.class_sched);
-        }
-        return c;
-      })
-    );
+    // One query flags which classes already have quarter grades (cannot be deleted).
+    const gradedLinks = await prisma.classListSubjectRecord.findMany({
+      where: {
+        clist_id: { in: classes.map((c) => c.clist_id) },
+        subject_record: { students: { some: GRADED_STUDENT_FILTER } },
+      },
+      select: { clist_id: true },
+      distinct: ["clist_id"],
+    });
+    const gradedClassIds = new Set(gradedLinks.map((l) => l.clist_id));
+
+    const classesWithGradeFlag = classes.map((c) => ({
+      ...c,
+      has_grades: gradedClassIds.has(c.clist_id),
+    }));
 
     return {
-      classes: classesWithRefreshedSched,
+      classes: classesWithGradeFlag,
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -1245,14 +1372,7 @@ const classesService = {
       ],
     });
 
-    return Promise.all(
-      classes.map(async (c) => {
-        if (c.class_sched) {
-          c.class_sched = await refreshSignedUrl(c.class_sched);
-        }
-        return c;
-      })
-    );
+    return classes;
   },
 
   async getTeacherSubjects(teacherId) {
@@ -1302,45 +1422,14 @@ const classesService = {
   async createSection(data) {
     const { gl_id, section_name } = await validateSectionInput(data);
 
-    await ensureSectionNameAvailable(gl_id, section_name);
-
-    return prisma.section.create({
-      data: { gl_id, section_name },
-      include: {
-        grade_level: { select: { gl_id: true, grade_level: true } },
-      },
-    });
-  },
-
-  async updateSection(sectionId, data) {
-    const existing = await findOrThrow(
-      () => prisma.section.findUnique({ where: { section_id: sectionId } }),
-      "Section not found",
-    );
-
-    const { gl_id, section_name } = await validateSectionInput(data);
-
-    if (existing.gl_id !== gl_id) {
-      const usage = await prisma.classList.findFirst({
-        where: { section_id: sectionId, NOT: { gl_id } },
-        select: { clist_id: true },
+    return withNameLock(prisma, SECTION_NAME_LOCK, async (tx) => {
+      await ensureSectionNameAvailable(tx, section_name);
+      return tx.section.create({
+        data: { gl_id, section_name },
+        include: {
+          grade_level: { select: { gl_id: true, grade_level: true } },
+        },
       });
-      if (usage) {
-        throw httpError(
-          400,
-          "Cannot change grade level: Section is used by classes in another grade level",
-        );
-      }
-    }
-
-    await ensureSectionNameAvailable(gl_id, section_name, sectionId);
-
-    return prisma.section.update({
-      where: { section_id: sectionId },
-      data: { gl_id, section_name },
-      include: {
-        grade_level: { select: { gl_id: true, grade_level: true } },
-      },
     });
   },
 
@@ -1368,6 +1457,7 @@ const classesService = {
       include: {
         grade_level: true,
         section: true,
+        curriculum_ref: true,
         adviser: {
           select: { user_id: true, fname: true, lname: true },
         },
@@ -1383,6 +1473,7 @@ const classesService = {
           include: {
             subject_record: {
               include: {
+                days: true,
                 teacher: {
                   select: { user_id: true, fname: true, lname: true },
                 },
@@ -1408,24 +1499,31 @@ const classesService = {
       throw forbidden();
     }
 
-    if (classData.class_sched) {
-      try {
-        classData.class_sched = await refreshSignedUrl(classData.class_sched);
-      } catch (error) {
-        console.error(`Error refreshing signed URL for class ${classId}:`, error);
-      }
-    }
-
-    return classData;
+    return {
+      ...classData,
+      subject_records: classData.subject_records.map((entry) => ({
+        ...entry,
+        subject_record: withSchedule(entry.subject_record),
+      })),
+    };
   },
 
   async createClass(classData) {
-    const { created_by, class_sched } = classData;
+    const { created_by } = classData;
     // Route validators accept numeric strings; Prisma needs real integers.
     const gl_id = Number(classData.gl_id);
     const section_id = Number(classData.section_id);
     const syear_start = Number(classData.syear_start);
     const syear_end = Number(classData.syear_end);
+    const curriculum = Number(classData.curriculum);
+    if (!Number.isInteger(curriculum)) {
+      throw httpError(400, "Curriculum is required");
+    }
+    await assertActiveCurriculum(prisma, curriculum);
+    await assertCurriculumHasSubjects(prisma, curriculum, gl_id, "Class creation is not possible");
+    if (syear_start < new Date().getFullYear()) {
+      throw httpError(400, "School year start cannot be earlier than the current year");
+    }
     const class_adviser =
       classData.class_adviser === undefined || classData.class_adviser === null
         ? classData.class_adviser
@@ -1471,16 +1569,17 @@ const classesService = {
             created_by,
             syear_start,
             syear_end,
-            class_sched,
+            curriculum,
           },
           include: {
             grade_level: true,
             section: true,
+            curriculum_ref: true,
             adviser: { select: { user_id: true, fname: true, lname: true } },
           },
         });
 
-        await seedPredefinedSubjectsForClass(tx, createdClass.clist_id, gl_id);
+        await seedPredefinedSubjectsForClass(tx, createdClass.clist_id, gl_id, curriculum);
         if (isSelfContainedGrade(gradeLevel.grade_level)) {
           await setAdviserAsSubjectTeacher(tx, createdClass.clist_id, class_adviser);
         }
@@ -1499,17 +1598,20 @@ const classesService = {
       () =>
         prisma.classList.findUnique({
           where: { clist_id: classId },
-          include: { _count: { select: { students: true } } },
+          include: { _count: { select: { students: true } }, curriculum_ref: true },
         }),
       "Class not found",
     );
+
+    if (current.curriculum_ref.curr_status !== "ACTIVE") {
+      throw httpError(400, "This class cannot be edited because its curriculum is inactive");
+    }
 
     const data = {};
     for (const field of UPDATABLE_CLASS_FIELDS) {
       if (updateData[field] !== undefined) {
         // Route validators accept numeric strings; Prisma needs real integers.
-        data[field] =
-          field === "class_sched" ? updateData[field] : Number(updateData[field]);
+        data[field] = Number(updateData[field]);
       }
     }
 
@@ -1517,6 +1619,39 @@ const classesService = {
     const nextSectionId = data.section_id ?? current.section_id;
     const nextAdviser = data.class_adviser ?? current.class_adviser;
     const nextYearStart = data.syear_start ?? current.syear_start;
+
+    const changesClassDetails = ["gl_id", "section_id", "syear_start", "class_adviser", "curriculum"].some(
+      (field) => data[field] !== undefined && data[field] !== current[field],
+    );
+    if (changesClassDetails && (await classHasGrades(prisma, classId))) {
+      throw httpError(
+        400,
+        "Cannot edit grade level, section, school year, adviser or curriculum of a class that already has grades",
+      );
+    }
+
+    if (
+      data.syear_start !== undefined &&
+      data.syear_start !== current.syear_start &&
+      data.syear_start < new Date().getFullYear()
+    ) {
+      throw httpError(400, "School year start cannot be earlier than the current year");
+    }
+
+    const swapsSubjects =
+      (data.curriculum !== undefined && data.curriculum !== current.curriculum) ||
+      (data.gl_id !== undefined && data.gl_id !== current.gl_id);
+    if (data.curriculum !== undefined && data.curriculum !== current.curriculum) {
+      await assertActiveCurriculum(prisma, data.curriculum);
+    }
+    if (swapsSubjects) {
+      await assertCurriculumHasSubjects(
+        prisma,
+        data.curriculum ?? current.curriculum,
+        nextGlId,
+        "Cannot change the curriculum or grade level",
+      );
+    }
 
     if (data.gl_id !== undefined && data.gl_id !== current.gl_id) {
       if (current._count.students > 0) {
@@ -1571,56 +1706,49 @@ const classesService = {
         include: {
           grade_level: true,
           section: true,
+          curriculum_ref: true,
           adviser: { select: { user_id: true, fname: true, lname: true } },
         },
       });
+      if (swapsSubjects) {
+        await reseedClassSubjects(tx, classId, updated.gl_id, updated.curriculum);
+      }
       if (
-        data.class_adviser !== undefined &&
-        data.class_adviser !== current.class_adviser &&
+        (swapsSubjects || (data.class_adviser !== undefined && data.class_adviser !== current.class_adviser)) &&
         isSelfContainedGrade(updated.grade_level.grade_level)
       ) {
-        await setAdviserAsSubjectTeacher(tx, classId, data.class_adviser);
+        await setAdviserAsSubjectTeacher(tx, classId, updated.class_adviser);
       }
       return updated;
     });
   },
 
-  async uploadClassSchedule(classId, file) {
-    const existingClass = await findOrThrow(
-      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
-      "Class not found",
-    );
-
-    return applyFileReplacement({
-      file,
-      previousFileUrl: existingClass.class_sched,
-      targetKey: "teacher_files",
-      logContext: "classes.service",
-      persist: (scheduleUrl) =>
-        prisma.classList.update({
-          where: { clist_id: classId },
-          data: {
-            class_sched: scheduleUrl,
-          },
-          include: {
-            grade_level: true,
-            section: true,
-            adviser: { select: { user_id: true, fname: true, lname: true } },
-            _count: {
-              select: { students: true },
-            },
-          },
-        }),
-    });
-  },
-
   async deleteClass(classId) {
-    await findOrThrow(
-      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
+    const classData = await findOrThrow(
+      () =>
+        prisma.classList.findUnique({
+          where: { clist_id: classId },
+          include: { subject_records: { select: { srecord_id: true } }, curriculum_ref: true },
+        }),
       "Class not found",
     );
 
-    await prisma.classList.delete({ where: { clist_id: classId } });
+    if (classData.curriculum_ref.curr_status !== "ACTIVE") {
+      throw httpError(400, "This class cannot be deleted because its curriculum is inactive");
+    }
+
+    if (await classHasGrades(prisma, classId)) {
+      throw httpError(400, "Cannot delete a class that already has grades");
+    }
+
+    // Subject records belong to this class alone; remove them with it.
+    const srecordIds = classData.subject_records.map((r) => r.srecord_id);
+    await prisma.$transaction([
+      prisma.classList.delete({ where: { clist_id: classId } }),
+      prisma.subjectRecord.deleteMany({
+        where: { srecord_id: { in: srecordIds }, class_lists: { none: {} } },
+      }),
+    ]);
     return true;
   },
 
@@ -1635,7 +1763,7 @@ const classesService = {
     return prisma.subject.findMany({
       where: {
         deleted_at: null,
-        grade_levels: { some: { gl_id: classData.gl_id } },
+        grade_levels: { some: { gl_id: classData.gl_id, curriculum: classData.curriculum } },
         subject_records: { none: { class_lists: { some: { clist_id: classId } } } },
       },
       select: { subject_id: true, name: true },
@@ -1644,7 +1772,7 @@ const classesService = {
   },
 
   async addSubjectToClass(classId, subjectData) {
-    const { time_start, time_end, subject_teacher } = subjectData;
+    const { subject_teacher } = subjectData;
     const subject_id = parseInt(subjectData.subject_id, 10);
 
     const classData = await findOrThrow(
@@ -1653,11 +1781,16 @@ const classesService = {
     );
 
     const allowed = await prisma.gradeLevelSubject.findFirst({
-      where: { gl_id: classData.gl_id, subject_id, subject: { deleted_at: null } },
+      where: {
+        gl_id: classData.gl_id,
+        curriculum: classData.curriculum,
+        subject_id,
+        subject: { deleted_at: null },
+      },
       include: { subject: { select: { name: true } } },
     });
     if (!allowed) {
-      throw badRequest("Subject is not assigned to this class's grade level");
+      throw badRequest("Subject is not assigned to this class's grade level and curriculum");
     }
     const alreadyInClass = await prisma.classListSubjectRecord.findFirst({
       where: { clist_id: classId, subject_record: { subject_id } },
@@ -1694,8 +1827,6 @@ const classesService = {
         data: {
           subject_name,
           subject_id,
-          time_start: createSubjectRecordTime(time_start, DEFAULT_SUBJECT_TIME_START),
-          time_end: createSubjectRecordTime(time_end, DEFAULT_SUBJECT_TIME_END),
           subject_teacher: subject_teacher ?? defaultTeacher,
         },
       });
@@ -1745,6 +1876,7 @@ const classesService = {
       include: {
         subject_record: {
           include: {
+            days: true,
             teacher: { select: { user_id: true, fname: true, lname: true } },
             students: {
               include: { student: true },
@@ -1760,7 +1892,94 @@ const classesService = {
       },
     });
 
-    return subjects.map((s) => s.subject_record);
+    return subjects.map((s) => withSchedule(s.subject_record));
+  },
+
+  // Schedule-only view of a class (no student data) for the people who may open the class.
+  async getClassSchedule(classId, user) {
+    const classData = await findOrThrow(
+      () =>
+        prisma.classList.findUnique({
+          where: { clist_id: classId },
+          include: {
+            grade_level: true,
+            section: true,
+            subject_records: {
+              include: {
+                subject_record: {
+                  include: {
+                    days: true,
+                    teacher: { select: { user_id: true, fname: true, lname: true } },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      "Class not found",
+    );
+
+    if (!isPrivilegedImporter(user) && !canAccessClassRecord(classData, user)) {
+      throw forbidden();
+    }
+
+    return {
+      clist_id: classData.clist_id,
+      grade_level: classData.grade_level.grade_level,
+      section_name: classData.section.section_name,
+      subjects: classData.subject_records.map((entry) => withSchedule(entry.subject_record)),
+    };
+  },
+
+  // Sets when a subject meets. Replaces any earlier schedule; refuses clashes inside the same class.
+  async setSubjectSchedule(srecordId, input) {
+    const schedule = parseSchedule(input);
+
+    // Locked so two simultaneous saves in one class cannot both pass the overlap check.
+    const updated = await withNameLock(prisma, SCHEDULE_LOCK, async (tx) => {
+      const record = await findOrThrow(
+        () =>
+          tx.subjectRecord.findUnique({
+            where: { srecord_id: srecordId },
+            include: {
+              class_lists: {
+                include: {
+                  class_list: {
+                    include: {
+                      subject_records: { include: { subject_record: { include: { days: true } } } },
+                    },
+                  },
+                },
+              },
+            },
+          }),
+        "Subject not found",
+      );
+
+      for (const link of record.class_lists) {
+        for (const sibling of link.class_list.subject_records) {
+          const other = withSchedule(sibling.subject_record);
+          if (other.srecord_id === srecordId || !other.time_start || other.days.length === 0) continue;
+          if (schedulesOverlap(schedule, other)) {
+            throw httpError(
+              409,
+              `This schedule overlaps with ${other.subject_name} (${other.time_start}-${other.time_end} ${other.days.join("")})`,
+            );
+          }
+        }
+      }
+
+      await tx.subjectDay.deleteMany({ where: { srecord_id: srecordId } });
+      await tx.subjectDay.createMany({
+        data: schedule.days.map((days_of_week) => ({ srecord_id: srecordId, days_of_week })),
+      });
+      return tx.subjectRecord.update({
+        where: { srecord_id: srecordId },
+        data: { time_start: toDbTime(schedule.time_start), time_end: toDbTime(schedule.time_end) },
+        include: { days: true, teacher: { select: { user_id: true, fname: true, lname: true } } },
+      });
+    });
+    return withSchedule(updated);
   },
 
   async assignTeacherToSubject(subjectId, teacherId) {
@@ -1866,8 +2085,8 @@ const classesService = {
           student = await tx.student.update({
             where: { student_id: existingStudent.student_id },
             data: {
-              fname: String(fname).trim(),
-              lname: String(lname).trim(),
+              fname: toUpperCaseName(String(fname)),
+              lname: toUpperCaseName(String(lname)),
               sex: normalizeSex(sex),
               syear_start: targetStartYear,
               syear_end: targetEndYear,
@@ -1877,8 +2096,8 @@ const classesService = {
         } else {
           student = await tx.student.create({
             data: {
-              fname: String(fname).trim(),
-              lname: String(lname).trim(),
+              fname: toUpperCaseName(String(fname)),
+              lname: toUpperCaseName(String(lname)),
               sex: normalizeSex(sex),
               lrn_number: String(lrn_number).trim(),
               gl_id: classData.gl_id,
@@ -1934,6 +2153,10 @@ const classesService = {
       throw new Error("Student is not enrolled in this class");
     }
 
+    if (await classHasGrades(prisma, classId, studentId)) {
+      throw httpError(400, "Cannot remove a student who already has grades");
+    }
+
     await prisma.$transaction(async (tx) => {
       await removeStudentFromClassSubjects(tx, classId, studentId);
       await tx.classListStudent.delete({
@@ -1970,7 +2193,7 @@ const classesService = {
     const classMembership = await prisma.classListStudent.findFirst({
       where: {
         clist_id: { in: classIds },
-        student_id,
+        student_id: studentId,
       },
     });
 
@@ -2027,14 +2250,15 @@ const classesService = {
   },
 
   async getAllSubjects({ page = 1, limit = 10 } = {}) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const [subjects, total] = await Promise.all([
       prisma.subjectRecord.findMany({
         skip,
         take,
         include: {
+          days: true,
           teacher: { select: { user_id: true, fname: true, lname: true } },
           class_lists: {
             include: {
@@ -2053,12 +2277,12 @@ const classesService = {
     ]);
 
     return {
-      subjects,
+      subjects: subjects.map(withSchedule),
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -2212,8 +2436,121 @@ const classesService = {
     });
   },
 
+  // Class roster, schedule and report-card export: Teachers only for classes they advise.
+  async authorizeClassAdviser(classId, user) {
+    if (isPrivilegedImporter(user)) return;
+    const classData = await prisma.classList.findUnique({
+      where: { clist_id: classId },
+      select: { class_adviser: true },
+    });
+    if (!classData) throw httpError(404, "Class not found");
+    if (classData.class_adviser !== user.user_id) throw forbidden();
+  },
+
+  // Adviser's consolidated view: one general average per quarter for every student.
+  async getQuarterlyAverages(classId) {
+    const entries = await prisma.classListStudent.findMany({
+      where: { clist_id: classId },
+      select: {
+        student: {
+          select: {
+            student_id: true,
+            lrn_number: true,
+            fname: true,
+            lname: true,
+            subject_records: {
+              select: { q1_grade: true, q2_grade: true, q3_grade: true, q4_grade: true },
+            },
+          },
+        },
+      },
+      orderBy: [{ student: { lname: "asc" } }, { student: { fname: "asc" } }],
+    });
+    return entries.map(({ student: { subject_records, ...student } }) => ({
+      ...student,
+      ...quarterGeneralAverages(subject_records),
+    }));
+  },
+
+  // Subject roster: the subject teacher, or the adviser of a class that has the subject.
+  async authorizeSubjectRoster(srecord_id, user) {
+    if (isPrivilegedImporter(user)) return;
+    const subject = await prisma.subjectRecord.findUnique({
+      where: { srecord_id },
+      select: {
+        subject_teacher: true,
+        class_lists: { select: { class_list: { select: { class_adviser: true } } } },
+      },
+    });
+    if (!subject) throw httpError(404, "Subject record not found");
+    const allowed =
+      subject.subject_teacher === user.user_id ||
+      subject.class_lists.some((item) => item.class_list.class_adviser === user.user_id);
+    if (!allowed) throw forbidden();
+  },
+
   async authorizeClassImport(classId, user) {
     return loadClassForImport(classId, user);
+  },
+
+  // Grade 3-6 advisers view grades only; Admin/Principal may still import.
+  async authorizeClassGradeImport(classId, user) {
+    const classData = await loadClassForImport(classId, user);
+    if (
+      user &&
+      !isPrivilegedImporter(user) &&
+      isViewOnlyAdviserGrade(classData.grade_level?.grade_level)
+    ) {
+      throw new ImportError(
+        "Class advisers of Grades 3-6 can only view grades. Ask the subject teacher, an Admin or the Principal to upload this file.",
+        403,
+      );
+    }
+    return classData;
+  },
+
+  // Data that pre-fills the downloadable grade templates (same access rules as importing).
+  async getClassTemplateData(classId, user) {
+    await this.authorizeClassGradeImport(classId, user);
+    const [students, classSubjects, classList] = await Promise.all([
+      loadClassStudentsForImport(classId),
+      prisma.classListSubjectRecord.findMany({
+        where: { clist_id: classId },
+        select: { subject_record: { select: { subject_name: true } } },
+      }),
+      prisma.classList.findUnique({
+        where: { clist_id: classId },
+        select: { grade_level: { select: { grade_level: true } }, section: { select: { section_name: true } } },
+      }),
+    ]);
+    return {
+      gradeLevel: classList?.grade_level?.grade_level,
+      section: classList?.section?.section_name,
+      students,
+      subjects: classSubjects.map((item) => item.subject_record.subject_name).sort((x, y) => x.localeCompare(y)),
+    };
+  },
+
+  async getSubjectTemplateData(srecord_id, user) {
+    const subjectRecord = await this.authorizeSubjectImport(srecord_id, user);
+    const students = await prisma.student.findMany({
+      where: { subject_records: { some: { srecord_id } } },
+      select: { student_id: true, fname: true, lname: true, lrn_number: true, sex: true },
+    });
+    const link = await prisma.classListSubjectRecord.findFirst({
+      where: { srecord_id },
+      select: {
+        class_list: {
+          select: { grade_level: { select: { grade_level: true } }, section: { select: { section_name: true } } },
+        },
+      },
+    });
+    return {
+      students,
+      subjectName: subjectRecord.subject_name,
+      gradeLevel: link?.class_list.grade_level.grade_level,
+      section: link?.class_list.section.section_name,
+    };
   },
 
   async authorizeSubjectImport(srecord_id, user) {
@@ -2384,11 +2721,11 @@ const classesService = {
         continue;
       }
       if (!LRN_PATTERN.test(lrn)) {
-        fail("LRN Number", `LRN must be exactly 12 digits (got "${lrn}").`);
+        fail("LRN Number", describeLrnProblem(lrn) ?? `LRN must be exactly 12 digits (got "${lrn}").`);
         continue;
       }
       if (!fname) {
-        fail("First Name", "First Name is required.");
+        fail("First Name", 'First Name is required. In a "Student Name" column, write the name as "Last, First".');
         continue;
       }
       if (!lname) {
@@ -2426,7 +2763,15 @@ const classesService = {
       }
       firstRowByLrn.set(lrn, rowNumber);
 
-      normalizedRows.push({ rowNumber, fname, lname, sex, lrn_number: lrn, syear_start, syear_end });
+      normalizedRows.push({
+        rowNumber,
+        fname: toUpperCaseName(fname),
+        lname: toUpperCaseName(lname),
+        sex,
+        lrn_number: lrn,
+        syear_start,
+        syear_end,
+      });
     }
 
     if (normalizedRows.length === 0) {
@@ -2498,6 +2843,17 @@ const classesService = {
         };
 
         if (existingStudent) {
+          const mismatch = describeIdentityMismatch(existingStudent, row);
+          if (mismatch) {
+            failures.push(
+              createFailure({ row: row.rowNumber, identifier: row.lrn_number, ...mismatch }),
+            );
+            continue;
+          }
+          // Identity matches apart from case or spacing: keep the stored spelling.
+          const { fname, lname, sex } = existingStudent;
+          Object.assign(payload, { fname, lname, sex });
+
           if (existingStudent.gl_id !== classData.gl_id) {
             failures.push(
               createFailure({
@@ -2524,9 +2880,6 @@ const classesService = {
             : await tx.student.update({
                 where: { student_id: existingStudent.student_id },
                 data: {
-                  fname: payload.fname,
-                  lname: payload.lname,
-                  sex: payload.sex,
                   syear_start: payload.syear_start,
                   syear_end: payload.syear_end,
                   status: payload.status,
@@ -2674,4 +3027,11 @@ const classesService = {
   },
 };
 
-module.exports = classesService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(classesService, {
+  ns: "classes",
+  reads: {"getAllClasses":30000,"getTeacherClasses":30000,"getTeacherSubjects":30000,"getAllSections":300000,"getAllGradeLevels":600000,"getClassById":30000,"getAvailableSubjectsForClass":30000,"getClassSubjects":30000,"getClassSchedule":30000,"getAllSubjects":30000,"getGradeHistory":30000,"getQuarterlyAverages":30000},
+  pure: ["authorizeClassAdviser","authorizeSubjectRoster","authorizeClassImport","authorizeClassGradeImport","authorizeSubjectImport","getClassTemplateData","getSubjectTemplateData","exportAllQuartersGrades"],
+});

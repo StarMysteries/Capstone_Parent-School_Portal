@@ -1,7 +1,26 @@
 import { apiFetch, bearerHeaders, resolveMediaUrl } from "./base";
-import type { ApiData, PaginationMeta, ApiPaginatedData } from "./types";
+import type { ApiData, PaginationMeta, ApiPaginatedData, ItemType } from "./types";
+import type { ScheduledSubject } from "@/components/general/ClassScheduleTable";
 
-export type ParentRegistrationStatus = "PENDING" | "VERIFIED" | "DENIED";
+export type ParentRegistrationStatus = "PENDING" | "VERIFIED" | "DENIED" | "NEEDS_REVISION";
+
+/** Document flags a reviewer can mark when requesting a revision (keys match the backend). */
+export const MISSING_DOCUMENT_OPTIONS = [
+  { key: "PARENT_BIRTH_CERTIFICATE", label: "Parent's Birth Certificate" },
+  { key: "GOVERNMENT_ID", label: "Government-issued ID" },
+  { key: "CHILD_BIRTH_CERTIFICATE", label: "Child's Birth Certificate" },
+] as const;
+export type MissingDocumentKey = (typeof MISSING_DOCUMENT_OPTIONS)[number]["key"];
+
+export const REGISTRATION_STATUS_LABELS: Record<ParentRegistrationStatus, string> = {
+  PENDING: "Pending",
+  VERIFIED: "Approved",
+  NEEDS_REVISION: "Needs Revision",
+  DENIED: "Rejected",
+};
+
+export const missingDocumentLabel = (key: string) =>
+  MISSING_DOCUMENT_OPTIONS.find((o) => o.key === key)?.label ?? key;
 
 export interface BackendParentRegistrationFile {
   file: {
@@ -29,6 +48,7 @@ export interface BackendParentRegistration {
   parent_id: number;
   status: ParentRegistrationStatus;
   remarks?: string | null;
+  missing_documents?: string[];
   submitted_at: string;
   verified_at?: string | null;
   verified_by?: number | null;
@@ -55,12 +75,49 @@ export interface ParentRegistrationsResponse {
 }
 
 export interface VerifyRegistrationPayload {
-  status: "VERIFIED" | "DENIED";
+  status: "VERIFIED" | "NEEDS_REVISION" | "DENIED";
   remarks?: string;
+  missing_documents?: MissingDocumentKey[];
 }
 
 export interface VerifyRegistrationOptions {
   skipSuccessFeedback?: boolean;
+}
+
+export interface ChildGradeRow {
+  q1_grade?: number | null;
+  q2_grade?: number | null;
+  q3_grade?: number | null;
+  q4_grade?: number | null;
+  avg_grade?: number | null;
+  remarks?: string | null;
+  subject_record?: { subject_name?: string; subject?: { name?: string } };
+}
+
+export interface ChildAttendanceRow {
+  month: string;
+  school_days: number;
+  days_present: number;
+  days_absent: number;
+}
+
+export interface ChildSchedule {
+  section?: { section_name?: string };
+  subject_records?: { subject_record: ScheduledSubject }[];
+}
+
+export interface ChildLibraryRecord {
+  mbr_id: number;
+  borrowed_at: string;
+  due_at: string;
+  loan_status?: string;
+  fine?: number | string | null;
+  penalty_cost?: number | string | null;
+  copy?: {
+    copy_code: number;
+    item_id: number;
+    item?: { item_name?: string; item_type: ItemType };
+  };
 }
 
 export interface ParentChild {
@@ -84,6 +141,7 @@ export interface ParentRegistrationEntry {
   pr_id: number;
   status: ParentRegistrationStatus;
   remarks?: string | null;
+  missing_documents?: string[];
   submitted_at: string;
   verified_at?: string | null;
   students: {
@@ -122,7 +180,7 @@ export const parentsApi = {
   },
 
   submitRegistration(formData: FormData) {
-    return apiFetch<ApiData<any>>("/parents/register", {
+    return apiFetch<ApiData<unknown>>("/parents/register", {
       method: "POST",
       headers: {
         ...bearerHeaders(),
@@ -133,7 +191,7 @@ export const parentsApi = {
   },
 
   resubmitRegistration(prId: number, formData: FormData) {
-    return apiFetch<ApiData<any>>(`/parents/registrations/${prId}/resubmit`, {
+    return apiFetch<ApiData<unknown>>(`/parents/registrations/${prId}/resubmit`, {
       method: "PATCH",
       headers: {
         ...bearerHeaders(),
@@ -194,21 +252,21 @@ export const parentsApi = {
   },
 
   getChildGrades(studentId: number) {
-    return apiFetch<ApiData<any[]>>(`/parents/children/${studentId}/grades`, {
+    return apiFetch<ApiData<ChildGradeRow[]>>(`/parents/children/${studentId}/grades`, {
       method: "GET",
       headers: bearerHeaders(),
     });
   },
 
   getChildAttendance(studentId: number) {
-    return apiFetch<ApiData<any[]>>(`/parents/children/${studentId}/attendance`, {
+    return apiFetch<ApiData<ChildAttendanceRow[]>>(`/parents/children/${studentId}/attendance`, {
       method: "GET",
       headers: bearerHeaders(),
     });
   },
 
   getChildSchedule(studentId: number) {
-    return apiFetch<ApiData<any>>(`/parents/children/${studentId}/schedule`, {
+    return apiFetch<ApiData<ChildSchedule>>(`/parents/children/${studentId}/schedule`, {
       method: "GET",
       headers: bearerHeaders(),
     });
@@ -219,7 +277,7 @@ export const parentsApi = {
     if (params?.page) query.append("page", String(params.page));
     if (params?.limit) query.append("limit", String(params.limit));
 
-    return apiFetch<ApiPaginatedData<any>>(`/parents/children/${studentId}/library?${query.toString()}`, {
+    return apiFetch<ApiPaginatedData<ChildLibraryRecord>>(`/parents/children/${studentId}/library?${query.toString()}`, {
       method: "GET",
       headers: bearerHeaders(),
     });
@@ -241,7 +299,11 @@ export function normalizeRegistration(registration: BackendParentRegistration) {
     }),
     status: registration.status,
     submittedAt: registration.submitted_at,
+    reviewerName: registration.verifier
+      ? `${registration.verifier.fname} ${registration.verifier.lname}`.trim()
+      : "",
     remarks: registration.remarks ?? "",
+    missingDocuments: registration.missing_documents ?? [],
     uploadedFiles: registration.files.map(({ file }) => ({
       name: file.file_name,
       filePath: file.file_path ? resolveMediaUrl(file.file_path) : undefined,

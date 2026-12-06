@@ -73,6 +73,14 @@ export const authApi = {
     });
   },
 
+  // GET /api/auth/me — the session profile behind the httpOnly cookie
+  me() {
+    return apiFetch<ApiData<{ user: AuthUser }>>("/auth/me", {
+      method: "GET",
+      skipErrorFeedback: true,
+    });
+  },
+
   // POST /api/auth/logout
   logout() {
     return apiFetch<ApiMessage>("/auth/logout", {

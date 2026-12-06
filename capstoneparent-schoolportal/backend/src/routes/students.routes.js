@@ -61,15 +61,41 @@ router.get(
     query("page").optional().isInt({ min: 1 }),
     query("limit").optional().isInt({ min: 1, max: 1000 }),
     query("search").optional().isString(),
+    query("group_by_lrn").optional().isBoolean(),
   ],
   validate,
   studentsController.getAllStudents,
 );
 
 router.get(
+  "/school-years",
+  authorize("Teacher", "Admin", "Principal"),
+  studentsController.getSchoolYears,
+);
+
+router.get(
   "/import-template",
   authorize("Admin", "Principal", "Teacher"),
   studentsController.getImportTemplate,
+);
+
+// Student list export: same filters as the list, all pages
+router.get(
+  "/export",
+  authorize("Teacher", "Admin", "Principal"),
+  [
+    query("format").optional().isIn(["xlsx"]),
+    query("status")
+      .optional()
+      .isIn(["ENROLLED", "GRADUATED", "TRANSFERRED", "DROPPED", "SUSPENDED"]),
+    query("grade_level").optional().isInt(),
+    query("syear_start").optional().isInt(),
+    query("clist_id").optional().isInt(),
+    query("search").optional().isString(),
+    query("name_contains").optional().isString(),
+  ],
+  validate,
+  studentsController.exportStudents,
 );
 
 // Get student by ID
@@ -105,7 +131,9 @@ router.post(
       .isLength({ min: 12, max: 12 })
       .withMessage("LRN must be exactly 12 digits"),
     body("gl_id").isInt(),
-    body("syear_start").isInt({ min: 2000, max: 2100 }),
+    body("syear_start")
+      .isInt({ min: new Date().getFullYear(), max: 2100 })
+      .withMessage("School year start cannot be earlier than the current year"),
     body("syear_end")
       .isInt({ min: 2000, max: 2100 })
       .custom((value, { req }) => Number(value) === Number(req.body.syear_start) + 1)
@@ -118,7 +146,7 @@ router.post(
   studentsController.createStudent,
 );
 
-// Import students via CSV
+// Import students via XLSX
 router.post(
   "/import",
   authorize("Admin", "Principal", "Teacher"),

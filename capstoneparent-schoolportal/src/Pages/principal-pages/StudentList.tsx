@@ -10,6 +10,8 @@ interface StudentListProps {
   onBack: () => void;
   onRemoveStudent: (student: Student) => void;
   onAddStudent: () => void;
+  onDownloadList: (search: string) => void;
+  isDownloadingList?: boolean;
   onDownloadTemplate: () => void;
   isDownloadingTemplate?: boolean;
 }
@@ -20,6 +22,8 @@ export const StudentList = ({
   onBack,
   onRemoveStudent,
   onAddStudent,
+  onDownloadList,
+  isDownloadingList = false,
   onDownloadTemplate,
   isDownloadingTemplate = false,
 }: StudentListProps) => {
@@ -70,7 +74,19 @@ export const StudentList = ({
         <div className="flex gap-3 flex-wrap">
           <Button
             className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
-            onClick={onDownloadTemplate}
+            onClick={() => onDownloadList(searchQuery)}
+            disabled={isDownloadingList}
+          >
+            {isDownloadingList ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Download Student List
+          </Button>
+          <Button
+            className="bg-(--navbar-bg) text-black hover:bg-yellow-300"
+            onClick={() => onDownloadTemplate()}
             disabled={isDownloadingTemplate}
           >
             {isDownloadingTemplate ? (
@@ -78,7 +94,7 @@ export const StudentList = ({
             ) : (
               <Download className="mr-2 h-4 w-4" />
             )}
-            {isDownloadingTemplate ? 'Downloading Template...' : 'Download Student List Template'}
+            {isDownloadingTemplate ? 'Downloading Template...' : 'Batch Add Student Template'}
           </Button>
           <Button 
             className="bg-(--button-green) hover:bg-green-700 text-white"
@@ -97,10 +113,10 @@ export const StudentList = ({
             <thead className="bg-gray-100">
               <tr>
                 <th className="px-6 py-3 text-left text-sm font-bold text-gray-900 uppercase tracking-wider">
-                  Student Name
+                  LRN
                 </th>
                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
-                  LRN
+                  Student Name
                 </th>
                 <th className="px-6 py-3 text-center text-sm font-bold text-gray-900 uppercase tracking-wider">
                   Actions
@@ -118,10 +134,10 @@ export const StudentList = ({
                 filteredStudents.map((student) => (
                   <tr key={student.id} className="hover:bg-gray-50 border-b border-gray-200">
                     <td className="px-6 py-2 text-left">
-                      {student.name}
+                      {student.lrn}
                     </td>
                     <td className="px-6 py-2 text-center">
-                      {student.lrn}
+                      {student.name}
                     </td>
                     <td className="px-6 py-2">
                       <div className="flex justify-center">

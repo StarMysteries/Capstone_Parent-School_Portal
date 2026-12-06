@@ -2,6 +2,8 @@ const express = require('express');
 const { body, param, query } = require('express-validator');
 const libraryController = require('../controllers/library.controller');
 const validate = require('../middlewares/validation');
+const { MAX_COPIES_PER_TITLE } = require('../services/copyLimit');
+const { LOAN_STATUSES } = require('../services/libraryLoanStatus');
 const { authenticate, authorize } = require('../middlewares/auth');
 
 const router = express.Router();
@@ -74,8 +76,8 @@ router.post('/materials/:id/copies/bulk',
   authorize('Librarian', 'Admin'),
   [
     param('id').isInt(),
-    body('copy_codes').isArray({ min: 1, max: 500 }),
-    body('copy_codes.*').isInt({ min: 1 })
+    body('quantity').isInt({ min: 1, max: MAX_COPIES_PER_TITLE })
+      .withMessage(`Quantity must be between 1 and ${MAX_COPIES_PER_TITLE}`)
   ],
   validate,
   libraryController.addCopies
@@ -86,11 +88,24 @@ router.post('/materials/:id/copies',
   authorize('Librarian', 'Admin'),
   [
     param('id').isInt(),
-    body('copy_code').isInt(),
     body('condition').optional()
   ],
   validate,
   libraryController.addCopy
+);
+
+// List copies (Lost/Given maintenance tab)
+router.get('/copies',
+  authorize('Librarian', 'Admin'),
+  [
+    query('item_type').optional().isIn(['Learning_Resource', 'Book']),
+    query('status').optional().isIn(['AVAILABLE', 'BORROWED', 'LOST', 'GIVEN']),
+    query('search').optional().isString().isLength({ max: 100 }),
+    query('page').optional().isInt({ min: 1 }),
+    query('limit').optional().isInt({ min: 1, max: 100 })
+  ],
+  validate,
+  libraryController.listCopies
 );
 
 // Update copy status
@@ -107,6 +122,7 @@ router.patch('/copies/:copyId/status',
 
 // Borrow material
 router.post('/borrow',
+  authorize('Librarian', 'Admin'),
   [
     body('copy_id').isInt(),
     body('student_id').optional().isInt(),
@@ -122,20 +138,39 @@ router.patch('/borrow/:borrowId/return',
   authorize('Librarian', 'Admin'),
   [
     param('borrowId').isInt(),
-    body('penalty_cost').optional().isDecimal(),
+    body('penalty_cost').optional().isFloat({ min: 0 }).withMessage('Fine must be zero or more'),
     body('remarks').optional()
   ],
   validate,
   libraryController.returnMaterial
 );
 
+// Mark a loan's copy as lost, optionally recording a fine
+router.patch('/borrow/:borrowId/lost',
+  authorize('Librarian', 'Admin'),
+  [
+    param('borrowId').isInt(),
+    body('penalty_cost').optional({ values: 'falsy' }).isFloat({ min: 0 }).withMessage('Fine must be zero or more'),
+    body('remarks').optional()
+  ],
+  validate,
+  libraryController.markLoanLost
+);
+
 // Get borrow history
 router.get('/borrow/history',
+  authorize('Librarian', 'Admin'),
   [
     query('student_id').optional().isInt(),
     query('user_id').optional().isInt(),
     query('status').optional().isIn(['borrowed', 'returned', 'overdue']),
     query('copy_status').optional().isIn(['AVAILABLE', 'BORROWED', 'LOST', 'GIVEN']),
+    query('loan_status').optional().isIn(LOAN_STATUSES),
+    query('search').optional().isString().isLength({ max: 100 }),
+    query('item_type').optional().isIn(['Learning_Resource', 'Book']),
+    query('category_id').optional().isInt(),
+    query('subject_id').optional().isInt(),
+    query('grade_level').optional().isInt(),
     query('page').optional().isInt({ min: 1 }),
     query('limit').optional().isInt({ min: 1, max: 1000 })
   ],
@@ -180,7 +215,8 @@ router.put('/categories/:categoryId',
   authorize('Librarian', 'Admin'),
   [
     param('categoryId').isInt(),
-    body('category_name').notEmpty().trim(),
+    body('category_name').optional().trim().notEmpty(),
+    body('status').optional().isIn(['ACTIVE', 'INACTIVE']),
   ],
   validate,
   libraryController.updateCategory

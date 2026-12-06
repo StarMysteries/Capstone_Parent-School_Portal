@@ -1,4 +1,9 @@
-import { useState, useMemo } from 'react';
+import { curriculumsApi, type Curriculum } from '@/lib/api/curriculumsApi';
+import type { DayCode } from '@/lib/subjectSchedule';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { REFERENCE_STALE_MS } from '@/lib/queryClient';
+import { schoolKeys } from '@/lib/queryKeys.school';
 import {
   Select,
   SelectContent,
@@ -10,7 +15,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormInputError } from '@/components/ui/FormInputError';
-import { Edit, X, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Edit, X, ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -23,12 +28,11 @@ import { useClassData } from '@/Pages/principal-pages/hooks/useClassData';
 import {
   addClass,
   assignClassAdviser,
-  addSubjectToClass,
   assignTeacherToSubject,
-  fetchAvailableSubjects,
+  deleteClass,
+  fetchClasses,
   removeStudentFromClass,
-  removeSubjectFromClass,
-  type AvailableSubject,
+  setSubjectSchedule,
   updateClass,
 } from '@/Pages/principal-pages/services/api';
 import type { ClassItem, SubjectItem, Student } from '@/Pages/principal-pages/types';
@@ -36,14 +40,128 @@ import { NavbarPrincipal } from '@/components/principal/NavbarPrincipal';
 import { Subjects } from '@/Pages/principal-pages/Subjects';
 import { StudentList } from '@/Pages/principal-pages/StudentList';
 import { StudentAddModal } from '@/Pages/principal-pages/StudentAddModal';
+import { InlineAddSection } from '@/Pages/principal-pages/InlineAddSection';
 import { ActionConfirmationModal } from '@/components/general/ActionConfirmationModal';
 import { downloadStudentListTemplate, uploadStudentList } from '@/Pages/principal-pages/services/fileService';
+import { downloadStudentList } from '@/lib/api/studentsApi';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
+
+const MAX_SCHOOL_YEAR = 9998;
+const EMPTY_CLASSES: ClassItem[] = [];
+const EMPTY_CURRICULUMS: Curriculum[] = [];
+
+/** Start-year combobox: dropdown of current..current+10, manual typing allowed. */
+function StartYearCombobox({
+  value,
+  onChange,
+  disabled,
+  invalid,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  invalid?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const ref = useRef<HTMLDivElement>(null);
+  const thisYear = new Date().getFullYear();
+  const years = Array.from({ length: 11 }, (_, i) => thisYear + i);
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+
+  const pick = (year: number) => {
+    onChange(String(year));
+    setOpen(false);
+    setActive(-1);
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <Input
+        type="text"
+        inputMode="numeric"
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-autocomplete="none"
+        autoComplete="off"
+        maxLength={4}
+        placeholder="School Year Start"
+        value={value}
+        disabled={disabled}
+        aria-invalid={invalid}
+        className={`h-12 bg-white pr-10 ${className ?? ''}`}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          onChange(e.target.value.replace(/\D/g, ''));
+          setActive(-1);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setOpen(true);
+            setActive((i) => Math.min(i + 1, years.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((i) => Math.max(i - 1, 0));
+          } else if (e.key === 'Enter' && open && active >= 0) {
+            e.preventDefault();
+            pick(years[active]);
+          } else if (e.key === 'Escape' || e.key === 'Tab') {
+            setOpen(false);
+          }
+        }}
+      />
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+      {open && !disabled && (
+        <ul
+          role="listbox"
+          className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-md border bg-white py-1 font-semibold shadow-md"
+        >
+          {years.map((year, i) => (
+            <li
+              key={year}
+              role="option"
+              aria-selected={String(year) === value}
+              className={`cursor-pointer px-3 py-2 hover:bg-gray-100 ${i === active ? 'bg-gray-100' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(year);
+              }}
+            >
+              {year}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Error message for an invalid start year, else ''. allowPast = unchanged existing year. */
+const validateStartYear = (value: string, allowPast?: number) => {
+  const minYear = new Date().getFullYear();
+  if (!value) return 'Please select the school year start.';
+  const n = Number(value);
+  if (!/^\d{4}$/.test(value) || n > MAX_SCHOOL_YEAR) return 'Enter a valid 4-digit year.';
+  if (n < minYear && n !== allowPast) return `School year start must be ${minYear} or later.`;
+  return '';
+};
 
 export const ManageClassLists = () => {
   const showError = useApiFeedbackStore((state) => state.showError);
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
   const [isDownloadingStudentTemplate, setIsDownloadingStudentTemplate] = useState(false);
+  const [isDownloadingStudentList, setIsDownloadingStudentList] = useState(false);
   
   // Filters
   const [gradeLevel, setGradeLevel] = useState('allgrades');
@@ -59,6 +177,7 @@ export const ManageClassLists = () => {
   const [isAddStudentModalOpen, setIsAddStudentModalOpen] = useState(false);
   const [isAddConfirmOpen, setIsAddConfirmOpen] = useState(false);
   const [isEditConfirmOpen, setIsEditConfirmOpen] = useState(false);
+  const [editStartYearError, setEditStartYearError] = useState('');
   const [isRemoveStudentConfirmOpen, setIsRemoveStudentConfirmOpen] = useState(false);
   const [studentToRemove, setStudentToRemove] = useState<Student | null>(null);
 
@@ -69,6 +188,7 @@ export const ManageClassLists = () => {
     schoolYearStart: '',
     schoolYearEnd: '',
     teacherId: '',
+    curriculumId: '',
   });
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
 
@@ -79,11 +199,13 @@ export const ManageClassLists = () => {
     schoolYearStart: '',
     schoolYearEnd: '',
     teacherId: '',
+    curriculumId: '',
   });
   const [addTeacherSearchQuery, setAddTeacherSearchQuery] = useState('');
   const [editTeacherSearchQuery, setEditTeacherSearchQuery] = useState('');
 
   // Use custom hook for data management
+  const queryClient = useQueryClient();
   const {
     classes,
     subjects,
@@ -103,7 +225,33 @@ export const ManageClassLists = () => {
     filterClasses,
     reloadClasses,
     reloadSubjects,
+    reloadSections,
   } = useClassData();
+
+  // The class list is paginated, so load every class to know which advisers are taken.
+  const { data: allClasses = EMPTY_CLASSES } = useQuery({
+    queryKey: schoolKeys.principal.allClasses(),
+    queryFn: async () => {
+      const all: ClassItem[] = [];
+      for (let page = 1; ; page++) {
+        const result = await fetchClasses(page, 100);
+        all.push(...result.data);
+        if (page >= result.pagination.totalPages) break;
+      }
+      return all;
+    },
+  });
+
+  // Class an adviser already owns in a school year (ignoring the class being edited).
+  const getAssignedClassLabel = (teacherId: number, startYear: string, excludeClassId?: number) => {
+    const owned = allClasses.find(
+      (c) =>
+        c.teacher_id === teacherId &&
+        String(c.start_year) === startYear &&
+        c.id !== excludeClassId,
+    );
+    return owned ? `${owned.grade} - ${owned.section}` : null;
+  };
 
   // Sections offered for a grade level: that grade's sections plus legacy
   // sections without a grade (unless a graded section already uses the name).
@@ -215,6 +363,8 @@ export const ManageClassLists = () => {
       .map(({ teacher }) => teacher);
   }, [addTeacherSearchQuery, teachers]);
 
+  const addSectionsForGrade = getSectionsForGrade(addFormData.gradeLevel);
+
   const buildTeacherListKey = (teacherId: number, index: number) => `${teacherId}-${index}`;
 
   // Generate unique school years from existing classes
@@ -245,6 +395,29 @@ export const ManageClassLists = () => {
   }, [selectedClass, allStudents]);
 
   // Handle opening Add Class modal
+  const { data: curriculums = EMPTY_CURRICULUMS } = useQuery({
+    queryKey: schoolKeys.principal.curriculums(),
+    queryFn: async () => (await curriculumsApi.getAll()).data,
+    staleTime: REFERENCE_STALE_MS,
+  });
+
+  const activeCurriculums = curriculums.filter((c) => c.curr_status === 'ACTIVE');
+  // Editing keeps the class's current curriculum selectable even if it was made inactive since.
+  const editCurriculumOptions = curriculums.filter(
+    (c) => c.curr_status === 'ACTIVE' || c.curr_id.toString() === editFormData.curriculumId,
+  );
+
+  const renderCurriculumItems = (options: Curriculum[]) =>
+    options.length === 0 ? (
+      <div className="px-3 py-2 text-sm text-gray-500">There are currently no active curriculums</div>
+    ) : (
+      options.map((c) => (
+        <SelectItem key={c.curr_id} value={c.curr_id.toString()} className="hover:underline">
+          {c.curr_name}
+        </SelectItem>
+      ))
+    );
+
   const handleOpenAddModal = () => {
     setAddFormData({
       gradeLevel: '',
@@ -252,6 +425,7 @@ export const ManageClassLists = () => {
       schoolYearStart: '',
       schoolYearEnd: '',
       teacherId: '',
+      curriculumId: '',
     });
     setAddFormErrors({});
     setAddTeacherSearchQuery('');
@@ -262,27 +436,53 @@ export const ManageClassLists = () => {
   const handleEditClass = (classItem: ClassItem, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingClass(classItem);
+    setEditStartYearError('');
     setEditFormData({
       gradeLevel: classItem.grade,
       section: classItem.section,
       schoolYearStart: classItem.start_year.toString(),
       schoolYearEnd: classItem.end_year.toString(),
       teacherId: classItem.teacher_id?.toString() || '',
+      curriculumId: classItem.curriculum_id?.toString() || '',
     });
     setEditTeacherSearchQuery(classItem.teacher_name || '');
     setIsEditModalOpen(true);
   };
 
   // Handle Add Class submission
-  const handleAddClass = () => {
+  // Curriculums can change in another tab, so read them from the server, not the page-load copy.
+  const refreshCurriculums = async () => {
+    try {
+      return await queryClient.fetchQuery({
+        queryKey: schoolKeys.principal.curriculums(),
+        queryFn: async () => (await curriculumsApi.getAll()).data,
+        staleTime: 0,
+      });
+    } catch (error) {
+      console.error('Failed to refresh curriculums:', error);
+      return curriculums;
+    }
+  };
+
+  useEffect(() => {
+    if (isAddModalOpen) void refreshCurriculums();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAddModalOpen, addFormData.curriculumId, addFormData.gradeLevel]);
+
+  const handleAddClass = async () => {
     const errors: Record<string, string> = {};
     const selectedGradeLevel = gradeLevels.find((item) => item.name === addFormData.gradeLevel);
     const selectedSection = findSectionForGrade(addFormData.gradeLevel, addFormData.section);
     const selectedTeacherId = addFormData.teacherId ? parseInt(addFormData.teacherId, 10) : undefined;
 
     if (!selectedGradeLevel) errors.gradeLevel = 'Please select a valid grade level.';
-    if (!selectedSection) errors.section = 'Please select a valid section.';
-    if (!addFormData.schoolYearStart) errors.schoolYearStart = 'Please select the school year start.';
+    if (!selectedSection) {
+      errors.section = getSectionsForGrade(addFormData.gradeLevel).length
+        ? 'Please select a valid section.'
+        : 'No sections available for this grade level';
+    }
+    const startYearError = validateStartYear(addFormData.schoolYearStart);
+    if (startYearError) errors.schoolYearStart = startYearError;
     if (!addFormData.schoolYearEnd) errors.schoolYearEnd = 'Please select the school year end.';
     if (
       addFormData.schoolYearStart &&
@@ -292,6 +492,21 @@ export const ManageClassLists = () => {
       errors.schoolYearEnd = 'School year end must be later than the start year.';
     }
     if (!selectedTeacherId) errors.teacherId = 'Please choose a class adviser.';
+    if (!addFormData.curriculumId) {
+      errors.curriculumId = 'Please select a curriculum.';
+    } else {
+      const latest = (await refreshCurriculums()).find(
+        (c) => c.curr_id.toString() === addFormData.curriculumId,
+      );
+      if (!latest || latest.curr_status !== 'ACTIVE') {
+        errors.curriculumId = 'This curriculum is no longer active. Please choose another one.';
+      } else if (
+        selectedGradeLevel &&
+        !latest.grade_level_subjects.some((g) => g.gl_id === selectedGradeLevel.id && !g.subject.deleted_at)
+      ) {
+        errors.curriculumId = `Class creation is not possible: ${latest.curr_name} has no subjects assigned to ${addFormData.gradeLevel}.`;
+      }
+    }
 
     if (Object.keys(errors).length > 0) {
       setAddFormErrors(errors);
@@ -314,6 +529,7 @@ export const ManageClassLists = () => {
         gl_id: selectedGradeLevel!.id,
         section_id: selectedSection!.id,
         class_adviser: selectedTeacherId!,
+        curriculum: parseInt(addFormData.curriculumId, 10),
         syear_start: parseInt(addFormData.schoolYearStart, 10),
         syear_end: parseInt(addFormData.schoolYearEnd, 10),
       });
@@ -330,6 +546,11 @@ export const ManageClassLists = () => {
   // Handle Edit Class submission
   const handleSaveChanges = () => {
     if (!editingClass) return;
+    const startYearError = validateStartYear(editFormData.schoolYearStart, editingClass.start_year);
+    if (startYearError) {
+      setEditStartYearError(startYearError);
+      return;
+    }
     setIsEditConfirmOpen(true);
   };
 
@@ -347,6 +568,7 @@ export const ManageClassLists = () => {
         gl_id: selectedGradeLevel?.id,
         section_id: selectedSection?.id,
         class_adviser: selectedTeacherId,
+        curriculum: editFormData.curriculumId ? parseInt(editFormData.curriculumId, 10) : undefined,
         syear_start: parseInt(editFormData.schoolYearStart, 10),
         syear_end: parseInt(editFormData.schoolYearEnd, 10),
       });
@@ -363,33 +585,6 @@ export const ManageClassLists = () => {
   // Handler functions for subjects and students
   const handleAssignTeacher = (subject: SubjectItem, teacherId: number) =>
     handleAssignSubjectTeacher(subject, teacherId);
-
-  const handleLoadAvailableSubjects = () =>
-    selectedClass ? fetchAvailableSubjects(selectedClass.id) : Promise.resolve([]);
-
-  const handleAddSubject = async (subject: AvailableSubject) => {
-    if (!selectedClass) return false;
-    try {
-      await addSubjectToClass(selectedClass.id, subject);
-      await reloadSubjects();
-      return true;
-    } catch (error) {
-      console.error('Failed to add subject:', error);
-      return false;
-    }
-  };
-
-  const handleRemoveSubject = async (subject: SubjectItem) => {
-    if (!selectedClass) return false;
-    try {
-      await removeSubjectFromClass(selectedClass.id, subject.id);
-      await reloadSubjects();
-      return true;
-    } catch (error) {
-      console.error('Failed to remove subject:', error);
-      return false;
-    }
-  };
 
   const handleRemoveStudent = (student: Student) => {
     if (!selectedClass) return;
@@ -416,21 +611,27 @@ export const ManageClassLists = () => {
     }
   };
 
+  const [isDeleteClassConfirmOpen, setIsDeleteClassConfirmOpen] = useState(false);
+
+  const handleDeleteClassConfirm = async () => {
+    if (!selectedClass) return;
+    setIsSubmitting(true);
+    try {
+      await deleteClass(selectedClass.id);
+      setSelectedClass(null);
+      await Promise.all([reloadClasses(), reloadSubjects()]);
+    } catch (error) {
+      console.error('Failed to delete class:', error);
+    } finally {
+      setIsDeleteClassConfirmOpen(false);
+      setIsSubmitting(false);
+    }
+  };
+
   const handleOpenAddStudentModal = () => {
     setIsAddStudentModalOpen(true);
   };
 
-  // Generate year options (current year - 5 to current year + 5)
-  const currentYear = new Date().getFullYear();
-  const yearOptions = Array.from({ length: 21 }, (_, i) => currentYear - 10 + i);
-  const addStartYearNumber = Number.parseInt(addFormData.schoolYearStart, 10);
-  const editStartYearNumber = Number.parseInt(editFormData.schoolYearStart, 10);
-  const addEndYearOptions = Number.isNaN(addStartYearNumber)
-    ? yearOptions
-    : yearOptions.filter((year) => year > addStartYearNumber);
-  const editEndYearOptions = Number.isNaN(editStartYearNumber)
-    ? yearOptions
-    : yearOptions.filter((year) => year > editStartYearNumber);
   const selectedEditTeacher = teachers.find(
     (teacher) => teacher.id.toString() === editFormData.teacherId
   );
@@ -438,6 +639,52 @@ export const ManageClassLists = () => {
     (teacher) => teacher.id.toString() === addFormData.teacherId
   );
   const isDetailView = selectedClass !== null;
+
+  // A class needs at least one subject from the chosen curriculum for its grade level.
+  const addGradeLevelId = gradeLevels.find((item) => item.name === addFormData.gradeLevel)?.id;
+  const addCurriculum = curriculums.find((c) => c.curr_id.toString() === addFormData.curriculumId);
+  const addCurriculumHasNoSubjects =
+    !!addCurriculum &&
+    addGradeLevelId !== undefined &&
+    !addCurriculum.grade_level_subjects.some(
+      (g) => g.gl_id === addGradeLevelId && !g.subject.deleted_at,
+    );
+  const isEditLocked = editingClass?.curriculum_status === 'INACTIVE';
+
+  // The adviser list depends on the school year, so every other field must be set first.
+  const addAdviserReady =
+    !!addFormData.gradeLevel &&
+    !!addFormData.section &&
+    addFormData.schoolYearStart.length === 4 &&
+    !!addFormData.schoolYearEnd &&
+    !!addFormData.curriculumId;
+  const editAdviserReady =
+    !!editFormData.gradeLevel &&
+    !!editFormData.section &&
+    editFormData.schoolYearStart.length === 4 &&
+    !!editFormData.schoolYearEnd &&
+    !!editFormData.curriculumId;
+
+  // Drop an adviser who is no longer assignable after another field changed.
+  useEffect(() => {
+    if (!addFormData.teacherId) return;
+    const teacherId = Number(addFormData.teacherId);
+    if (!addAdviserReady || getAssignedClassLabel(teacherId, addFormData.schoolYearStart)) {
+      setAddFormData((current) => ({ ...current, teacherId: '' }));
+      setAddTeacherSearchQuery('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addAdviserReady, addFormData.schoolYearStart, addFormData.teacherId, allClasses]);
+
+  useEffect(() => {
+    if (!editFormData.teacherId) return;
+    const teacherId = Number(editFormData.teacherId);
+    if (!editAdviserReady || getAssignedClassLabel(teacherId, editFormData.schoolYearStart, editingClass?.id)) {
+      setEditFormData((current) => ({ ...current, teacherId: '' }));
+      setEditTeacherSearchQuery('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editAdviserReady, editFormData.schoolYearStart, editFormData.teacherId, allClasses, editingClass]);
 
   // Dynamically change color of dropdown fields in modals
   const getSelectColor = (value: string) => value ? "text-gray-900" : "border-gray-300 text-gray-500";
@@ -470,6 +717,20 @@ export const ManageClassLists = () => {
     }
   };
 
+  const handleSaveSchedule = async (
+    subject: SubjectItem,
+    schedule: { time_start: string; time_end: string; days: DayCode[] },
+  ): Promise<boolean> => {
+    try {
+      await setSubjectSchedule(subject.id, schedule);
+      await reloadSubjects();
+      return true;
+    } catch (error) {
+      console.error('Failed to save schedule:', error);
+      return false;
+    }
+  };
+
   const handleStudentsChanged = async () => {
     if (!selectedClass) return;
 
@@ -477,6 +738,19 @@ export const ManageClassLists = () => {
       reloadClasses(),
       loadStudents(1, selectedClass.id),
     ]);
+  };
+
+  const handleDownloadStudentList = async (search: string) => {
+    if (!selectedClass) return;
+    setIsDownloadingStudentList(true);
+    try {
+      await downloadStudentList({ clist_id: selectedClass.id, name_contains: search });
+    } catch (error) {
+      // apiFetch already reports the failure to the user.
+      console.error('Failed to download student list:', error);
+    } finally {
+      setIsDownloadingStudentList(false);
+    }
   };
 
   const handleDownloadStudentTemplate = async () => {
@@ -703,9 +977,8 @@ export const ManageClassLists = () => {
                     onBack={() => setSelectedClass(null)}
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
-                    onLoadAvailableSubjects={handleLoadAvailableSubjects}
-                    onAddSubject={handleAddSubject}
-                    onRemoveSubject={handleRemoveSubject}
+                    onDeleteClass={() => setIsDeleteClassConfirmOpen(true)}
+                    onSaveSchedule={handleSaveSchedule}
                   />
                 </TabsContent>
 
@@ -717,6 +990,8 @@ export const ManageClassLists = () => {
                     onBack={() => setSelectedClass(null)}
                     onRemoveStudent={handleRemoveStudent}
                     onAddStudent={handleOpenAddStudentModal}
+                    onDownloadList={handleDownloadStudentList}
+                    isDownloadingList={isDownloadingStudentList}
                     onDownloadTemplate={handleDownloadStudentTemplate}
                     isDownloadingTemplate={isDownloadingStudentTemplate}
                   />
@@ -811,64 +1086,74 @@ export const ManageClassLists = () => {
                 ))}
               </SelectContent>
             </Select>
+            {addFormData.gradeLevel && !isLoadingSections && !addSectionsForGrade.length ? (
+              <p className="text-sm text-red-600">No sections available for this grade level</p>
+            ) : null}
             <FormInputError message={addFormErrors.section} />
+            <InlineAddSection
+              gradeLevelId={gradeLevels.find((item) => item.name === addFormData.gradeLevel)?.id}
+              disabled={isSubmitting}
+              onCreated={async (name) => {
+                await reloadSections();
+                setAddFormData((current) => ({ ...current, section: name }));
+                setAddFormErrors((current) => ({ ...current, section: '' }));
+              }}
+            />
 
             {/* School Year Start */}
-            <Select 
-              value={addFormData.schoolYearStart} 
-              onValueChange={(value) => {
-                const startYear = parseInt(value);
+            <StartYearCombobox
+              value={addFormData.schoolYearStart}
+              onChange={(value) => {
+                const startYear = parseInt(value, 10);
                 setAddFormData({
-                  ...addFormData, 
+                  ...addFormData,
                   schoolYearStart: value,
-                  schoolYearEnd: (startYear + 1).toString(),
+                  schoolYearEnd: value.length === 4 && startYear <= MAX_SCHOOL_YEAR ? (startYear + 1).toString() : '',
                 });
                 setAddFormErrors((current) => ({
                   ...current,
-                  schoolYearStart: '',
+                  schoolYearStart: value.length === 4 ? validateStartYear(value) : '',
                   schoolYearEnd: '',
                 }));
               }}
               disabled={isSubmitting}
-            >
-              <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.schoolYearStart ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.schoolYearStart)}`}>
-                <SelectValue placeholder="School Year Start" />
-              </SelectTrigger>
-              <SelectContent className="bg-white font-semibold">
-                {yearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              invalid={!!addFormErrors.schoolYearStart}
+              className={addFormErrors.schoolYearStart ? 'border-red-500 focus-visible:ring-red-500/50' : getSelectColor(addFormData.schoolYearStart)}
+            />
             <FormInputError message={addFormErrors.schoolYearStart} />
 
-            {/* School Year End */}
-            <Select 
-              value={addFormData.schoolYearEnd} 
-              onValueChange={(value) => {
-                const selectedEndYear = Number.parseInt(value, 10);
-                if (!Number.isNaN(addStartYearNumber) && selectedEndYear <= addStartYearNumber) {
-                  return;
-                }
-                setAddFormData({ ...addFormData, schoolYearEnd: value });
-                setAddFormErrors((current) => ({ ...current, schoolYearEnd: '' }));
-              }}
+            {/* School Year End (auto: start + 1) */}
+            <Input
+              readOnly
               disabled
+              placeholder="School Year End"
+              value={addFormData.schoolYearEnd}
+              className={`h-12 bg-white ${addFormErrors.schoolYearEnd ? 'border-red-500' : getSelectColor(addFormData.schoolYearEnd)}`}
+            />
+            <FormInputError message={addFormErrors.schoolYearEnd} />
+
+            {/* CURRICULUM */}
+            <Select
+              value={addFormData.curriculumId}
+              onValueChange={(value) => {
+                setAddFormData({ ...addFormData, curriculumId: value });
+                setAddFormErrors((current) => ({ ...current, curriculumId: '' }));
+              }}
+              disabled={isSubmitting}
             >
-              <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.schoolYearEnd ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.schoolYearEnd)}`}>
-                <SelectValue placeholder="School Year End" />
+              <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.curriculumId ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.curriculumId)}`}>
+                <SelectValue placeholder="Curriculum" />
               </SelectTrigger>
               <SelectContent className="bg-white font-semibold">
-                {addEndYearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
+                {renderCurriculumItems(activeCurriculums)}
               </SelectContent>
             </Select>
-            <FormInputError message={addFormErrors.schoolYearEnd} />
+            <FormInputError message={addFormErrors.curriculumId} />
+            {addCurriculumHasNoSubjects ? (
+              <p role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                Class creation is not possible: the {addCurriculum?.curr_name} curriculum has no subjects assigned to {addFormData.gradeLevel}. Assign subjects in Manage Curriculums or choose another curriculum.
+              </p>
+            ) : null}
 
             <div className="space-y-3">
               <div className="relative">
@@ -876,8 +1161,14 @@ export const ManageClassLists = () => {
                 <Input
                   type="text"
                   value={addTeacherSearchQuery}
-                  placeholder={isLoadingTeachers ? 'Loading teachers...' : 'Search class adviser by first or last name'}
-                  disabled={isSubmitting || isLoadingTeachers}
+                  placeholder={
+                    isLoadingTeachers
+                      ? 'Loading teachers...'
+                      : addAdviserReady
+                        ? 'Search class adviser by first or last name'
+                        : 'Fill in the other fields first'
+                  }
+                  disabled={isSubmitting || isLoadingTeachers || !addAdviserReady}
                   onChange={(event) => {
                     const value = event.target.value;
                     setAddTeacherSearchQuery(value);
@@ -911,20 +1202,27 @@ export const ManageClassLists = () => {
                 <div className="max-h-62.5 overflow-y-auto rounded-lg border-2 border-gray-300 bg-white">
                   {rankedTeachersForAddModal.length > 0 ? (
                     <div className="divide-y divide-gray-200">
-                      {rankedTeachersForAddModal.map((teacher, index) => (
+                      {rankedTeachersForAddModal.map((teacher, index) => {
+                        const assignedTo = getAssignedClassLabel(teacher.id, addFormData.schoolYearStart);
+                        return (
                         <button
                           key={buildTeacherListKey(teacher.id, index)}
                           type="button"
+                          disabled={!!assignedTo}
                           onClick={() => {
                             setAddFormData({ ...addFormData, teacherId: teacher.id.toString() });
                             setAddTeacherSearchQuery(teacher.name);
                             setAddFormErrors((current) => ({ ...current, teacherId: '' }));
                           }}
-                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50"
+                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:hover:bg-gray-100"
                         >
-                          <span className="text-gray-900">{teacher.name}</span>
+                          <span className={assignedTo ? 'text-gray-400' : 'text-gray-900'}>{teacher.name}</span>
+                          {assignedTo ? (
+                            <span className="block text-xs text-gray-500">Already assigned to {assignedTo}</span>
+                          ) : null}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="p-4 text-center text-gray-500">No matching teachers found</div>
@@ -939,7 +1237,7 @@ export const ManageClassLists = () => {
             {/* Add Button */}
             <Button
               onClick={handleAddClass}
-              disabled={isSubmitting}
+              disabled={isSubmitting || addCurriculumHasNoSubjects || (!!addFormData.gradeLevel && !isLoadingSections && !addSectionsForGrade.length)}
               className="w-full h-12 bg-(--button-green) hover:bg-green-700 text-white text-lg font-semibold mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? 'Adding...' : 'Add'}
@@ -969,7 +1267,28 @@ export const ManageClassLists = () => {
               Update the class details and assign a class adviser.
             </DialogDescription>
           </DialogHeader>
-          
+
+          {isEditLocked && editingClass ? (
+            <div className="px-6 pb-6 space-y-4">
+              <p role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                This class cannot be edited because the curriculum it belongs to ({editingClass.curriculum_name}) is inactive.
+              </p>
+              <dl className="space-y-2 rounded-xl bg-white px-4 py-3 text-gray-900">
+                {[
+                  ['Grade Level', editingClass.grade],
+                  ['Section', editingClass.section],
+                  ['School Year', `${editingClass.start_year}-${editingClass.end_year}`],
+                  ['Class Adviser', editingClass.teacher_name || 'Not Assigned'],
+                  ['Curriculum', editingClass.curriculum_name || 'Not Assigned'],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-4">
+                    <dt className="font-semibold">{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : (
           <div className="px-6 pb-6 space-y-4">
             {/* Grade Level */}
             <Select 
@@ -1012,53 +1331,55 @@ export const ManageClassLists = () => {
                 ))}
               </SelectContent>
             </Select>
+            <InlineAddSection
+              gradeLevelId={gradeLevels.find((item) => item.name === editFormData.gradeLevel)?.id}
+              disabled={isSubmitting}
+              onCreated={async (name) => {
+                await reloadSections();
+                setEditFormData((current) => ({ ...current, section: name }));
+              }}
+            />
 
             {/* School Year Start */}
-            <Select 
-              value={editFormData.schoolYearStart} 
-              onValueChange={(value) => {
-                const startYear = parseInt(value);
+            <StartYearCombobox
+              value={editFormData.schoolYearStart}
+              onChange={(value) => {
+                const startYear = parseInt(value, 10);
                 setEditFormData({
-                  ...editFormData, 
+                  ...editFormData,
                   schoolYearStart: value,
-                  schoolYearEnd: (startYear + 1).toString(),
+                  schoolYearEnd: value.length === 4 && startYear <= MAX_SCHOOL_YEAR ? (startYear + 1).toString() : '',
                 });
+                setEditStartYearError(
+                  value.length === 4 ? validateStartYear(value, editingClass?.start_year) : '',
+                );
               }}
+              disabled={isSubmitting}
+              invalid={!!editStartYearError}
+              className={editStartYearError ? 'border-red-500 focus-visible:ring-red-500/50' : 'border-gray-300'}
+            />
+            <FormInputError message={editStartYearError} />
+
+            {/* School Year End (auto: start + 1) */}
+            <Input
+              readOnly
+              disabled
+              placeholder="School Year End"
+              value={editFormData.schoolYearEnd}
+              className="h-12 bg-white border-gray-300"
+            />
+
+            {/* CURRICULUM */}
+            <Select
+              value={editFormData.curriculumId}
+              onValueChange={(value) => setEditFormData({ ...editFormData, curriculumId: value })}
               disabled={isSubmitting}
             >
               <SelectTrigger className="w-full h-12 bg-white border-gray-300">
-                <SelectValue />
+                <SelectValue placeholder="Curriculum" />
               </SelectTrigger>
               <SelectContent className="bg-white font-semibold">
-                {yearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* School Year End */}
-            <Select 
-              value={editFormData.schoolYearEnd} 
-              onValueChange={(value) => {
-                const selectedEndYear = Number.parseInt(value, 10);
-                if (!Number.isNaN(editStartYearNumber) && selectedEndYear <= editStartYearNumber) {
-                  return;
-                }
-                setEditFormData({ ...editFormData, schoolYearEnd: value });
-              }}
-              disabled
-            >
-              <SelectTrigger className="w-full h-12 bg-white border-gray-300">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-white font-semibold">
-                {editEndYearOptions.map((year) => (
-                  <SelectItem className="hover:underline" key={year} value={year.toString()}>
-                    {year}
-                  </SelectItem>
-                ))}
+                {renderCurriculumItems(editCurriculumOptions)}
               </SelectContent>
             </Select>
 
@@ -1069,8 +1390,14 @@ export const ManageClassLists = () => {
                 <Input
                   type="text"
                   value={editTeacherSearchQuery}
-                  placeholder={isLoadingTeachers ? 'Loading teachers...' : 'Search class adviser by first or last name'}
-                  disabled={isSubmitting || isLoadingTeachers}
+                  placeholder={
+                    isLoadingTeachers
+                      ? 'Loading teachers...'
+                      : editAdviserReady
+                        ? 'Search class adviser by first or last name'
+                        : 'Fill in the other fields first'
+                  }
+                  disabled={isSubmitting || isLoadingTeachers || !editAdviserReady}
                   onChange={(event) => {
                     const value = event.target.value;
                     setEditTeacherSearchQuery(value);
@@ -1102,19 +1429,26 @@ export const ManageClassLists = () => {
                 <div className="max-h-62.5 overflow-y-auto rounded-lg border-2 border-gray-300 bg-white">
                   {rankedTeachersForEditModal.length > 0 ? (
                     <div className="divide-y divide-gray-200">
-                      {rankedTeachersForEditModal.map((teacher, index) => (
+                      {rankedTeachersForEditModal.map((teacher, index) => {
+                        const assignedTo = getAssignedClassLabel(teacher.id, editFormData.schoolYearStart, editingClass?.id);
+                        return (
                         <button
                           key={buildTeacherListKey(teacher.id, index)}
                           type="button"
+                          disabled={!!assignedTo}
                           onClick={() => {
                             setEditFormData({ ...editFormData, teacherId: teacher.id.toString() });
                             setEditTeacherSearchQuery(teacher.name);
                           }}
-                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50"
+                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:hover:bg-gray-100"
                         >
-                          <span className="text-gray-900">{teacher.name}</span>
+                          <span className={assignedTo ? 'text-gray-400' : 'text-gray-900'}>{teacher.name}</span>
+                          {assignedTo ? (
+                            <span className="block text-xs text-gray-500">Already assigned to {assignedTo}</span>
+                          ) : null}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="p-4 text-center text-gray-500">No matching teachers found</div>
@@ -1134,6 +1468,7 @@ export const ManageClassLists = () => {
               {isSubmitting ? 'Saving...' : 'Save Changes'}
             </Button>
           </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -1163,6 +1498,17 @@ export const ManageClassLists = () => {
         title="Confirm Save Changes"
         message="Are you sure you want to save the changes to this class?"
         confirmLabel="Save Changes"
+        isLoading={isSubmitting}
+      />
+
+      <ActionConfirmationModal
+        isOpen={isDeleteClassConfirmOpen}
+        onClose={() => setIsDeleteClassConfirmOpen(false)}
+        onConfirm={handleDeleteClassConfirm}
+        title="Delete Class"
+        message={`Delete ${selectedClass?.grade} - ${selectedClass?.section} (${selectedClass?.start_year}-${selectedClass?.end_year})? Its subjects and student enrollments in this class will be removed. This cannot be undone.`}
+        confirmLabel="Delete Class (Irreversible)"
+        confirmVariant="destructive"
         isLoading={isSubmitting}
       />
 

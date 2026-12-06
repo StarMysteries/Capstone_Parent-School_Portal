@@ -82,10 +82,6 @@ export const PartnershipAndEventsCard = () => {
 	const isAdmin = userRole === "admin";
 	const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
-	if (!eventSlug) {
-		return <Navigate to="/partnership&events" replace />;
-	}
-
 	const event = partnershipEvents.find((event) => event.slug === eventSlug);
 
 	const relatedEvents = useMemo(() => {
@@ -97,6 +93,10 @@ export const PartnershipAndEventsCard = () => {
 			.filter((item) => item.id !== event.id)
 			.slice(0, 5);
 	}, [event, partnershipEvents]);
+
+	if (!eventSlug) {
+		return <Navigate to="/partnership&events" replace />;
+	}
 
 	const hashtagsText = event?.hashtags.join(" ") ?? "";
 

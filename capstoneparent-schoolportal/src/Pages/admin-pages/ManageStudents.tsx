@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Pencil,
   ChevronLeft,
@@ -18,17 +19,17 @@ import { StudentBatchUploadModal } from "../../components/admin/StudentBatchUplo
 import { ActionConfirmationModal } from "../../components/general/ActionConfirmationModal";
 import {
   downloadStudentImportTemplate,
+  downloadStudentList,
   studentsApi,
   type StudentPayload,
 } from "@/lib/api/studentsApi";
-import type {
-  GradeLevel,
-  PaginationMeta,
-  StudentRecord,
-  StudentStatus,
-} from "@/lib/api/types";
+import type { StudentRecord, StudentStatus } from "@/lib/api/types";
 import { useAuthStore } from "@/lib/store/authStore";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { invalidateSchoolData } from "@/lib/queryKeys.school";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 
 type FormErrors = Partial<Record<keyof StudentFormData, string>>;
 
@@ -46,8 +47,20 @@ const emptyForm = (): StudentFormData => ({
   schoolYearEnd: "",
 });
 
-const formatSchoolYear = (student: StudentRecord) =>
-  `${student.syear_start}-${student.syear_end}`;
+// All of the student's school years, oldest first; the year of the shown record is bold.
+const formatSchoolYears = (student: StudentRecord) => {
+  const years = student.school_years?.length
+    ? student.school_years
+    : [{ student_id: student.student_id, syear_start: student.syear_start, syear_end: student.syear_end }];
+  return years.map((year, index) => (
+    <span key={year.student_id}>
+      {index > 0 ? ", " : ""}
+      <span className={year.student_id === student.student_id && years.length > 1 ? "font-bold" : undefined}>
+        {year.syear_start}-{year.syear_end}
+      </span>
+    </span>
+  ));
+};
 
 const formatGradeLevelWithSection = (student: StudentRecord) => {
   const gradeLevel = student.grade_level?.grade_level ?? "Unknown";
@@ -84,23 +97,16 @@ export const ManageStudents = () => {
   const canEditStudents = canManageStudents;
   const canBatchAddStudents = canManageStudents;
 
-  const [students, setStudents] = useState<StudentRecord[]>([]);
-  const [gradeLevels, setGradeLevels] = useState<GradeLevel[]>([]);
-  const [pagination, setPagination] = useState<PaginationMeta>({
-    total: 0,
-    page: 1,
-    limit: ITEMS_PER_PAGE,
-    totalPages: 0,
-  });
-  const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
-  const { clearFeedback } = useApiFeedbackStore();
+  const [isDownloadingList, setIsDownloadingList] = useState(false);
+  const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [gradeLevelFilter, setGradeLevelFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [schoolYearFilter, setSchoolYearFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
@@ -121,69 +127,59 @@ export const ManageStudents = () => {
   const [editingStudent, setEditingStudent] = useState<StudentRecord | null>(
     null,
   );
-  const requestRef = useRef(0);
 
-  const loadStudents = async (page = currentPage) => {
-    const requestId = ++requestRef.current;
-    setIsLoading(true);
-    clearFeedback();
-
-    try {
-      const status =
-        statusFilter !== "all" ? (statusFilter as StudentStatus) : undefined;
-      const gradeLevelId =
-        gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined;
-
-      const response = await studentsApi.getAll({
-        page,
-        limit: ITEMS_PER_PAGE,
-        status,
-        grade_level: gradeLevelId,
-        search: debouncedSearchQuery || undefined,
-      });
-
-      if (requestId !== requestRef.current) return;
-
-      setStudents(response.data);
-      setPagination(response.pagination);
-    } catch (err) {
-      if (requestId !== requestRef.current) return;
-      showError(
-        err instanceof Error ? err.message : "Failed to fetch students",
-      );
-    } finally {
-      if (requestId === requestRef.current) {
-        setIsLoading(false);
-      }
-    }
+  const studentParams = {
+    page: currentPage,
+    limit: ITEMS_PER_PAGE,
+    status: statusFilter !== "all" ? (statusFilter as StudentStatus) : undefined,
+    grade_level: gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined,
+    syear_start: schoolYearFilter !== "all" ? Number(schoolYearFilter) : undefined,
+    search: debouncedSearchQuery || undefined,
+    group_by_lrn: true,
   };
 
-  useEffect(() => {
-    const loadPageData = async () => {
-      try {
-        const [gradeLevelsResponse] = await Promise.all([
-          studentsApi.getGradeLevels(),
-        ]);
-        setGradeLevels(gradeLevelsResponse.data);
-      } catch (err) {
-        showError(
-          err instanceof Error
-            ? err.message
-            : "Failed to fetch student form options",
-        );
-      }
-    };
+  const studentsQuery = useQuery({
+    queryKey: adminKeys.students(studentParams),
+    queryFn: () => studentsApi.getAll(studentParams),
+    placeholderData: keepPreviousData,
+  });
+  const gradeLevelsQuery = useQuery({
+    queryKey: adminKeys.gradeLevels(),
+    queryFn: () => studentsApi.getGradeLevels(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const schoolYearsQuery = useQuery({
+    queryKey: adminKeys.schoolYears(),
+    queryFn: () => studentsApi.getSchoolYears(),
+    staleTime: REFERENCE_STALE_MS,
+  });
 
-    loadPageData();
-  }, []);
+  const students = studentsQuery.data?.data ?? [];
+  const pagination = studentsQuery.data?.pagination ?? {
+    total: 0,
+    page: 1,
+    limit: ITEMS_PER_PAGE,
+    totalPages: 0,
+  };
+  const gradeLevels = gradeLevelsQuery.data?.data ?? [];
+  const schoolYears = schoolYearsQuery.data?.data ?? [];
+  const isLoading = studentsQuery.isFetching;
 
-  useEffect(() => {
-    loadStudents(currentPage);
-  }, [currentPage, gradeLevelFilter, statusFilter, debouncedSearchQuery]);
+  useQueryErrorFeedback(studentsQuery.error, "Failed to fetch students");
+  useQueryErrorFeedback(
+    gradeLevelsQuery.error ?? schoolYearsQuery.error,
+    "Failed to fetch student form options",
+  );
+
+  const refreshStudents = () =>
+    Promise.all([
+      invalidateSchoolData(queryClient),
+      queryClient.invalidateQueries({ queryKey: ["schoolYears"] }),
+    ]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [gradeLevelFilter, statusFilter, debouncedSearchQuery]);
+  }, [gradeLevelFilter, statusFilter, schoolYearFilter, debouncedSearchQuery]);
 
   const resetForm = () => {
     setFormData(emptyForm());
@@ -229,6 +225,11 @@ export const ManageStudents = () => {
 
       if (Number.isNaN(yearStart)) {
         errors.schoolYearStart = "Invalid year";
+      } else if (
+        yearStart < new Date().getFullYear() &&
+        yearStart !== editingStudent?.syear_start
+      ) {
+        errors.schoolYearStart = "School year cannot be earlier than the current year";
       }
       if (Number.isNaN(yearEnd)) {
         errors.schoolYearEnd = "Invalid year";
@@ -274,8 +275,9 @@ export const ManageStudents = () => {
       await studentsApi.create(toPayload());
       setIsAddModalOpen(false);
       resetForm();
-      await loadStudents(currentPage);
+      await refreshStudents();
     } catch {
+      // Intentionally ignored; isSubmitting is reset in finally.
     } finally {
       setIsSubmitting(false);
     }
@@ -316,8 +318,9 @@ export const ManageStudents = () => {
       setIsEditModalOpen(false);
       setEditingStudent(null);
       resetForm();
-      await loadStudents(currentPage);
+      await refreshStudents();
     } catch {
+      // Intentionally ignored; isSubmitting is reset in finally.
     } finally {
       setIsSubmitting(false);
     }
@@ -327,13 +330,13 @@ export const ManageStudents = () => {
     setIsSubmitting(true);
     try {
       const response = await studentsApi.import(file);
-      await loadStudents(1);
+      await refreshStudents();
       setCurrentPage(1);
       return response;
     } catch (err) {
       throw err instanceof Error
         ? err
-        : new Error("Failed to upload student CSV");
+        : new Error("Failed to upload student list");
     } finally {
       setIsSubmitting(false);
     }
@@ -354,6 +357,24 @@ export const ManageStudents = () => {
     }
   };
 
+  const handleDownloadList = async () => {
+    setIsDownloadingList(true);
+    try {
+      await downloadStudentList(
+        {
+          status: statusFilter !== "all" ? (statusFilter as StudentStatus) : undefined,
+          grade_level: gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined,
+          syear_start: schoolYearFilter !== "all" ? Number(schoolYearFilter) : undefined,
+          search: debouncedSearchQuery || undefined,
+        },
+      );
+    } catch (err) {
+      showError(err instanceof Error ? err.message : "Failed to download student list");
+    } finally {
+      setIsDownloadingList(false);
+    }
+  };
+
   const totalPages = pagination.totalPages;
   const showingStart =
     students.length === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
@@ -368,16 +389,24 @@ export const ManageStudents = () => {
     searchQuery.trim() !== "" ||
     debouncedSearchQuery.trim() !== "" ||
     gradeLevelFilter !== "all" ||
-    statusFilter !== "all";
+    statusFilter !== "all" ||
+    schoolYearFilter !== "all";
 
   return (
     <div className="min-h-screen">
       <RoleAwareNavbar />
-      <div className="mx-auto max-w-7xl px-4 py-12">
+      <div className="px-4 pt-10 text-center sm:pt-12">
+        <h1 className="text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
+          Manage Students
+        </h1>
+        <p className="mt-3 text-base text-gray-600">
+          View, add, update and import student records and their enrollment status.
+        </p>
+      </div>
+      <div className="mx-auto max-w-7xl px-4 py-8">
         <div className="rounded-lg bg-white p-8 shadow-md">
           <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h1 className="text-3xl font-bold">Manage Students</h1>
               {!canManageStudents && (
                 <p className="mt-2 text-sm text-gray-500">
                   Student records are managed here through updates to student
@@ -386,12 +415,24 @@ export const ManageStudents = () => {
               )}
             </div>
             {canManageStudents && (
-              <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="flex flex-col flex-wrap gap-3 sm:flex-row sm:justify-end">
                 {canBatchAddStudents && (
                   <>
                     <Button
                       className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
-                      onClick={handleDownloadTemplate}
+                      onClick={() => void handleDownloadList()}
+                      disabled={isDownloadingList}
+                    >
+                      {isDownloadingList ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="mr-2 h-4 w-4" />
+                      )}
+                      Download Student List
+                    </Button>
+                    <Button
+                      className="bg-(--navbar-bg) px-6 py-2 text-black hover:bg-yellow-300"
+                      onClick={() => void handleDownloadTemplate()}
                       disabled={isDownloadingTemplate}
                     >
                       {isDownloadingTemplate ? (
@@ -399,7 +440,7 @@ export const ManageStudents = () => {
                       ) : (
                         <Download className="mr-2 h-4 w-4" />
                       )}
-                      {isDownloadingTemplate ? "Downloading Template..." : "Download XLSX Template"}
+                      {isDownloadingTemplate ? "Downloading Template..." : "Batch Add Student Template"}
                     </Button>
                     <Button
                       className="bg-(--button-green) px-6 py-2 text-white hover:bg-(--button-hover-green)"
@@ -439,6 +480,18 @@ export const ManageStudents = () => {
                 ...gradeLevels.map((gradeLevel) => ({
                   value: String(gradeLevel.gl_id),
                   label: gradeLevel.grade_level,
+                })),
+              ]}
+            />
+            <StatusDropdown
+              value={schoolYearFilter}
+              onChange={setSchoolYearFilter}
+              placeholder="School Year"
+              options={[
+                { value: "all", label: "School Year" },
+                ...schoolYears.map((year) => ({
+                  value: String(year),
+                  label: `${year}-${year + 1}`,
                 })),
               ]}
             />
@@ -484,6 +537,7 @@ export const ManageStudents = () => {
                   setDebouncedSearchQuery("");
                   setGradeLevelFilter("all");
                   setStatusFilter("all");
+                  setSchoolYearFilter("all");
                 }}
               >
                 Clear Filters
@@ -506,10 +560,10 @@ export const ManageStudents = () => {
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50">
                     <th className="px-6 py-4 text-left font-semibold text-gray-700">
-                      Student Name
+                      LRN
                     </th>
                     <th className="px-6 py-4 text-left font-semibold text-gray-700">
-                      LRN
+                      Student Name
                     </th>
                     <th className="px-6 py-4 text-left font-semibold text-gray-700">
                       Grade - Section
@@ -531,14 +585,14 @@ export const ManageStudents = () => {
                       key={student.student_id}
                       className="border-b border-gray-200 hover:bg-gray-50"
                     >
+                      <td className="px-6 py-4">{student.lrn_number}</td>
                       <td className="px-6 py-4">
                         {student.fname} {student.lname}
                       </td>
-                      <td className="px-6 py-4">{student.lrn_number}</td>
                       <td className="px-6 py-4">
                         {formatGradeLevelWithSection(student)}
                       </td>
-                      <td className="px-6 py-4">{formatSchoolYear(student)}</td>
+                      <td className="px-6 py-4">{formatSchoolYears(student)}</td>
                       <td className="px-6 py-4">
                         <span
                           className={`rounded-full px-3 py-1 text-xs font-bold ${getStatusColor(

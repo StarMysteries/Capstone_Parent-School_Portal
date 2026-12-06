@@ -1,6 +1,5 @@
 import {
   Search,
-  Pencil,
   Trash2,
   ArrowUpDown,
   ArrowUp,
@@ -8,35 +7,37 @@ import {
   Plus,
   Loader2,
 } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
-import { NavbarAdmin } from "../../components/admin/NavbarAdmin";
+import { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import { Button } from "../../components/ui/button";
 import { SectionFormModal } from "../../components/admin/SectionFormModal";
 import { SectionDeleteModal } from "../../components/admin/SectionDeleteModal";
 import { ActionConfirmationModal } from "../../components/general/ActionConfirmationModal";
-import { classesApi, type Section, type GradeLevelOption } from "../../lib/api/classesApi";
+import { classesApi, type Section } from "../../lib/api/classesApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { invalidateSchoolData } from "@/lib/queryKeys.school";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
+
+const EMPTY_SECTIONS: Section[] = [];
 
 export const ManageSection = () => {
   const { showError } = useApiFeedbackStore();
-  const [sections, setSections] = useState<Section[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortField, setSortField] = useState<keyof Section | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const [isAddConfirmOpen, setIsAddConfirmOpen] = useState(false);
-  const [isEditConfirmOpen, setIsEditConfirmOpen] = useState(false);
 
-  const [gradeLevels, setGradeLevels] = useState<GradeLevelOption[]>([]);
   const [gradeFilter, setGradeFilter] = useState("all");
 
   const [formData, setFormData] = useState({
@@ -44,34 +45,29 @@ export const ManageSection = () => {
     gl_id: "",
   });
 
-  const [editingSection, setEditingSection] = useState<Section | null>(null);
   const [deletingSection, setDeletingSection] = useState<Section | null>(null);
 
-  const fetchSections = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await classesApi.getSections();
-      setSections(response.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch sections");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const sectionsQuery = useQuery({
+    queryKey: adminKeys.sections(),
+    queryFn: () => classesApi.getSections(),
+  });
+  const gradeLevelsQuery = useQuery({
+    queryKey: adminKeys.gradeLevels(),
+    queryFn: () => classesApi.getGradeLevels(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const sections = sectionsQuery.data?.data ?? EMPTY_SECTIONS;
+  const gradeLevels = gradeLevelsQuery.data?.data ?? [];
+  const isLoading = sectionsQuery.isFetching;
+  const error = sectionsQuery.error
+    ? sectionsQuery.error instanceof Error
+      ? sectionsQuery.error.message
+      : "Failed to fetch sections"
+    : null;
+  const fetchSections = () => sectionsQuery.refetch();
+  const refreshSections = () => invalidateSchoolData(queryClient);
 
-  useEffect(() => {
-    fetchSections();
-    classesApi
-      .getGradeLevels()
-      .then((response) => setGradeLevels(response.data))
-      .catch((err) =>
-        showError(
-          err instanceof Error ? err.message : "Failed to load grade levels",
-        ),
-      );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useQueryErrorFeedback(gradeLevelsQuery.error, "Failed to load grade levels");
 
   const handleSort = (field: keyof Section) => {
     if (sortField === field) {
@@ -142,61 +138,13 @@ export const ManageSection = () => {
     try {
       await classesApi.createSection({
         gl_id: Number(formData.gl_id),
-        section_name: formData.name.trim(),
+        section_name: formData.name.trim().toUpperCase(),
       });
       setFormData({ name: "", gl_id: "" });
       setIsAddModalOpen(false);
-      fetchSections();
+      void refreshSections();
     } catch (err) {
       showError(err instanceof Error ? err.message : "Failed to add section");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleEditClick = (section: Section) => {
-    setEditingSection(section);
-    setFormData({
-      name: section.section_name,
-      gl_id: section.gl_id !== null ? String(section.gl_id) : "",
-    });
-    setIsEditModalOpen(true);
-  };
-
-  const handleUpdateSection = () => {
-    if (!editingSection) return;
-
-    const validationErrors: Record<string, string> = {};
-    if (!formData.gl_id) validationErrors.gl_id = "Grade level is required";
-    if (!formData.name.trim()) {
-      validationErrors.name = "Section name is required";
-    } else if (formData.name.trim().length > 50) {
-      validationErrors.name = "Section name must be 50 characters or fewer";
-    }
-    if (Object.keys(validationErrors).length > 0) {
-      setFormErrors(validationErrors);
-      return;
-    }
-    setFormErrors({});
-    setIsEditConfirmOpen(true);
-  };
-
-  const handleUpdateSectionConfirm = async () => {
-    if (!editingSection) return;
-
-    setIsEditConfirmOpen(false);
-    setIsSubmitting(true);
-    try {
-      await classesApi.updateSection(editingSection.section_id, {
-        gl_id: Number(formData.gl_id),
-        section_name: formData.name.trim(),
-      });
-      setFormData({ name: "", gl_id: "" });
-      setEditingSection(null);
-      setIsEditModalOpen(false);
-      fetchSections();
-    } catch (err) {
-      showError(err instanceof Error ? err.message : "Failed to update section");
     } finally {
       setIsSubmitting(false);
     }
@@ -215,7 +163,7 @@ export const ManageSection = () => {
       await classesApi.deleteSection(deletingSection.section_id);
       setDeletingSection(null);
       setIsDeleteModalOpen(false);
-      fetchSections();
+      void refreshSections();
     } catch (err) {
       showError(err instanceof Error ? err.message : "Failed to delete section");
     } finally {
@@ -242,13 +190,16 @@ export const ManageSection = () => {
 
   return (
     <div className="min-h-screen bg-[#efefef]">
-      <NavbarAdmin />
+      <RoleAwareNavbar />
 
       <main className="mx-auto max-w-5xl px-4 pb-20 pt-10 sm:pt-12">
         <div className="mb-8 text-center">
           <h1 className="text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
             Manage Sections
           </h1>
+          <p className="mt-3 text-base text-gray-600">
+            Add and manage the class sections available for each grade level.
+          </p>
         </div>
 
         <section className="mx-auto max-w-3xl rounded-3xl border border-gray-200 bg-white/95 p-4 shadow-xl sm:p-6">
@@ -358,13 +309,6 @@ export const ManageSection = () => {
 
                       <div className="flex items-center gap-2 self-end sm:self-auto">
                         <button
-                          onClick={() => handleEditClick(section)}
-                          className="rounded-lg p-2 text-(--button-green) transition-colors hover:bg-green-50 hover:text-(--button-hover-green)"
-                          aria-label="Edit section"
-                        >
-                          <Pencil className="h-5 w-5" />
-                        </button>
-                        <button
                           onClick={() => handleDeleteClick(section)}
                           className="rounded-lg p-2 text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
                           aria-label="Delete section"
@@ -399,25 +343,6 @@ export const ManageSection = () => {
         loadingLabel="Adding..."
       />
 
-      <SectionFormModal
-        isOpen={isEditModalOpen}
-        onClose={() => {
-          setIsEditModalOpen(false);
-          setEditingSection(null);
-          setFormData({ name: "", gl_id: "" });
-          setFormErrors({});
-        }}
-        onSubmit={handleUpdateSection}
-        title="Edit Section"
-        submitLabel="Update"
-        formData={formData}
-        setFormData={setFormData}
-        isLoading={isSubmitting}
-        errors={formErrors}
-        gradeLevels={gradeLevels}
-        loadingLabel="Updating..."
-      />
-
       <SectionDeleteModal
         isOpen={isDeleteModalOpen}
         onClose={() => {
@@ -436,16 +361,6 @@ export const ManageSection = () => {
         title="Confirm Add Section"
         message={`Are you sure you want to add the section "${formData.name}"?`}
         confirmLabel="Add Section"
-        isLoading={isSubmitting}
-      />
-
-      <ActionConfirmationModal
-        isOpen={isEditConfirmOpen}
-        onClose={() => setIsEditConfirmOpen(false)}
-        onConfirm={handleUpdateSectionConfirm}
-        title="Confirm Update Section"
-        message={`Are you sure you want to update this section to "${formData.name}"?`}
-        confirmLabel="Update Section"
         isLoading={isSubmitting}
       />
     </div>

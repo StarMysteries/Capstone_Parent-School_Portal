@@ -1,5 +1,17 @@
 import { create } from "zustand";
+import { queryClient } from "../queryClient";
+import { useAuthStore } from "./authStore";
+import { schoolKeys } from "../queryKeys.school";
 import { parentsApi, type ParentChild, type ParentRegistrationEntry } from "../api/parentsApi";
+
+// User id + role in the key so cached children/registrations never cross users.
+const parentScope = () => {
+  const user = useAuthStore.getState().user;
+  return { userId: user?.userId ?? null, role: user?.role ?? null };
+};
+
+// Writes mark every parent query stale so the next fetch hits the server.
+const invalidateParent = () => queryClient.invalidateQueries({ queryKey: ["parent"] });
 
 interface ParentState {
   children: ParentChild[];
@@ -28,8 +40,14 @@ export const useParentStore = create<ParentState>((set, get) => ({
     try {
       // Fetch verified children and all registration history in parallel
       const [childrenRes, registrationsRes] = await Promise.allSettled([
-        parentsApi.getMyChildren(),
-        parentsApi.getMyRegistrations(),
+        queryClient.fetchQuery({
+          queryKey: schoolKeys.parent.children(parentScope()),
+          queryFn: () => parentsApi.getMyChildren(),
+        }),
+        queryClient.fetchQuery({
+          queryKey: [...schoolKeys.parent.all(parentScope()), "registrations"],
+          queryFn: () => parentsApi.getMyRegistrations(),
+        }),
       ]);
 
       const children =
@@ -45,8 +63,8 @@ export const useParentStore = create<ParentState>((set, get) => ({
       if (children.length === 1 && !get().activeChild) {
         set({ activeChild: children[0] });
       }
-    } catch (err: any) {
-      set({ error: err.message || "Failed to fetch data" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to fetch data" });
     } finally {
       set({ loading: false });
     }
@@ -54,10 +72,15 @@ export const useParentStore = create<ParentState>((set, get) => ({
 
   fetchMyRegistrations: async () => {
     try {
-      const res = await parentsApi.getMyRegistrations();
+      // staleTime 0: document links are signed URLs, so always take the freshest.
+      const res = await queryClient.fetchQuery({
+        queryKey: [...schoolKeys.parent.all(parentScope()), "registrations"],
+        queryFn: () => parentsApi.getMyRegistrations(),
+        staleTime: 0,
+      });
       set({ registrations: res.data });
-    } catch (err: any) {
-      set({ error: err.message || "Failed to fetch registrations" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to fetch registrations" });
     }
   },
 
@@ -69,9 +92,10 @@ export const useParentStore = create<ParentState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       await parentsApi.submitRegistration(data);
+      await invalidateParent();
       await get().fetchChildren();
-    } catch (err: any) {
-      set({ error: err.message || "Failed to submit registration" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to submit registration" });
       throw err;
     } finally {
       set({ loading: false });
@@ -82,9 +106,10 @@ export const useParentStore = create<ParentState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       await parentsApi.resubmitRegistration(prId, data);
+      await invalidateParent();
       await get().fetchChildren();
-    } catch (err: any) {
-      set({ error: err.message || "Failed to resubmit registration" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to resubmit registration" });
       throw err;
     } finally {
       set({ loading: false });

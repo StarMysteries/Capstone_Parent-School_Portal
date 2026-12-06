@@ -45,7 +45,10 @@ export const validateFiles = (
     if (!isAcceptedFileType(file, acceptedTypes)) {
       return {
         valid: false as const,
-        error: `Invalid file type for ${label}: ${file.name}. Allowed file types: ${formatAcceptedFileTypes(acceptedTypes)}.`,
+        error:
+          formatAcceptedFileTypes(acceptedTypes) === ".xlsx"
+            ? "Only .xlsx files are allowed. Save the file as Excel Workbook (.xlsx) and try again."
+            : `Invalid file type for ${label}: ${file.name}. Allowed file types: ${formatAcceptedFileTypes(acceptedTypes)}.`,
       };
     }
 
