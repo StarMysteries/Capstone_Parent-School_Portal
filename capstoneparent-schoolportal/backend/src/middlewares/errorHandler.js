@@ -47,11 +47,15 @@ const errorHandler = (err, req, res, next) => {
     return res.status(401).json({ error: "Token expired" });
   }
 
-  // Default error
-  res.status(err.status || 500).json({
-    message: err.message || "Internal server error",
-    error: err.message || "Internal server error",
-    ...(process.env.NODE_ENV === "development" && { stack: err.stack }),
+  // Default error. Unexpected 5xx errors (e.g. Prisma messages with file paths and
+  // queries) are only detailed in development; clients get a generic message otherwise.
+  const status = err.status || 500;
+  const isDev = process.env.NODE_ENV === "development";
+  const message = status >= 500 && !isDev ? "Internal server error" : err.message || "Internal server error";
+  res.status(status).json({
+    message,
+    error: message,
+    ...(isDev && { stack: err.stack }),
   });
 };
 

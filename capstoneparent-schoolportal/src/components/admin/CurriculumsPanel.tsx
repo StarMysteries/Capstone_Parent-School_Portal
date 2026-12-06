@@ -93,6 +93,8 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
       return true;
     } catch (error) {
       showError(error instanceof Error ? error.message : failure);
+      // A bulk subject change can fail half-way; resync so the list shows what was saved.
+      await load();
       return false;
     } finally {
       setIsSaving(false);
@@ -179,6 +181,8 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
       await curriculumsApi.unassignSubjects(managing.curr_id, gradeLevelId, pendingUnassign);
     }, "Failed to update subjects");
     if (ok) showSuccess("Curriculum subjects updated successfully.");
+    setPendingAssign([]);
+    setPendingUnassign([]);
   };
 
   return (

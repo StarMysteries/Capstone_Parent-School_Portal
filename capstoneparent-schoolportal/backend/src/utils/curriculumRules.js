@@ -1,3 +1,5 @@
+const { body, param } = require("express-validator");
+
 const httpError = (status, message) => {
   const error = new Error(message);
   error.status = status;
@@ -16,4 +18,16 @@ const assertEndReached = ({ curr_endmonth, curr_endyear }, now = new Date()) => 
   }
 };
 
-module.exports = { assertEndReached };
+// Prisma Int columns are 32-bit: larger ids would reach the DB and fail with a 500.
+const INT_MAX = 2147483647;
+const idParam = (name) => param(name).isInt({ min: 1, max: INT_MAX }).withMessage(`Invalid ${name}`);
+const nameField = () =>
+  body("curr_name")
+    .isString()
+    .withMessage("Curriculum name is required")
+    .bail()
+    .trim()
+    .isLength({ min: 1, max: 100 })
+    .withMessage("Curriculum name is required and must be at most 100 characters");
+
+module.exports = { assertEndReached, idParam, nameField, INT_MAX };
