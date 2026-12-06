@@ -2,6 +2,7 @@
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { StateStorage } from "zustand/middleware";
 import type { AuthUser } from "../api";
+import { queryClient } from "../queryClient";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -161,6 +162,7 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout() {
+        queryClient.clear(); // never show the previous user's cached tables
         set({
           user: null,
           isAuthenticated: false,

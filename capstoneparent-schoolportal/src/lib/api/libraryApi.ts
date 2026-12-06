@@ -52,24 +52,6 @@ export async function fetchAllPages<T>(load: (page: number) => Promise<ApiPagina
   return rows;
 }
 
-const CACHE_TTL_MS = 60_000;
-const readCache = new Map<string, { at: number; data: Promise<unknown> }>();
-
-/** Cached GET: table pages reopen instantly. Any write below clears the cache. */
-function read<T>(path: string, init: Parameters<typeof apiFetch>[1]): Promise<T> {
-  const key = `${bearerHeaders().Authorization ?? ""}|${path}`;
-  const hit = readCache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data as Promise<T>;
-  const data = apiFetch<T>(path, init);
-  readCache.set(key, { at: Date.now(), data });
-  data.catch(() => readCache.delete(key));
-  return data;
-}
-
-function send<T>(path: string, init: Parameters<typeof apiFetch>[1]): Promise<T> {
-  return apiFetch<T>(path, init).finally(() => readCache.clear());
-}
-
 export const libraryApi = {
   // Materials
   getAllMaterials: (params?: GetMaterialsParams): Promise<ApiPaginatedData<LearningMaterial>> => {
@@ -81,7 +63,7 @@ export const libraryApi = {
         }
       });
     }
-    return read<ApiPaginatedData<LearningMaterial>>(`/library/materials?${query.toString()}`, {
+    return apiFetch<ApiPaginatedData<LearningMaterial>>(`/library/materials?${query.toString()}`, {
       headers: bearerHeaders(),
     });
   },
@@ -90,12 +72,12 @@ export const libraryApi = {
     fetchAllPages((page) => libraryApi.getAllMaterials({ item_type, page, limit: 1000 })),
 
   getMaterialById: (id: number): Promise<ApiData<LearningMaterial>> =>
-    read<ApiData<LearningMaterial>>(`/library/materials/${id}`, {
+    apiFetch<ApiData<LearningMaterial>>(`/library/materials/${id}`, {
       headers: bearerHeaders(),
     }),
 
   createMaterial: (data: Partial<LearningMaterial>) =>
-    send<ApiData<LearningMaterial>>("/library/materials", {
+    apiFetch<ApiData<LearningMaterial>>("/library/materials", {
       method: "POST",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -103,7 +85,7 @@ export const libraryApi = {
     }),
 
   updateMaterial: (id: number, data: Partial<LearningMaterial>) =>
-    send<ApiData<LearningMaterial>>(`/library/materials/${id}`, {
+    apiFetch<ApiData<LearningMaterial>>(`/library/materials/${id}`, {
       method: "PUT",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -111,7 +93,7 @@ export const libraryApi = {
     }),
 
   deleteMaterial: (id: number) =>
-    send<{ message: string }>(`/library/materials/${id}`, {
+    apiFetch<{ message: string }>(`/library/materials/${id}`, {
       method: "DELETE",
       headers: bearerHeaders(),
       successMessage: "Material deleted successfully",
@@ -119,7 +101,7 @@ export const libraryApi = {
 
   // Copies
   addCopy: (id: number, data: { condition?: string }) =>
-    send<ApiData<MaterialCopy>>(`/library/materials/${id}/copies`, {
+    apiFetch<ApiData<MaterialCopy>>(`/library/materials/${id}/copies`, {
       method: "POST",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -127,7 +109,7 @@ export const libraryApi = {
     }),
 
   addCopies: (id: number, quantity: number) =>
-    send<ApiData<{ added: number }>>(`/library/materials/${id}/copies/bulk`, {
+    apiFetch<ApiData<{ added: number }>>(`/library/materials/${id}/copies/bulk`, {
       method: "POST",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ quantity }),
@@ -139,7 +121,7 @@ export const libraryApi = {
     Object.entries(params).forEach(([key, value]) => {
       if (value !== undefined && value !== "") query.append(key, String(value));
     });
-    return read<ApiPaginatedData<MaterialCopy & { item: Pick<LearningMaterial, "item_id" | "item_name" | "item_type"> }>>(
+    return apiFetch<ApiPaginatedData<MaterialCopy & { item: Pick<LearningMaterial, "item_id" | "item_name" | "item_type"> }>>(
       `/library/copies?${query.toString()}`,
       { headers: bearerHeaders() }
     );
@@ -149,7 +131,7 @@ export const libraryApi = {
     copyId: number,
     data: { status: MaterialStatus; condition?: string }
   ) =>
-    send<ApiData<MaterialCopy>>(`/library/copies/${copyId}/status`, {
+    apiFetch<ApiData<MaterialCopy>>(`/library/copies/${copyId}/status`, {
       method: "PATCH",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -158,7 +140,7 @@ export const libraryApi = {
 
   // Borrow & Return
   borrowMaterial: (data: { copy_id: number; student_id?: number; user_id?: number; due_at?: string }) =>
-    send<ApiData<BorrowRecord>>("/library/borrow", {
+    apiFetch<ApiData<BorrowRecord>>("/library/borrow", {
       method: "POST",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -166,7 +148,7 @@ export const libraryApi = {
     }),
 
   markLoanLost: (borrowId: number, data: { penalty_cost?: number; remarks?: string }) =>
-    send<ApiData<BorrowRecord>>(`/library/borrow/${borrowId}/lost`, {
+    apiFetch<ApiData<BorrowRecord>>(`/library/borrow/${borrowId}/lost`, {
       method: "PATCH",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -174,7 +156,7 @@ export const libraryApi = {
     }),
 
   returnMaterial: (borrowId: number, data: { remarks?: string }) =>
-    send<ApiData<BorrowRecord>>(`/library/borrow/${borrowId}/return`, {
+    apiFetch<ApiData<BorrowRecord>>(`/library/borrow/${borrowId}/return`, {
       method: "PATCH",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -190,7 +172,7 @@ export const libraryApi = {
         }
       });
     }
-    return read<ApiPaginatedData<BorrowRecord>>(
+    return apiFetch<ApiPaginatedData<BorrowRecord>>(
       `/library/borrow/history?${query.toString()}`,
       { headers: bearerHeaders() }
     );
@@ -198,23 +180,23 @@ export const libraryApi = {
 
   // Categories
   getAllCategories: () =>
-    read<ApiData<LibraryCategory[]>>("/library/categories", {
+    apiFetch<ApiData<LibraryCategory[]>>("/library/categories", {
       headers: bearerHeaders(),
     }),
 
   getAllSubjects: () =>
-    read<ApiData<LibrarySubject[]>>("/library/subjects", {
+    apiFetch<ApiData<LibrarySubject[]>>("/library/subjects", {
       headers: bearerHeaders(),
     }),
 
   lookupBorrowers: (query: string) =>
-    read<ApiData<BorrowerLookupResult[]>>(
+    apiFetch<ApiData<BorrowerLookupResult[]>>(
       `/library/borrowers/lookup?q=${encodeURIComponent(query)}`,
       { headers: bearerHeaders() }
     ),
 
   createCategory: (data: { category_name: string }) =>
-    send<ApiData<LibraryCategory>>("/library/categories", {
+    apiFetch<ApiData<LibraryCategory>>("/library/categories", {
       method: "POST",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -222,7 +204,7 @@ export const libraryApi = {
     }),
 
   updateCategory: (categoryId: number, data: { category_name?: string; status?: CategoryStatus }) =>
-    send<ApiData<LibraryCategory>>(`/library/categories/${categoryId}`, {
+    apiFetch<ApiData<LibraryCategory>>(`/library/categories/${categoryId}`, {
       method: "PUT",
       headers: { ...bearerHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(data),

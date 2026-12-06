@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +8,11 @@ import { ActionConfirmationModal } from "@/components/general/ActionConfirmation
 import { curriculumsApi, type Curriculum, type CurriculumStatus } from "@/lib/api/curriculumsApi";
 import type { GradeLevelOption, ManagedSubject } from "@/lib/api/subjectsApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { invalidateSchoolData } from "@/lib/queryKeys.school";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
+
+const EMPTY_CURRICULUMS: Curriculum[] = [];
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -40,8 +46,14 @@ interface Props {
 export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
   const showError = useApiFeedbackStore((state) => state.showError);
   const showSuccess = useApiFeedbackStore((state) => state.showSuccess);
-  const [curriculums, setCurriculums] = useState<Curriculum[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const curriculumsQuery = useQuery({
+    queryKey: adminKeys.curriculums(),
+    queryFn: () => curriculumsApi.getAll(),
+  });
+  const curriculums = curriculumsQuery.data?.data ?? EMPTY_CURRICULUMS;
+  const isLoading = curriculumsQuery.isLoading;
+  useQueryErrorFeedback(curriculumsQuery.error, "Failed to load curriculums");
   const [isSaving, setIsSaving] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -66,19 +78,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
   const [pendingAssign, setPendingAssign] = useState<number[]>([]);
   const [pendingUnassign, setPendingUnassign] = useState<number[]>([]);
 
-  const load = async () => {
-    try {
-      setCurriculums((await curriculumsApi.getAll()).data);
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Failed to load curriculums");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
+  const load = () => invalidateSchoolData(queryClient);
 
   useEffect(() => {
     setGradeLevelId((current) => current ?? gradeLevels[0]?.gl_id ?? null);

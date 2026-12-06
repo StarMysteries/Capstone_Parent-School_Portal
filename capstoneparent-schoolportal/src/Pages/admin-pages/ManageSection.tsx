@@ -7,22 +7,27 @@ import {
   Plus,
   Loader2,
 } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import { Button } from "../../components/ui/button";
 import { SectionFormModal } from "../../components/admin/SectionFormModal";
 import { SectionDeleteModal } from "../../components/admin/SectionDeleteModal";
 import { ActionConfirmationModal } from "../../components/general/ActionConfirmationModal";
-import { classesApi, type Section, type GradeLevelOption } from "../../lib/api/classesApi";
+import { classesApi, type Section } from "../../lib/api/classesApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { invalidateSchoolData } from "@/lib/queryKeys.school";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
+
+const EMPTY_SECTIONS: Section[] = [];
 
 export const ManageSection = () => {
   const { showError } = useApiFeedbackStore();
-  const [sections, setSections] = useState<Section[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -33,7 +38,6 @@ export const ManageSection = () => {
 
   const [isAddConfirmOpen, setIsAddConfirmOpen] = useState(false);
 
-  const [gradeLevels, setGradeLevels] = useState<GradeLevelOption[]>([]);
   const [gradeFilter, setGradeFilter] = useState("all");
 
   const [formData, setFormData] = useState({
@@ -43,31 +47,27 @@ export const ManageSection = () => {
 
   const [deletingSection, setDeletingSection] = useState<Section | null>(null);
 
-  const fetchSections = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await classesApi.getSections();
-      setSections(response.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch sections");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const sectionsQuery = useQuery({
+    queryKey: adminKeys.sections(),
+    queryFn: () => classesApi.getSections(),
+  });
+  const gradeLevelsQuery = useQuery({
+    queryKey: adminKeys.gradeLevels(),
+    queryFn: () => classesApi.getGradeLevels(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const sections = sectionsQuery.data?.data ?? EMPTY_SECTIONS;
+  const gradeLevels = gradeLevelsQuery.data?.data ?? [];
+  const isLoading = sectionsQuery.isFetching;
+  const error = sectionsQuery.error
+    ? sectionsQuery.error instanceof Error
+      ? sectionsQuery.error.message
+      : "Failed to fetch sections"
+    : null;
+  const fetchSections = () => sectionsQuery.refetch();
+  const refreshSections = () => invalidateSchoolData(queryClient);
 
-  useEffect(() => {
-    fetchSections();
-    classesApi
-      .getGradeLevels()
-      .then((response) => setGradeLevels(response.data))
-      .catch((err) =>
-        showError(
-          err instanceof Error ? err.message : "Failed to load grade levels",
-        ),
-      );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useQueryErrorFeedback(gradeLevelsQuery.error, "Failed to load grade levels");
 
   const handleSort = (field: keyof Section) => {
     if (sortField === field) {
@@ -142,7 +142,7 @@ export const ManageSection = () => {
       });
       setFormData({ name: "", gl_id: "" });
       setIsAddModalOpen(false);
-      fetchSections();
+      void refreshSections();
     } catch (err) {
       showError(err instanceof Error ? err.message : "Failed to add section");
     } finally {
@@ -163,7 +163,7 @@ export const ManageSection = () => {
       await classesApi.deleteSection(deletingSection.section_id);
       setDeletingSection(null);
       setIsDeleteModalOpen(false);
-      fetchSections();
+      void refreshSections();
     } catch (err) {
       showError(err instanceof Error ? err.message : "Failed to delete section");
     } finally {

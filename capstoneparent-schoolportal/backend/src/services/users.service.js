@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { clampLimit } = require("../utils/pagination");
 const { toTitleCaseName, toUpperCaseName } = require("../utils/titleCase");
 const { uploadFiles, applyFileReplacement } = require("../utils/supabaseStorage");
 const { findOrThrow } = require("../utils/findOrThrow");
@@ -56,8 +57,8 @@ const usersService = {
   },
 
   async getAllUsers({ page, limit, role, status }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (status) {
@@ -101,8 +102,8 @@ const usersService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -349,4 +350,11 @@ const usersService = {
   },
 };
 
-module.exports = usersService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(usersService, {
+  ns: "users",
+  reads: {"getAllUsers":30000,"getUserById":30000},
+  pure: [],
+});

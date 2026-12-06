@@ -9,6 +9,10 @@ import { formatCopyCode, paginate } from "@/lib/libraryHelpers";
 import { Pager } from "@/components/librarian/CopyPager";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
+
+const EMPTY_ROWS: any[] = [];
 
 // Server-derived loan_status, so it matches the librarian view (a lost copy is Lost, not Borrowed).
 const displayStatus = (rec: { loan_status?: string }) =>
@@ -17,40 +21,26 @@ const displayStatus = (rec: { loan_status?: string }) =>
 export const LibraryRecords = () => {
   const navigate = useNavigate();
   const { activeChild, children, setActiveChild } = useParentStore();
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const scope = useUserScope();
 
   useEffect(() => {
-    if (!activeChild) {
-      navigate("/parentview");
-      return;
-    }
-
-    // Every page is fetched so search, status filter and total fines cover all records.
-    let cancelled = false;
-    const fetchHistory = async () => {
-      setLoading(true);
-      setRecords([]);
-      try {
-        const all = await fetchAllPages((page) =>
-          parentsApi.getChildLibraryRecords(activeChild.student_id, { page, limit: 100 }),
-        );
-        if (!cancelled) setRecords(all);
-      } catch (err) {
-        console.error("Failed to fetch library records", err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    fetchHistory();
-    return () => {
-      cancelled = true;
-    };
+    if (!activeChild) navigate("/parentview");
   }, [activeChild, navigate]);
+
+  // Every page is fetched so search, status filter and total fines cover all records.
+  const recordsQ = useQuery({
+    queryKey: schoolKeys.parent.library(scope, { studentId: activeChild?.student_id, limit: 100 }),
+    queryFn: () =>
+      fetchAllPages((page) =>
+        parentsApi.getChildLibraryRecords(activeChild!.student_id, { page, limit: 100 }),
+      ),
+    enabled: !!activeChild && scope.userId !== null,
+  });
+  const records = recordsQ.data ?? EMPTY_ROWS;
+  const loading = recordsQ.isFetching;
 
   const otherChildren = children.filter(
     (child) => child.student_id !== activeChild?.student_id && (child.status === "VERIFIED" || child.status === "ENROLLED")

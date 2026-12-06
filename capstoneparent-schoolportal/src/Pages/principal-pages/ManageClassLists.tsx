@@ -1,6 +1,9 @@
 import { curriculumsApi, type Curriculum } from '@/lib/api/curriculumsApi';
 import type { DayCode } from '@/lib/subjectSchedule';
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { REFERENCE_STALE_MS } from '@/lib/queryClient';
+import { schoolKeys } from '@/lib/queryKeys.school';
 import {
   Select,
   SelectContent,
@@ -44,6 +47,8 @@ import { downloadStudentList } from '@/lib/api/studentsApi';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 
 const MAX_SCHOOL_YEAR = 9998;
+const EMPTY_CLASSES: ClassItem[] = [];
+const EMPTY_CURRICULUMS: Curriculum[] = [];
 
 /** Start-year combobox: dropdown of current..current+10, manual typing allowed. */
 function StartYearCombobox({
@@ -196,11 +201,11 @@ export const ManageClassLists = () => {
     teacherId: '',
     curriculumId: '',
   });
-  const [curriculums, setCurriculums] = useState<Curriculum[]>([]);
   const [addTeacherSearchQuery, setAddTeacherSearchQuery] = useState('');
   const [editTeacherSearchQuery, setEditTeacherSearchQuery] = useState('');
 
   // Use custom hook for data management
+  const queryClient = useQueryClient();
   const {
     classes,
     subjects,
@@ -224,22 +229,18 @@ export const ManageClassLists = () => {
   } = useClassData();
 
   // The class list is paginated, so load every class to know which advisers are taken.
-  const [allClasses, setAllClasses] = useState<ClassItem[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
+  const { data: allClasses = EMPTY_CLASSES } = useQuery({
+    queryKey: schoolKeys.principal.allClasses(),
+    queryFn: async () => {
       const all: ClassItem[] = [];
       for (let page = 1; ; page++) {
         const result = await fetchClasses(page, 100);
         all.push(...result.data);
         if (page >= result.pagination.totalPages) break;
       }
-      if (!cancelled) setAllClasses(all);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [classes]);
+      return all;
+    },
+  });
 
   // Class an adviser already owns in a school year (ignoring the class being edited).
   const getAssignedClassLabel = (teacherId: number, startYear: string, excludeClassId?: number) => {
@@ -394,12 +395,11 @@ export const ManageClassLists = () => {
   }, [selectedClass, allStudents]);
 
   // Handle opening Add Class modal
-  useEffect(() => {
-    curriculumsApi
-      .getAll()
-      .then((res) => setCurriculums(res.data))
-      .catch((error) => console.error('Failed to load curriculums:', error));
-  }, []);
+  const { data: curriculums = EMPTY_CURRICULUMS } = useQuery({
+    queryKey: schoolKeys.principal.curriculums(),
+    queryFn: async () => (await curriculumsApi.getAll()).data,
+    staleTime: REFERENCE_STALE_MS,
+  });
 
   const activeCurriculums = curriculums.filter((c) => c.curr_status === 'ACTIVE');
   // Editing keeps the class's current curriculum selectable even if it was made inactive since.
@@ -453,9 +453,11 @@ export const ManageClassLists = () => {
   // Curriculums can change in another tab, so read them from the server, not the page-load copy.
   const refreshCurriculums = async () => {
     try {
-      const latest = (await curriculumsApi.getAll()).data;
-      setCurriculums(latest);
-      return latest;
+      return await queryClient.fetchQuery({
+        queryKey: schoolKeys.principal.curriculums(),
+        queryFn: async () => (await curriculumsApi.getAll()).data,
+        staleTime: 0,
+      });
     } catch (error) {
       console.error('Failed to refresh curriculums:', error);
       return curriculums;

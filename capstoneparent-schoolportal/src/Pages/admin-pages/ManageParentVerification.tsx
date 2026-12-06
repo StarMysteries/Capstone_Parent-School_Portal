@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCw } from "lucide-react";
 import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import { StatusDropdown } from "../../components/general/StatusDropdown";
@@ -16,6 +17,10 @@ import {
 import { useAuthStore } from "@/lib/store/authStore";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
+import { adminKeys, PARENT_REGISTRATIONS_ROOT } from "@/lib/queryKeys.admin";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
+
+const EMPTY_VERIFICATIONS: ParentVerificationRecord[] = [];
 
 type VerificationStatus = ParentVerificationRecord["status"];
 
@@ -25,7 +30,6 @@ const isVerificationStatus = (
 
 export const ManageParentVerification = () => {
   const isAdmin = useAuthStore((state) => state.user?.role) === "admin";
-  const [verifications, setVerifications] = useState<ParentVerificationRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ParentRegistrationStatus | "all">("all");
   const [fromDate, setFromDate] = useState("");
@@ -35,8 +39,25 @@ export const ManageParentVerification = () => {
   const [missingDocuments, setMissingDocuments] = useState<MissingDocumentKey[]>([]);
   const [isConfirmingReject, setIsConfirmingReject] = useState(false);
   const [submittingState, setSubmittingState] = useState<"approving" | "revising" | "denying" | "revoking" | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const { showSuccess, showError, clearFeedback } = useApiFeedbackStore();
+  const { showSuccess, showError } = useApiFeedbackStore();
+  const queryClient = useQueryClient();
+
+  const registrationsKey = adminKeys.parentRegistrations(statusFilter);
+  const registrationsQuery = useQuery({
+    queryKey: registrationsKey,
+    queryFn: async () =>
+      (await parentsApi.getRegistrations(statusFilter)).data.map(normalizeRegistration),
+    placeholderData: keepPreviousData,
+  });
+  const verifications = registrationsQuery.data ?? EMPTY_VERIFICATIONS;
+  const isLoading = registrationsQuery.isFetching;
+  useQueryErrorFeedback(registrationsQuery.error, "Failed to load parent registrations");
+  const refreshRegistrations = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: PARENT_REGISTRATIONS_ROOT }),
+      // Verification status also drives what parents see.
+      queryClient.invalidateQueries({ queryKey: ["parent"] }),
+    ]);
 
   const selectedVerification = useMemo(
     () =>
@@ -59,26 +80,6 @@ export const ManageParentVerification = () => {
       hour12: true,
     }).format(parsedDate);
   };
-
-  const loadRegistrations = useCallback(async (silent = false) => {
-    setIsLoading(true);
-    if (!silent) clearFeedback();
-
-    try {
-      const response = await parentsApi.getRegistrations(statusFilter);
-      setVerifications(response.data.map(normalizeRegistration));
-    } catch (error) {
-      showError(
-        error instanceof Error ? error.message : "Failed to load parent registrations",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [statusFilter, clearFeedback, showError]);
-
-  useEffect(() => {
-    void loadRegistrations();
-  }, [loadRegistrations]);
 
   useEffect(() => {
     if (selectedVerificationId !== null && !selectedVerification) {
@@ -144,7 +145,9 @@ export const ManageParentVerification = () => {
       .getRegistrationById(verification.id)
       .then((res) => {
         const fresh = normalizeRegistration(res.data);
-        setVerifications((prev) => prev.map((v) => (v.id === fresh.id ? fresh : v)));
+        queryClient.setQueryData<ParentVerificationRecord[]>(registrationsKey, (prev) =>
+          prev?.map((v) => (v.id === fresh.id ? fresh : v)),
+        );
       })
       .catch(() => undefined);
   };
@@ -199,7 +202,7 @@ export const ManageParentVerification = () => {
         { skipSuccessFeedback: true },
       );
       // Reload silently so the success toast is not cleared
-      await loadRegistrations(true);
+      await refreshRegistrations();
       closeVerification();
       if (nextStatus === "VERIFIED") {
         showSuccess("Registration approved. A confirmation email is being sent to the parent.");
@@ -227,7 +230,7 @@ export const ManageParentVerification = () => {
     setSubmittingState("revoking");
     try {
       await parentsApi.revokeRegistration(selectedVerification.id, modalRemarks.trim());
-      await loadRegistrations(true);
+      await refreshRegistrations();
       closeVerification();
       showSuccess("Verification revoked. A notification email is being sent to the parent.");
     } catch (error) {
@@ -311,7 +314,7 @@ export const ManageParentVerification = () => {
                 </label>
                 <button
                   type="button"
-                  onClick={() => void loadRegistrations()}
+                  onClick={() => void registrationsQuery.refetch()}
                   className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 flex items-center gap-2"
                   disabled={isLoading}
                 >

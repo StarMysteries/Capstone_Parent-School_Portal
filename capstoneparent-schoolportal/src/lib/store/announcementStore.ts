@@ -1,9 +1,8 @@
 import { create } from "zustand";
-import type { AnnouncementPostItem } from "@/components/staff/AnnouncementPostFeed";
+import { queryClient } from "../queryClient";
 import { useApiFeedbackStore } from "./apiFeedbackStore";
 import {
   createAnnouncement,
-  getAnnouncements,
   updateAnnouncement,
 } from "@/lib/api/announcementsApi";
 import type { AnnouncementCategory } from "@/lib/announcementPosts";
@@ -26,25 +25,7 @@ type UpdateAnnouncementInput = {
   removeFileIds?: number[];
 };
 
-const EMPTY_POSTS: Record<AnnouncementCategory, AnnouncementPostItem[]> = {
-  general: [],
-  staffs: [],
-  memorandum: [],
-};
-
-const EMPTY_LOADING: Record<AnnouncementCategory, boolean> = {
-  general: false,
-  staffs: false,
-  memorandum: false,
-};
-
-const EMPTY_LOADED: Record<AnnouncementCategory, boolean> = {
-  general: false,
-  staffs: false,
-  memorandum: false,
-};
-
-const getBackendType = (
+export const getBackendType = (
   category: AnnouncementCategory,
 ): "General" | "Staff_only" | "Memorandum" => {
   switch (category) {
@@ -72,75 +53,19 @@ const getErrorMessage = (
 
 interface AnnouncementStore {
   viewCategory: AnnouncementCategory;
-  postsByCategory: Record<AnnouncementCategory, AnnouncementPostItem[]>;
-  loadingByCategory: Record<AnnouncementCategory, boolean>;
-  loadedByCategory: Record<AnnouncementCategory, boolean>;
   setViewCategory: (category: AnnouncementCategory) => void;
-  fetchPosts: (category: AnnouncementCategory, force?: boolean) => Promise<void>;
   createPost: (data: CreateAnnouncementInput) => Promise<void>;
   updatePost: (data: UpdateAnnouncementInput) => Promise<void>;
 }
 
-export const useAnnouncementStore = create<AnnouncementStore>((set, get) => ({
+// Reads live in useAnnouncementPosts (useQuery); every write marks all announcement lists stale.
+const invalidateAnnouncements = () =>
+  queryClient.invalidateQueries({ queryKey: ["announcements"] });
+
+export const useAnnouncementStore = create<AnnouncementStore>((set) => ({
   viewCategory: "general",
-  postsByCategory: EMPTY_POSTS,
-  loadingByCategory: EMPTY_LOADING,
-  loadedByCategory: EMPTY_LOADED,
 
   setViewCategory: (category) => set({ viewCategory: category }),
-
-  fetchPosts: async (category, force = false) => {
-    const isLoading = get().loadingByCategory[category];
-    const isLoaded = get().loadedByCategory[category];
-
-    if (isLoading || (!force && isLoaded)) {
-      return;
-    }
-
-    set((state) => ({
-      loadingByCategory: {
-        ...state.loadingByCategory,
-        [category]: true,
-      },
-    }));
-
-    try {
-      const response = await getAnnouncements({
-        limit: 50,
-        type: getBackendType(category),
-      });
-
-      set((state) => ({
-        postsByCategory: {
-          ...state.postsByCategory,
-          [category]: response.data || [],
-        },
-        loadingByCategory: {
-          ...state.loadingByCategory,
-          [category]: false,
-        },
-        loadedByCategory: {
-          ...state.loadedByCategory,
-          [category]: true,
-        },
-      }));
-    } catch (error) {
-      const message = getErrorMessage(
-        error,
-        "Failed to load announcements.",
-      );
-
-      set((state) => ({
-        loadingByCategory: {
-          ...state.loadingByCategory,
-          [category]: false,
-        },
-      }));
-      useApiFeedbackStore.getState().showError(message);
-
-      throw error;
-    }
-  },
 
   createPost: async (data) => {
     try {
@@ -151,7 +76,7 @@ export const useAnnouncementStore = create<AnnouncementStore>((set, get) => ({
         attachments: (data.files || []).map((file) => file.file),
       });
 
-      await get().fetchPosts(data.category, true);
+      await invalidateAnnouncements();
     } catch (error) {
       useApiFeedbackStore.getState().showError(
         getErrorMessage(error, "Failed to create announcement.")
@@ -161,10 +86,6 @@ export const useAnnouncementStore = create<AnnouncementStore>((set, get) => ({
   },
 
   updatePost: async (data) => {
-    const existingCategory = Object.entries(get().postsByCategory).find(([, posts]) =>
-      posts.some((post) => post.announcement_id === data.announcementId),
-    )?.[0] as AnnouncementCategory | undefined;
-
     try {
       await updateAnnouncement(data.announcementId, {
         announcement_title: data.title,
@@ -177,10 +98,7 @@ export const useAnnouncementStore = create<AnnouncementStore>((set, get) => ({
           : {}),
       });
 
-      await get().fetchPosts(data.category, true);
-      if (existingCategory && existingCategory !== data.category) {
-        await get().fetchPosts(existingCategory, true);
-      }
+      await invalidateAnnouncements();
     } catch (error) {
       useApiFeedbackStore.getState().showError(
         getErrorMessage(error, "Failed to update announcement.")

@@ -174,4 +174,11 @@ const curriculumsService = {
   },
 };
 
-module.exports = curriculumsService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(curriculumsService, {
+  ns: "curriculums",
+  reads: {"list":60000},
+  pure: [],
+});

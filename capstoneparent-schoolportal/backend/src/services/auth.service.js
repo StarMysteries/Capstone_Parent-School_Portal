@@ -721,4 +721,10 @@ const authService = {
   },
 };
 
-module.exports = authService;
+const { wrapService } = require("../utils/cache");
+
+// Registration/reset write users; the rest never change cached lists, so login traffic keeps the cache.
+module.exports = wrapService(authService, {
+  ns: "auth",
+  pure: ["getCurrentUser", "login", "sendOTP", "verifyOTP", "resendRegistrationOTP", "forgotPassword", "getResetPasswordInfo"],
+});

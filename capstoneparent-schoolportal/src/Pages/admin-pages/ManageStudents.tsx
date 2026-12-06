@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Pencil,
   ChevronLeft,
@@ -22,14 +23,13 @@ import {
   studentsApi,
   type StudentPayload,
 } from "@/lib/api/studentsApi";
-import type {
-  GradeLevel,
-  PaginationMeta,
-  StudentRecord,
-  StudentStatus,
-} from "@/lib/api/types";
+import type { StudentRecord, StudentStatus } from "@/lib/api/types";
 import { useAuthStore } from "@/lib/store/authStore";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { invalidateSchoolData } from "@/lib/queryKeys.school";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 
 type FormErrors = Partial<Record<keyof StudentFormData, string>>;
 
@@ -97,26 +97,16 @@ export const ManageStudents = () => {
   const canEditStudents = canManageStudents;
   const canBatchAddStudents = canManageStudents;
 
-  const [students, setStudents] = useState<StudentRecord[]>([]);
-  const [gradeLevels, setGradeLevels] = useState<GradeLevel[]>([]);
-  const [pagination, setPagination] = useState<PaginationMeta>({
-    total: 0,
-    page: 1,
-    limit: ITEMS_PER_PAGE,
-    totalPages: 0,
-  });
-  const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
   const [isDownloadingList, setIsDownloadingList] = useState(false);
-  const { clearFeedback } = useApiFeedbackStore();
+  const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [gradeLevelFilter, setGradeLevelFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [schoolYearFilter, setSchoolYearFilter] = useState("all");
-  const [schoolYears, setSchoolYears] = useState<number[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
@@ -137,69 +127,55 @@ export const ManageStudents = () => {
   const [editingStudent, setEditingStudent] = useState<StudentRecord | null>(
     null,
   );
-  const requestRef = useRef(0);
 
-  const loadStudents = async (page = currentPage) => {
-    const requestId = ++requestRef.current;
-    setIsLoading(true);
-    clearFeedback();
-
-    try {
-      const status =
-        statusFilter !== "all" ? (statusFilter as StudentStatus) : undefined;
-      const gradeLevelId =
-        gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined;
-
-      const response = await studentsApi.getAll({
-        page,
-        limit: ITEMS_PER_PAGE,
-        status,
-        grade_level: gradeLevelId,
-        syear_start: schoolYearFilter !== "all" ? Number(schoolYearFilter) : undefined,
-        search: debouncedSearchQuery || undefined,
-        group_by_lrn: true,
-      });
-
-      if (requestId !== requestRef.current) return;
-
-      setStudents(response.data);
-      setPagination(response.pagination);
-    } catch (err) {
-      if (requestId !== requestRef.current) return;
-      showError(
-        err instanceof Error ? err.message : "Failed to fetch students",
-      );
-    } finally {
-      if (requestId === requestRef.current) {
-        setIsLoading(false);
-      }
-    }
+  const studentParams = {
+    page: currentPage,
+    limit: ITEMS_PER_PAGE,
+    status: statusFilter !== "all" ? (statusFilter as StudentStatus) : undefined,
+    grade_level: gradeLevelFilter !== "all" ? Number(gradeLevelFilter) : undefined,
+    syear_start: schoolYearFilter !== "all" ? Number(schoolYearFilter) : undefined,
+    search: debouncedSearchQuery || undefined,
+    group_by_lrn: true,
   };
 
-  useEffect(() => {
-    const loadPageData = async () => {
-      try {
-        const [gradeLevelsResponse, schoolYearsResponse] = await Promise.all([
-          studentsApi.getGradeLevels(),
-          studentsApi.getSchoolYears(),
-        ]);
-        setGradeLevels(gradeLevelsResponse.data);
-        setSchoolYears(schoolYearsResponse.data);
-      } catch (err) {
-        showError(
-          err instanceof Error
-            ? err.message
-            : "Failed to fetch student form options",
-        );
-      }
-    };
+  const studentsQuery = useQuery({
+    queryKey: adminKeys.students(studentParams),
+    queryFn: () => studentsApi.getAll(studentParams),
+    placeholderData: keepPreviousData,
+  });
+  const gradeLevelsQuery = useQuery({
+    queryKey: adminKeys.gradeLevels(),
+    queryFn: () => studentsApi.getGradeLevels(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const schoolYearsQuery = useQuery({
+    queryKey: adminKeys.schoolYears(),
+    queryFn: () => studentsApi.getSchoolYears(),
+    staleTime: REFERENCE_STALE_MS,
+  });
 
-    loadPageData();
-  }, []);
+  const students = studentsQuery.data?.data ?? [];
+  const pagination = studentsQuery.data?.pagination ?? {
+    total: 0,
+    page: 1,
+    limit: ITEMS_PER_PAGE,
+    totalPages: 0,
+  };
+  const gradeLevels = gradeLevelsQuery.data?.data ?? [];
+  const schoolYears = schoolYearsQuery.data?.data ?? [];
+  const isLoading = studentsQuery.isFetching;
 
-  useEffect(() => {
-    loadStudents(currentPage);
-  }, [currentPage, gradeLevelFilter, statusFilter, schoolYearFilter, debouncedSearchQuery]);
+  useQueryErrorFeedback(studentsQuery.error, "Failed to fetch students");
+  useQueryErrorFeedback(
+    gradeLevelsQuery.error ?? schoolYearsQuery.error,
+    "Failed to fetch student form options",
+  );
+
+  const refreshStudents = () =>
+    Promise.all([
+      invalidateSchoolData(queryClient),
+      queryClient.invalidateQueries({ queryKey: ["schoolYears"] }),
+    ]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -299,7 +275,7 @@ export const ManageStudents = () => {
       await studentsApi.create(toPayload());
       setIsAddModalOpen(false);
       resetForm();
-      await loadStudents(currentPage);
+      await refreshStudents();
     } catch {
     } finally {
       setIsSubmitting(false);
@@ -341,7 +317,7 @@ export const ManageStudents = () => {
       setIsEditModalOpen(false);
       setEditingStudent(null);
       resetForm();
-      await loadStudents(currentPage);
+      await refreshStudents();
     } catch {
     } finally {
       setIsSubmitting(false);
@@ -352,7 +328,7 @@ export const ManageStudents = () => {
     setIsSubmitting(true);
     try {
       const response = await studentsApi.import(file);
-      await loadStudents(1);
+      await refreshStudents();
       setCurrentPage(1);
       return response;
     } catch (err) {

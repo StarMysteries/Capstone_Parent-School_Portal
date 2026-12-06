@@ -1,4 +1,5 @@
 const { Prisma } = require("@prisma/client");
+const { clampLimit } = require("../utils/pagination");
 const prisma = require("../config/database");
 const { toUpperCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
@@ -1274,8 +1275,8 @@ const fetchImportedAttendanceRecords = (touchedStudentIds) => {
 
 const classesService = {
   async getAllClasses({ page, limit, school_year, grade_level, user }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (school_year) {
@@ -1345,8 +1346,8 @@ const classesService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -2249,8 +2250,8 @@ const classesService = {
   },
 
   async getAllSubjects({ page = 1, limit = 10 } = {}) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const [subjects, total] = await Promise.all([
       prisma.subjectRecord.findMany({
@@ -2280,8 +2281,8 @@ const classesService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -3026,4 +3027,11 @@ const classesService = {
   },
 };
 
-module.exports = classesService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(classesService, {
+  ns: "classes",
+  reads: {"getAllClasses":30000,"getTeacherClasses":30000,"getTeacherSubjects":30000,"getAllSections":300000,"getAllGradeLevels":600000,"getClassById":30000,"getAvailableSubjectsForClass":30000,"getClassSubjects":30000,"getClassSchedule":30000,"getAllSubjects":30000,"getGradeHistory":30000,"getQuarterlyAverages":30000},
+  pure: ["authorizeClassAdviser","authorizeSubjectRoster","authorizeClassImport","authorizeClassGradeImport","authorizeSubjectImport","getClassTemplateData","getSubjectTemplateData","exportAllQuartersGrades"],
+});

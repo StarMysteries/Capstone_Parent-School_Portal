@@ -1,12 +1,12 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import type { ClassItem, SubjectItem, Student, SectionItem, TeacherItem, GradeLevelItem } from '@/Pages/principal-pages/types';
-import { 
-  fetchClasses, 
-  fetchSubjects, 
+import { useState, useMemo, useCallback } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  fetchClasses,
+  fetchSubjects,
   fetchStudents,
   fetchSections,
   fetchGradeLevels,
-  fetchTeachers
+  fetchTeachers,
 } from '@/Pages/principal-pages/services/api';
 import {
   filterClasses,
@@ -15,105 +15,90 @@ import {
   getStudentCountByClass,
   getStudentsForClass,
 } from '@/Pages/principal-pages/utils/filters';
+import { REFERENCE_STALE_MS } from '@/lib/queryClient';
+import { schoolKeys, invalidateSchoolData } from '@/lib/queryKeys.school';
+
+const CLASS_LIMIT = 10;
+const STUDENT_LIMIT = 100;
+const SUBJECT_LIMIT = 100;
+const EMPTY: never[] = [];
 
 export const useClassData = () => {
-  // Loading states
-  const [isLoadingClasses, setIsLoadingClasses] = useState(false);
-  const [isLoadingSubjects, setIsLoadingSubjects] = useState(false);
-  const [isLoadingStudents, setIsLoadingStudents] = useState(false);
-  const [isLoadingSections, setIsLoadingSections] = useState(false);
-  const [isLoadingGradeLevels, setIsLoadingGradeLevels] = useState(false);
-  const [isLoadingTeachers, setIsLoadingTeachers] = useState(false);
+  const queryClient = useQueryClient();
+  const [classPage, setClassPage] = useState(1);
+  const [subjectPage, setSubjectPage] = useState(1);
+  const [studentParams, setStudentParams] = useState<{ page: number; classId?: number }>({ page: 1 });
 
-  // Data
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
-  const [allStudents, setAllStudents] = useState<Student[]>([]);
-  const [sections, setSections] = useState<SectionItem[]>([]);
-  const [gradeLevels, setGradeLevels] = useState<GradeLevelItem[]>([]);
-  const [teachers, setTeachers] = useState<TeacherItem[]>([]);
+  const classesQ = useQuery({
+    queryKey: schoolKeys.principal.classes({ page: classPage, limit: CLASS_LIMIT }),
+    queryFn: () => fetchClasses(classPage, CLASS_LIMIT),
+    placeholderData: keepPreviousData,
+  });
+  const subjectsQ = useQuery({
+    queryKey: schoolKeys.principal.subjects({ page: subjectPage, limit: SUBJECT_LIMIT }),
+    queryFn: () => fetchSubjects(subjectPage, SUBJECT_LIMIT),
+    placeholderData: keepPreviousData,
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const studentsQ = useQuery({
+    queryKey: schoolKeys.principal.students({ ...studentParams, limit: STUDENT_LIMIT }),
+    queryFn: () => fetchStudents(studentParams.page, STUDENT_LIMIT, studentParams.classId),
+    placeholderData: keepPreviousData,
+  });
+  const sectionsQ = useQuery({
+    queryKey: schoolKeys.principal.sections(),
+    queryFn: fetchSections,
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const gradeLevelsQ = useQuery({
+    queryKey: schoolKeys.principal.gradeLevels(),
+    queryFn: fetchGradeLevels,
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const teachersQ = useQuery({
+    queryKey: schoolKeys.principal.teachers(),
+    queryFn: fetchTeachers,
+    staleTime: REFERENCE_STALE_MS,
+  });
 
-  // Pagination states
-  const [classPagination, setClassPagination] = useState({ page: 1, limit: 10, total: 0 });
-  const [studentPagination, setStudentPagination] = useState({ page: 1, limit: 100, total: 0 });
-  const [subjectPagination, setSubjectPagination] = useState({ page: 1, limit: 100, total: 0 });
+  const classes = classesQ.data?.data ?? EMPTY;
+  const subjects = subjectsQ.data?.data ?? EMPTY;
+  const allStudents = studentsQ.data?.data ?? EMPTY;
+  const sections = sectionsQ.data ?? EMPTY;
+  const gradeLevels = gradeLevelsQ.data ?? EMPTY;
+  const teachers = teachersQ.data ?? EMPTY;
 
-  const loadClasses = useCallback(async (page = 1) => {
-    setIsLoadingClasses(true);
-    const result = await fetchClasses(page, classPagination.limit);
-    setClasses(result.data || []);
-    setClassPagination(prev => ({ ...prev, page: result.pagination.page, total: result.pagination.total }));
-    setIsLoadingClasses(false);
-  }, [classPagination.limit]);
+  const classPagination = {
+    page: classesQ.data?.pagination.page ?? classPage,
+    limit: CLASS_LIMIT,
+    total: classesQ.data?.pagination.total ?? 0,
+  };
+  const studentPagination = {
+    page: studentsQ.data?.pagination.page ?? studentParams.page,
+    limit: STUDENT_LIMIT,
+    total: studentsQ.data?.pagination.total ?? 0,
+  };
+  const subjectPagination = {
+    page: subjectsQ.data?.pagination.page ?? subjectPage,
+    limit: SUBJECT_LIMIT,
+    total: subjectsQ.data?.pagination.total ?? 0,
+  };
 
-  const loadSubjects = useCallback(async (page = 1) => {
-    setIsLoadingSubjects(true);
-    const result = await fetchSubjects(page, subjectPagination.limit);
-    setSubjects(result.data || []);
-    setSubjectPagination(prev => ({ ...prev, page: result.pagination.page, total: result.pagination.total }));
-    setIsLoadingSubjects(false);
-  }, [subjectPagination.limit]);
-
-  const loadStudents = useCallback(async (page = 1, classId?: number) => {
-    setIsLoadingStudents(true);
-    const result = await fetchStudents(page, studentPagination.limit, classId);
-    setAllStudents(result.data || []);
-    setStudentPagination(prev => ({ ...prev, page: result.pagination.page, total: result.pagination.total }));
-    setIsLoadingStudents(false);
-  }, [studentPagination.limit]);
-
-  const loadSections = useCallback(async () => {
-    setIsLoadingSections(true);
-    const data = await fetchSections();
-    setSections(data || []);
-    setIsLoadingSections(false);
-  }, []);
-
-  const loadGradeLevels = useCallback(async () => {
-    setIsLoadingGradeLevels(true);
-    const data = await fetchGradeLevels();
-    setGradeLevels(data || []);
-    setIsLoadingGradeLevels(false);
-  }, []);
-
-  const loadTeachers = useCallback(async () => {
-    setIsLoadingTeachers(true);
-    const data = await fetchTeachers();
-    setTeachers(data || []);
-    setIsLoadingTeachers(false);
-  }, []);
-
-  // Load data on mount
-  useEffect(() => {
-    loadClasses();
-    loadSubjects();
-    loadStudents();
-    loadSections();
-    loadGradeLevels();
-    loadTeachers();
-  }, [loadClasses, loadSubjects, loadStudents, loadSections, loadGradeLevels, loadTeachers]);
-
-  // Calculate student counts (defensive check)
   const studentCountByClass = useMemo(
-    () => {
-      if (!Array.isArray(allStudents)) return {};
-      return getStudentCountByClass(allStudents);
-    },
+    () => (Array.isArray(allStudents) ? getStudentCountByClass(allStudents) : {}),
     [allStudents]
   );
 
-  // Reload functions
-  const reloadClasses = async () => {
-    await loadClasses(classPagination.page);
-  };
+  // Changing the page/filter changes the query key; the query refetches by itself.
+  const loadClasses = useCallback(async (page = 1) => setClassPage(page), []);
+  const loadSubjects = useCallback(async (page = 1) => setSubjectPage(page), []);
+  const loadStudents = useCallback(
+    async (page = 1, classId?: number) => setStudentParams({ page, classId }),
+    []
+  );
 
-  const reloadSubjects = async () => {
-    await loadSubjects(subjectPagination.page);
-  };
-
-  const reloadStudents = async () => {
-    await loadStudents(studentPagination.page);
-  };
+  // Writes cross-affect classes, subjects, students, curriculums, so every reload over-invalidates.
+  const reloadAll = () => invalidateSchoolData(queryClient).then(() => undefined);
 
   return {
     classes,
@@ -122,12 +107,12 @@ export const useClassData = () => {
     sections,
     gradeLevels,
     teachers,
-    isLoadingClasses,
-    isLoadingSubjects,
-    isLoadingStudents,
-    isLoadingSections,
-    isLoadingGradeLevels,
-    isLoadingTeachers,
+    isLoadingClasses: classesQ.isFetching,
+    isLoadingSubjects: subjectsQ.isFetching,
+    isLoadingStudents: studentsQ.isFetching,
+    isLoadingSections: sectionsQ.isFetching,
+    isLoadingGradeLevels: gradeLevelsQ.isFetching,
+    isLoadingTeachers: teachersQ.isFetching,
     studentCountByClass,
     classPagination,
     studentPagination,
@@ -139,9 +124,9 @@ export const useClassData = () => {
     loadClasses,
     loadStudents,
     loadSubjects,
-    reloadClasses,
-    reloadSubjects,
-    reloadStudents,
-    reloadSections: loadSections,
+    reloadClasses: reloadAll,
+    reloadSubjects: reloadAll,
+    reloadStudents: reloadAll,
+    reloadSections: reloadAll,
   };
 };

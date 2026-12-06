@@ -1,4 +1,5 @@
 const prisma = require('../config/database');
+const { clampLimit } = require("../utils/pagination");
 const usersService = require("./users.service");
 const { deleteOrphanedFiles } = require("../utils/supabaseStorage");
 
@@ -25,8 +26,8 @@ const announcementsService = {
       throw new Error('Invalid limit number');
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
 
@@ -82,8 +83,8 @@ const announcementsService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit))
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit))
       }
     };
   },
@@ -404,4 +405,11 @@ const announcementsService = {
   }
 };
 
-module.exports = announcementsService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(announcementsService, {
+  ns: "announcements",
+  reads: {"getAllAnnouncements":300000,"getAnnouncementById":300000},
+  pure: [],
+});

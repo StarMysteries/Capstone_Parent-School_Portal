@@ -39,6 +39,8 @@ model User {
   roles                  UserRole_Model[]
   trusted_devices        UserTrustedDevice[]
 
+  @@index([account_status])
+  @@index([created_at])
   @@map("users")
 }
 
@@ -52,6 +54,7 @@ model UserOTPCode {
   created_at DateTime @default(now())
   user       User     @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
 
+  @@index([user_id])
   @@map("user_otp_codes")
 }
 
@@ -63,6 +66,7 @@ model UserTrustedDevice {
   created_at   DateTime @default(now())
   user         User     @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
 
+  @@index([user_id])
   @@map("user_trusted_devices")
 }
 
@@ -76,6 +80,7 @@ model UserPasswordResetToken {
   user       User     @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
 
   @@index([token])
+  @@index([user_id])
   @@map("user_password_reset_tokens")
 }
 
@@ -100,6 +105,8 @@ model Announcement {
   user               User               @relation(fields: [announced_by], references: [user_id])
 
   @@index([announced_by, created_at])
+  @@index([created_at])
+  @@index([announcement_type, created_at])
   @@map("announcements")
 }
 
@@ -200,6 +207,8 @@ model Student {
   @@index([lrn_number])
   @@index([status, gl_id, syear_start])
   @@index([created_at])
+  @@index([gl_id])
+  @@index([syear_start])
   @@map("students")
 }
 
@@ -219,6 +228,7 @@ model ParentRegistration {
 
   @@index([parent_id, status])
   @@index([verified_by])
+  @@index([status, submitted_at])
   @@map("parent_registrations")
 }
 
@@ -350,6 +360,7 @@ model GradeLevelSubject {
 
   @@unique([curriculum, gl_id, subject_id])
   @@index([subject_id, gl_id])
+  @@index([gl_id])
   @@map("grade_level_subjects")
 }
 
@@ -480,6 +491,7 @@ model LearningMaterial {
   @@index([item_type, category_id, gl_id])
   @@index([uploaded_by])
   @@index([subject_id])
+  @@index([gl_id])
   @@map("learning_materials")
 }
 
@@ -496,6 +508,7 @@ model MaterialCopy {
   @@unique([item_id, copy_code])
   @@index([item_id])
   @@index([copy_code])
+  @@index([status])
   @@map("material_copies")
 }
 
@@ -517,6 +530,7 @@ model MaterialBorrowRecord {
   @@index([student_id])
   @@index([user_id])
   @@index([returned_at, due_at])
+  @@index([borrowed_at])
   @@map("material_borrow_records")
 }
 

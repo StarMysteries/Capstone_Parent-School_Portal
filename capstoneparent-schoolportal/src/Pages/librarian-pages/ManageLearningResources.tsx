@@ -13,15 +13,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
 import { Pager } from "@/components/librarian/CopyPager";
 import { useFilterPage } from "@/hooks/useFilterPage";
-import type { LearningMaterial, LibraryCategory } from "@/lib/api/types";
+import type { LearningMaterial } from "@/lib/api/types";
 import { assignableCategories, formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
 
 import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
+const EMPTY_MATERIALS: LearningMaterial[] = [];
+
 export const ManageLearningResources = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -30,31 +35,20 @@ export const ManageLearningResources = () => {
   const [isEditLearningResourceModalOpen, setIsEditLearningResourceModalOpen] = useState(false);
   const [isLearningResourceCopyModalOpen, setIsLearningResourceCopyModalOpen] = useState(false);
   const [selectedResourceId, setSelectedResourceId] = useState<number | null>(null);
-  const [resources, setResources] = useState<LearningMaterial[]>([]);
-  const [categories, setCategories] = useState<LibraryCategory[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  const loadResources = async () => {
-    setResources(await libraryApi.getEveryMaterial("Learning_Resource"));
-  };
-
-  const loadPageData = async () => {
-    setLoading(true);
-    try {
-      const [resourcesResponse, categoriesResponse] = await Promise.all([
-        libraryApi.getEveryMaterial("Learning_Resource"),
-        libraryApi.getAllCategories(),
-      ]);
-      setResources(resourcesResponse);
-      setCategories(categoriesResponse.data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadPageData();
-  }, []);
+  const queryClient = useQueryClient();
+  const resourcesQuery = useQuery({
+    queryKey: libraryKeys.materials("Learning_Resource"),
+    queryFn: () => libraryApi.getEveryMaterial("Learning_Resource"),
+  });
+  const categoriesQuery = useQuery({
+    queryKey: libraryKeys.categories(),
+    queryFn: () => libraryApi.getAllCategories(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const resources = resourcesQuery.data ?? EMPTY_MATERIALS;
+  const categories = categoriesQuery.data?.data ?? [];
+  const loading = resourcesQuery.isLoading || categoriesQuery.isLoading;
 
   const filteredResources = resources.filter((resource) => {
     const matchesSearch = resource.item_name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -80,7 +74,7 @@ export const ManageLearningResources = () => {
       gl_id: newResource.gl_id,
       item_type: "Learning_Resource",
     });
-    await loadResources();
+    await invalidateLibrary(queryClient);
   };
 
   const selectedResource = resources.find(
@@ -108,12 +102,12 @@ export const ManageLearningResources = () => {
       category_id: updatedResource.category_id,
       gl_id: updatedResource.gl_id,
     });
-    await loadResources();
+    await invalidateLibrary(queryClient);
   };
 
   const handleMaterialUpdated = async (updatedMaterial: LearningMaterial) => {
-    setResources((current) =>
-      current.map((resource) =>
+    queryClient.setQueryData<LearningMaterial[]>(libraryKeys.materials("Learning_Resource"), (current) =>
+      current?.map((resource) =>
         resource.item_id === updatedMaterial.item_id ? updatedMaterial : resource,
       ),
     );

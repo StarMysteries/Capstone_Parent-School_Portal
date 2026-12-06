@@ -13,15 +13,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
 import { Pager } from "@/components/librarian/CopyPager";
 import { useFilterPage } from "@/hooks/useFilterPage";
-import type { LearningMaterial, LibraryCategory, LibrarySubject } from "@/lib/api/types";
+import type { LearningMaterial } from "@/lib/api/types";
 import { defaultBookCategoryId, formatGradeLevel, GRADE_LEVELS, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { Loader } from "@/components/ui/Loader";
 
 import { BTN_DANGER, BTN_PAGE, BTN_PRIMARY, ICON_BTN, INPUT_CLS, LIST_ROW, SELECT_TRIGGER } from "@/components/librarian/styles";
+const EMPTY_MATERIALS: LearningMaterial[] = [];
+
 export const ManageBooks = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
@@ -30,34 +35,26 @@ export const ManageBooks = () => {
   const [isEditBookModalOpen, setIsEditBookModalOpen] = useState(false);
   const [isBookCopyModalOpen, setIsBookCopyModalOpen] = useState(false);
   const [selectedBookId, setSelectedBookId] = useState<number | null>(null);
-  const [books, setBooks] = useState<LearningMaterial[]>([]);
-  const [subjects, setSubjects] = useState<LibrarySubject[]>([]);
-  const [categories, setCategories] = useState<LibraryCategory[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  const loadBooks = async () => {
-    setBooks(await libraryApi.getEveryMaterial("Book"));
-  };
-
-  const loadPageData = async () => {
-    setLoading(true);
-    try {
-      const [booksResponse, subjectsResponse, categoriesResponse] = await Promise.all([
-        libraryApi.getEveryMaterial("Book"),
-        libraryApi.getAllSubjects(),
-        libraryApi.getAllCategories(),
-      ]);
-      setBooks(booksResponse);
-      setSubjects(subjectsResponse.data);
-      setCategories(categoriesResponse.data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadPageData();
-  }, []);
+  const queryClient = useQueryClient();
+  const booksQuery = useQuery({
+    queryKey: libraryKeys.materials("Book"),
+    queryFn: () => libraryApi.getEveryMaterial("Book"),
+  });
+  const subjectsQuery = useQuery({
+    queryKey: libraryKeys.subjects(),
+    queryFn: () => libraryApi.getAllSubjects(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const categoriesQuery = useQuery({
+    queryKey: libraryKeys.categories(),
+    queryFn: () => libraryApi.getAllCategories(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const books = booksQuery.data ?? EMPTY_MATERIALS;
+  const subjects = subjectsQuery.data?.data ?? [];
+  const categories = categoriesQuery.data?.data ?? [];
+  const loading = booksQuery.isLoading || subjectsQuery.isLoading || categoriesQuery.isLoading;
 
   const filteredBooks = books.filter((book) => {
     const matchesSearch = book.item_name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -92,7 +89,7 @@ export const ManageBooks = () => {
       subject_id: newBook.subject_id,
       gl_id: newBook.gl_id,
     });
-    await loadBooks();
+    await invalidateLibrary(queryClient);
   };
 
   const selectedBook = books.find((book) => book.item_id === selectedBookId);
@@ -120,12 +117,12 @@ export const ManageBooks = () => {
       subject_id: updatedBook.subject_id,
       gl_id: updatedBook.gl_id,
     });
-    await loadBooks();
+    await invalidateLibrary(queryClient);
   };
 
   const handleMaterialUpdated = async (updatedMaterial: LearningMaterial) => {
-    setBooks((current) =>
-      current.map((book) =>
+    queryClient.setQueryData<LearningMaterial[]>(libraryKeys.materials("Book"), (current) =>
+      current?.map((book) =>
         book.item_id === updatedMaterial.item_id ? updatedMaterial : book,
       ),
     );

@@ -138,4 +138,11 @@ const predefinedSubjectsService = {
   },
 };
 
-module.exports = predefinedSubjectsService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(predefinedSubjectsService, {
+  ns: "predefined-subjects",
+  reads: {"getAllSubjects":600000,"getArchivedSubjects":600000},
+  pure: [],
+});

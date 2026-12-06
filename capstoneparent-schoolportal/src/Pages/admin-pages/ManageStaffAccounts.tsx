@@ -1,4 +1,5 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
 import { NavbarAdmin } from "../../components/admin/NavbarAdmin";
 import { Button } from "../../components/ui/button";
@@ -9,6 +10,10 @@ import { authApi, usersApi, type AuthUser } from "@/lib/api";
 import { useAuthStore } from "@/lib/store/authStore";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { wasFeedbackShown } from "@/lib/api/base";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
+
+const EMPTY_STAFF: Staff[] = [];
 
 interface Staff {
   id: number;
@@ -29,7 +34,7 @@ const NAME_PATTERN = /^[\p{L}][\p{L}\s.'-]*$/u;
 
 export const ManageStaffAccounts = () => {
   const currentUserId = useAuthStore((s) => s.user?.userId);
-  const [staffList, setStaffList] = useState<Staff[]>([]);
+  const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -51,7 +56,6 @@ export const ManageStaffAccounts = () => {
   });
 
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [isAddingStaff, setIsAddingStaff] = useState(false);
   const [generatedTemporaryPassword, setGeneratedTemporaryPassword] = useState("");
 
@@ -151,9 +155,7 @@ export const ManageStaffAccounts = () => {
     };
   };
 
-  const fetchStaffAccounts = useCallback(async () => {
-    setIsLoading(true);
-    try {
+  const fetchStaffList = async (): Promise<Staff[]> => {
       const [teachers, admins, librarians, principals] =
         await Promise.all([
           usersApi.list({ role: "Teacher", limit: 1000 }),
@@ -189,15 +191,25 @@ export const ManageStaffAccounts = () => {
         });
       });
 
-      setStaffList(Array.from(merged.values()));
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      return Array.from(merged.values());
+  };
 
-  useEffect(() => {
-    void fetchStaffAccounts();
-  }, [fetchStaffAccounts]);
+  const staffQuery = useQuery({
+    queryKey: adminKeys.staff(),
+    queryFn: fetchStaffList,
+    placeholderData: keepPreviousData,
+  });
+  const staffList = staffQuery.data ?? EMPTY_STAFF;
+  const isLoading = staffQuery.isFetching;
+  useQueryErrorFeedback(staffQuery.error, "Failed to load faculty accounts");
+
+  // Staff role changes also affect teacher pickers elsewhere, so over-invalidate.
+  const fetchStaffAccounts = () =>
+    Promise.all(
+      [["staff"], ["users"], ["teachers"]].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
 
   const toggleRole = (role: string) => {
     setSelectedRoles((prev) =>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import {
   AnnouncementPostFeed,
@@ -10,6 +10,7 @@ import { getAuthUser } from "@/lib/auth";
 import type { AnnouncementCategory } from "@/lib/announcementPosts";
 import type { UserRole } from "@/lib/store/authStore";
 import { useAnnouncementStore } from "@/lib/store/announcementStore";
+import { useAnnouncementPosts } from "@/hooks/useAnnouncementPosts";
 
 /** School staff (excludes parents). Used for announcement type toggle and create/edit. */
 const SCHOOL_STAFF_ROLES: UserRole[] = [
@@ -41,11 +42,6 @@ export const Announcements = () => {
   const {
     viewCategory,
     setViewCategory,
-    postsByCategory,
-    loadingByCategory,
-    fetchPosts,
-    createPost,
-    updatePost,
   } = useAnnouncementStore();
 
   const effectiveCategory: AnnouncementCategory = isSchoolStaff
@@ -58,9 +54,7 @@ export const Announcements = () => {
     null,
   );
 
-  useEffect(() => {
-    fetchPosts(effectiveCategory).catch(() => undefined);
-  }, [effectiveCategory, fetchPosts]);
+  const { posts, isLoading, createPost, updatePost } = useAnnouncementPosts(effectiveCategory);
 
   const handleCreate = async (data: {
     title: string;
@@ -96,9 +90,6 @@ export const Announcements = () => {
     },
     [authUser],
   );
-
-  const posts = postsByCategory[effectiveCategory];
-  const isLoading = loadingByCategory[effectiveCategory];
 
   return (
     <div className="min-h-screen bg-white">

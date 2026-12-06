@@ -31,6 +31,8 @@ import {
   uploadSubjectGradeSheet,
 } from './services/fileService';
 import { fetchStudentById } from './services/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { invalidateSchoolData } from '@/lib/queryKeys.school';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 import type { ImportSummaryData } from '@/lib/importSummary';
 import { resolveImportSummary } from '@/lib/importSummary';
@@ -86,6 +88,7 @@ export const ClassList = () => {
     getStudentsForClass,
     loadStudents,
   } = useClassData();
+  const queryClient = useQueryClient();
 
   // Section names offered for a grade filter: that grade's sections plus legacy
   // sections without a grade. All unique names when no grade is selected.
@@ -271,10 +274,10 @@ export const ClassList = () => {
       
       if (activeTab === 'subject' && selectedSubject) {
         response = await uploadSubjectGradeSheet(selectedSubject.srecord_id, file);
-        loadStudents(selectedSubject.classListIds?.[0]);
+        await invalidateSchoolData(queryClient);
       } else if (selectedClass) {
         response = await uploadGradeAttendanceWorkbook(selectedClass.clist_id, file);
-        loadStudents(selectedClass.clist_id);
+        await invalidateSchoolData(queryClient);
       } else {
         return;
       }

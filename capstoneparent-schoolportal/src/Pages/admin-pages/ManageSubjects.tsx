@@ -1,50 +1,57 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, AlertTriangle, Loader2, Plus, Search } from "lucide-react";
 import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { CurriculumsPanel } from "@/components/admin/CurriculumsPanel";
-import { subjectsApi, type GradeLevelOption, type ManagedSubject } from "@/lib/api/subjectsApi";
+import { subjectsApi, type ManagedSubject } from "@/lib/api/subjectsApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
+import { adminKeys } from "@/lib/queryKeys.admin";
+import { invalidateSchoolData } from "@/lib/queryKeys.school";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
+
+const EMPTY_SUBJECTS: ManagedSubject[] = [];
 
 export const ManageSubjects = () => {
   const showError = useApiFeedbackStore((state) => state.showError);
   const showSuccess = useApiFeedbackStore((state) => state.showSuccess);
-  const [subjects, setSubjects] = useState<ManagedSubject[]>([]);
-  const [gradeLevels, setGradeLevels] = useState<GradeLevelOption[]>([]);
+  const queryClient = useQueryClient();
   const [newSubjectName, setNewSubjectName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [subjectToArchive, setSubjectToArchive] = useState<ManagedSubject | null>(null);
   const [activeTab, setActiveTab] = useState<"active" | "archived">("active");
   const [pageTab, setPageTab] = useState<"subjects" | "curriculums">("subjects");
-  const [archivedSubjects, setArchivedSubjects] = useState<ManagedSubject[]>([]);
   const [showAddSubjectConfirm, setShowAddSubjectConfirm] = useState(false);
 
-  const loadData = async () => {
-    setIsLoading(true);
-    try {
-      const [subjectsResponse, gradeLevelsResponse, archivedSubjectsResponse] = await Promise.all([
-        subjectsApi.getAllSubjects(),
-        subjectsApi.getGradeLevels(),
-        subjectsApi.getArchivedSubjects(),
-      ]);
-
-      setSubjects(subjectsResponse.data);
-      setGradeLevels(gradeLevelsResponse.data);
-      setArchivedSubjects(archivedSubjectsResponse.data);
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Failed to load subjects");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
+  const subjectsQuery = useQuery({
+    queryKey: adminKeys.subjects(false),
+    queryFn: () => subjectsApi.getAllSubjects(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const archivedQuery = useQuery({
+    queryKey: adminKeys.subjects(true),
+    queryFn: () => subjectsApi.getArchivedSubjects(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const gradeLevelsQuery = useQuery({
+    queryKey: adminKeys.gradeLevels(),
+    queryFn: () => subjectsApi.getGradeLevels(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const subjects = subjectsQuery.data?.data ?? EMPTY_SUBJECTS;
+  const archivedSubjects = archivedQuery.data?.data ?? EMPTY_SUBJECTS;
+  const gradeLevels = gradeLevelsQuery.data?.data ?? [];
+  const isLoading =
+    subjectsQuery.isFetching || archivedQuery.isFetching || gradeLevelsQuery.isFetching;
+  useQueryErrorFeedback(
+    subjectsQuery.error ?? archivedQuery.error ?? gradeLevelsQuery.error,
+    "Failed to load subjects",
+  );
+  const loadData = () => invalidateSchoolData(queryClient);
 
   const libraryFilteredSubjects = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();

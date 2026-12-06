@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { fetchQuarterlyAverages, type QuarterlyAverageRow } from './services/api';
+import { useQuery } from '@tanstack/react-query';
+import { useUserScope, schoolKeys } from '@/lib/queryKeys.school';
+import { fetchQuarterlyAverages } from './services/api';
 import { usePagination } from './hooks/usePagination';
 import { TablePager } from './TablePager';
 
@@ -7,23 +8,18 @@ const QUARTERS = ['q1', 'q2', 'q3', 'q4'] as const;
 const HEADERS = ['LRN', 'Student Name', 'Q1', 'Q2', 'Q3', 'Q4'];
 
 export const QuarterlyAverages = ({ classId }: { classId: number }) => {
-  const [result, setResult] = useState<{ classId: number; rows: QuarterlyAverageRow[]; error?: string }>();
+  const scope = useUserScope();
+  const { data, error, isPending } = useQuery({
+    queryKey: schoolKeys.teacher.quarterlyAverages(scope, { classId }),
+    queryFn: () => fetchQuarterlyAverages(classId),
+    enabled: scope.userId !== null,
+  });
+  const rows = data ?? [];
 
-  useEffect(() => {
-    let active = true;
-    fetchQuarterlyAverages(classId)
-      .then((rows) => active && setResult({ classId, rows }))
-      .catch((error: Error) => active && setResult({ classId, rows: [], error: error.message }));
-    return () => {
-      active = false;
-    };
-  }, [classId]);
-
-  const current = result?.classId === classId ? result : undefined;
-  const pager = usePagination(current?.rows ?? [], String(classId));
-  const message = !current
+  const pager = usePagination(rows, String(classId));
+  const message = isPending
     ? 'Loading students...'
-    : current.error || (current.rows.length === 0 ? 'No students found for this class' : '');
+    : error?.message || (rows.length === 0 ? 'No students found for this class' : '');
 
   return (
     <div className="bg-white rounded-lg border border-gray-200">

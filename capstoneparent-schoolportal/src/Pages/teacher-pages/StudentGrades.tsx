@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useUserScope } from '@/lib/queryKeys.school';
 import { Modal } from '@/components/ui/modal';
 import { fetchGradeHistory, type GradeAuditEntry } from '@/lib/api/classesApi';
 import { Button } from '@/components/ui/button';
@@ -18,24 +20,19 @@ export const StudentGrades = ({
 }: StudentGradesComponentProps) => {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [historyEntries, setHistoryEntries] = useState<GradeAuditEntry[]>([]);
+  const scope = useUserScope();
+  const historyQ = useQuery({
+    queryKey: ['grades', 'teacher', 'history', scope, { subjectId: subjectFilter?.srecord_id, studentId: student.student_id }],
+    queryFn: () => fetchGradeHistory(subjectFilter!.srecord_id, student.student_id),
+    enabled: isHistoryOpen && !!subjectFilter,
+  });
+  const isHistoryLoading = historyQ.isFetching;
+  const historyError = historyQ.isError ? 'Unable to load grade history.' : null;
+  const historyEntries: GradeAuditEntry[] = historyQ.isError ? [] : (historyQ.data ?? []);
 
-  const handleOpenHistory = async () => {
+  const handleOpenHistory = () => {
     if (!subjectFilter) return;
-
     setIsHistoryOpen(true);
-    setIsHistoryLoading(true);
-    setHistoryError(null);
-    try {
-      setHistoryEntries(await fetchGradeHistory(subjectFilter.srecord_id, student.student_id));
-    } catch {
-      setHistoryEntries([]);
-      setHistoryError('Unable to load grade history.');
-    } finally {
-      setIsHistoryLoading(false);
-    }
   };
 
   const formatHistoryValues = (values: Record<string, number | null>) =>

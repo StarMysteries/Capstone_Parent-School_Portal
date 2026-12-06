@@ -5,8 +5,11 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { LostGivenPanel } from "@/components/librarian/LostGivenPanel";
 import { PageHeader } from "@/components/librarian/PageHeader";
-import { useLibraryStore } from "@/lib/store/libraryStore";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { libraryApi } from "@/lib/api/libraryApi";
+import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
 import { Pencil } from "lucide-react";
 import { Loader } from "@/components/ui/Loader";
 import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
@@ -65,6 +68,8 @@ export const ManageCategories = () => {
   );
 };
 
+const EMPTY_CATEGORIES: LibraryCategory[] = [];
+
 const CategoriesPanel = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
@@ -74,15 +79,26 @@ const CategoriesPanel = () => {
   const [toggling, setToggling] = useState<LibraryCategory | null>(null);
   const [isToggling, setIsToggling] = useState(false);
 
-  const categories = useLibraryStore((state) => state.categories);
-  const fetchCategories = useLibraryStore((state) => state.fetchCategories);
-  const createCategory = useLibraryStore((state) => state.createCategory);
-  const updateCategory = useLibraryStore((state) => state.updateCategory);
-  const loading = useLibraryStore((state) => state.loading);
+  const queryClient = useQueryClient();
+  const categoriesQuery = useQuery({
+    queryKey: libraryKeys.categories(),
+    queryFn: () => libraryApi.getAllCategories(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const categories = categoriesQuery.data?.data ?? EMPTY_CATEGORIES;
+  const loading = categoriesQuery.isFetching;
 
-  useEffect(() => {
-    fetchCategories();
-  }, [fetchCategories]);
+  const createCategory = async (category_name: string) => {
+    await libraryApi.createCategory({ category_name });
+    await invalidateLibrary(queryClient);
+  };
+  const updateCategory = async (
+    categoryId: number,
+    data: { category_name?: string; status?: CategoryStatus },
+  ) => {
+    await libraryApi.updateCategory(categoryId, data);
+    await invalidateLibrary(queryClient);
+  };
 
   const handleAddCategory = async (newCategory: string) => {
     await createCategory(newCategory);

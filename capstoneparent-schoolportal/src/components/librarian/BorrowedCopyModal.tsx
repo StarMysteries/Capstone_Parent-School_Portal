@@ -1,15 +1,12 @@
 import React, { useEffect } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Search } from "lucide-react";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
+import { REFERENCE_STALE_MS } from "@/lib/queryClient";
 import { wasFeedbackShown } from "@/lib/api/base";
-import type {
-  BorrowRecord,
-  ItemType,
-  LibraryCategory,
-  LibrarySubject,
-  LoanStatus,
-} from "@/lib/api/types";
+import type { BorrowRecord, ItemType, LoanStatus } from "@/lib/api/types";
 import { GRADE_LEVELS, PAGE_SIZE, formatCopyCode } from "@/lib/libraryHelpers";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { Loader } from "../ui/Loader";
@@ -53,67 +50,69 @@ const BorrowedCopyModal: React.FC = () => {
   const [selected, setSelected] = React.useState<BorrowRecord | null>(null);
   const [pendingLost, setPendingLost] = React.useState<{ fine?: number } | null>(null);
   const [isSaving, setIsSaving] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-  const [reloadCount, setReloadCount] = React.useState(0);
-  const [categories, setCategories] = React.useState<LibraryCategory[]>([]);
-  const [subjects, setSubjects] = React.useState<LibrarySubject[]>([]);
-  const [records, setRecords] = React.useState<BorrowRecord[]>([]);
-  const [total, setTotal] = React.useState(0);
   const { showError, clearFeedback } = useApiFeedbackStore();
+  const queryClient = useQueryClient();
 
   const filterKey = [searchTerm, typeFilter, categoryFilter, subjectFilter, gradeFilter, statusFilter].join("|");
   const [page, setPage] = useFilterPage(filterKey);
 
+  // Debounce typing so each keystroke is not a request.
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
   useEffect(() => {
-    Promise.all([libraryApi.getAllCategories(), libraryApi.getAllSubjects()])
-      .then(([categoriesResponse, subjectsResponse]) => {
-        setCategories(categoriesResponse.data);
-        setSubjects(subjectsResponse.data);
-      })
-      .catch((error) => console.error("Failed to load filter options", error));
-  }, []);
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  const categoriesQuery = useQuery({
+    queryKey: libraryKeys.categories(),
+    queryFn: () => libraryApi.getAllCategories(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const subjectsQuery = useQuery({
+    queryKey: libraryKeys.subjects(),
+    queryFn: () => libraryApi.getAllSubjects(),
+    staleTime: REFERENCE_STALE_MS,
+  });
+  const categories = categoriesQuery.data?.data ?? [];
+  const subjects = subjectsQuery.data?.data ?? [];
 
   // Filtering and paging happen on the server, so they cover the whole history.
+  const orAll = (value: string) => (value === "All" ? undefined : value);
+  const historyParams = {
+    page,
+    limit: PAGE_SIZE,
+    search: debouncedSearch,
+    item_type: typeFilter,
+    category_id: orAll(categoryFilter),
+    subject_id: orAll(subjectFilter),
+    grade_level: orAll(gradeFilter),
+    loan_status: statusFilter === "all" ? undefined : statusFilter,
+  };
+  const historyQuery = useQuery({
+    queryKey: libraryKeys.borrowHistory(historyParams),
+    queryFn: () => libraryApi.getBorrowHistory(historyParams),
+    placeholderData: keepPreviousData,
+  });
+  const records: BorrowRecord[] = historyQuery.data?.data ?? [];
+  const total = historyQuery.data?.pagination.total ?? 0;
+  const loading = historyQuery.isFetching;
+
+  // The last row of the last page can leave the filter after an update.
+  const emptyPastFirst = !!historyQuery.data && !historyQuery.isPlaceholderData && records.length === 0 && page > 1;
+  const lastPage = historyQuery.data?.pagination.totalPages ?? 1;
   useEffect(() => {
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const orAll = (value: string) => (value === "All" ? undefined : value);
-        const response = await libraryApi.getBorrowHistory({
-          page,
-          limit: PAGE_SIZE,
-          search: searchTerm.trim(),
-          item_type: typeFilter,
-          category_id: orAll(categoryFilter),
-          subject_id: orAll(subjectFilter),
-          grade_level: orAll(gradeFilter),
-          loan_status: statusFilter === "all" ? undefined : statusFilter,
-        });
-        if (cancelled) return;
-        // The last row of the last page can leave the filter after an update.
-        if (response.data.length === 0 && page > 1) {
-          setPage(Math.max(1, response.pagination.totalPages));
-          return;
-        }
-        setRecords(response.data);
-        setTotal(response.pagination.total);
-      } catch (error) {
-        if (cancelled) return;
-        setRecords([]);
-        setTotal(0);
-        showError(error instanceof Error ? error.message : "Failed to load borrow records.");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-    // setPage is recreated each render; filterKey already covers the filters.
+    if (emptyPastFirst) setPage(Math.max(1, lastPage));
+    // setPage is recreated each render; the guard values cover the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey, page, reloadCount]);
+  }, [emptyPastFirst, lastPage]);
+
+  useEffect(() => {
+    if (historyQuery.error) {
+      showError(
+        historyQuery.error instanceof Error ? historyQuery.error.message : "Failed to load borrow records.",
+      );
+    }
+  }, [historyQuery.error, showError]);
 
   const saveChange = async (save: () => Promise<unknown>) => {
     clearFeedback();
@@ -121,7 +120,7 @@ const BorrowedCopyModal: React.FC = () => {
     try {
       await save();
       setSelected(null);
-      setReloadCount((count) => count + 1);
+      await invalidateLibrary(queryClient);
     } catch (error) {
       console.error("Failed to update borrow record", error);
       if (!wasFeedbackShown(error)) {

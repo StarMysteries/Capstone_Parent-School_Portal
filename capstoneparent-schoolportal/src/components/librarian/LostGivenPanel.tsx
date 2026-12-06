@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Loader } from "@/components/ui/Loader";
@@ -7,6 +8,7 @@ import { Pager } from "@/components/librarian/CopyPager";
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, INPUT_CLS } from "@/components/librarian/styles";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
 import { formatCopyCode } from "@/lib/libraryHelpers";
 import type { ItemType, MaterialStatus } from "@/lib/api/types";
 
@@ -25,9 +27,7 @@ export const LostGivenPanel = () => {
   const [type, setType] = useState<"all" | ItemType>("all");
   const [status, setStatus] = useState<"all" | MaterialStatus>("all");
   const [page, setPage] = useFilterPage(`${query}|${type}|${status}`);
-  const [rows, setRows] = useState<Row[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [pending, setPending] = useState<{ copy: Row; status: MaterialStatus } | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -37,27 +37,20 @@ export const LostGivenPanel = () => {
     return () => clearTimeout(t);
   }, [search]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await libraryApi.listCopies({
-        item_type: type === "all" ? undefined : type,
-        status: status === "all" ? undefined : status,
-        search: query,
-        page,
-      });
-      setRows(res.data);
-      setTotal(res.pagination.total);
-    } catch (error) {
-      console.error("Failed to load copies", error); // apiFetch already showed it
-    } finally {
-      setLoading(false);
-    }
-  }, [type, status, query, page]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const copyParams = {
+    item_type: type === "all" ? undefined : type,
+    status: status === "all" ? undefined : status,
+    search: query,
+    page,
+  };
+  const copiesQuery = useQuery({
+    queryKey: libraryKeys.copies(copyParams),
+    queryFn: () => libraryApi.listCopies(copyParams),
+    placeholderData: keepPreviousData,
+  });
+  const rows: Row[] = copiesQuery.data?.data ?? [];
+  const total = copiesQuery.data?.pagination.total ?? 0;
+  const loading = copiesQuery.isFetching;
 
   const confirm = async () => {
     if (!pending) return;
@@ -65,7 +58,7 @@ export const LostGivenPanel = () => {
     try {
       await libraryApi.updateCopyStatus(pending.copy.copy_id, { status: pending.status });
       setPending(null);
-      await load();
+      await invalidateLibrary(queryClient);
     } catch (error) {
       console.error("Failed to update copy", error); // apiFetch already showed it
       setPending(null);

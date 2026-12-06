@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { clampLimit } = require("../utils/pagination");
 const { createNumberedCopies } = require("./copyNumbering");
 const { checkBorrowEligibility } = require("./borrowEligibility");
 const { startOfManilaDay, returnFine, isTyped } = require("./libraryFine");
@@ -76,8 +77,8 @@ const libraryService = {
     grade_level,
     subject_id,
   }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (item_type) {
@@ -121,8 +122,8 @@ const libraryService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -345,7 +346,7 @@ const libraryService = {
       if (byCode) Object.assign(where, byCode);
       else where.item = { ...where.item, item_name: { contains: text, mode: "insensitive" } };
     }
-    const take = parseInt(limit);
+    const take = clampLimit(limit);
     const skip = (parseInt(page) - 1) * take;
     const [copies, total] = await Promise.all([
       prisma.materialCopy.findMany({
@@ -599,8 +600,8 @@ const libraryService = {
     subject_id,
     grade_level,
   }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const where = {};
     if (student_id) {
@@ -690,8 +691,8 @@ const libraryService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -877,4 +878,11 @@ const libraryService = {
   },
 };
 
-module.exports = libraryService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(libraryService, {
+  ns: "library",
+  reads: {"getAllMaterials":30000,"getMaterialById":30000,"listCopies":30000,"getBorrowHistory":30000,"lookupBorrowers":30000,"getAllCategories":600000,"getAllSubjects":600000},
+  pure: [],
+});

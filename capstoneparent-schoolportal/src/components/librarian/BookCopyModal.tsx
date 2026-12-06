@@ -1,4 +1,5 @@
 import React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
@@ -7,6 +8,7 @@ import { Pager, CopySearch } from "./CopyPager";
 import { MAX_COPIES_PER_TITLE, formatCopyCode, pageCopies } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { invalidateLibrary } from "@/lib/queryKeys.library";
 import type { LearningMaterial, MaterialCopy } from "@/lib/api/types";
 
 import { BTN_DANGER, BTN_PRIMARY } from "@/components/librarian/styles";
@@ -22,6 +24,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
   material,
   onMaterialUpdated,
 }) => {
+  const queryClient = useQueryClient();
   const [filterStatus, setFilterStatus] = React.useState<string>("Status");
   const [search, setSearch] = React.useState("");
   const [page, setPage] = React.useState(1);
@@ -48,6 +51,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
     setLoading(true);
     try {
       await libraryApi.addCopies(material.item_id, quantity);
+      await invalidateLibrary(queryClient);
       await syncMaterial();
     } finally {
       setLoading(false);

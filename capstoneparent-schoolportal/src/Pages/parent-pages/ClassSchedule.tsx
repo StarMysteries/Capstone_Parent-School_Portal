@@ -5,35 +5,27 @@ import { useState, useEffect } from "react";
 import { useParentStore } from "@/lib/store/parentStore";
 import { parentsApi } from "@/lib/api/parentsApi";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
 import { ClassScheduleTable, type ScheduledSubject } from "@/components/general/ClassScheduleTable";
 
 export const ClassSchedule = () => {
   const navigate = useNavigate();
   const { activeChild, children, setActiveChild } = useParentStore();
-  const [schedule, setSchedule] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const scope = useUserScope();
 
   useEffect(() => {
-    if (!activeChild) {
-      navigate("/parentview");
-      return;
-    }
-
-    const fetchSchedule = async () => {
-      setLoading(true);
-      try {
-        const res = await parentsApi.getChildSchedule(activeChild.student_id);
-        setSchedule(res.data);
-      } catch (err) {
-        console.error("Failed to fetch schedule", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchSchedule();
+    if (!activeChild) navigate("/parentview");
   }, [activeChild, navigate]);
+
+  const scheduleQ = useQuery({
+    queryKey: schoolKeys.parent.schedule(scope, { studentId: activeChild?.student_id }),
+    queryFn: async () => (await parentsApi.getChildSchedule(activeChild!.student_id)).data,
+    enabled: !!activeChild && scope.userId !== null,
+  });
+  const schedule = scheduleQ.data ?? null;
+  const loading = scheduleQ.isFetching;
 
   const otherChildren = children.filter(
     (child) => child.student_id !== activeChild?.student_id && (child.status === "VERIFIED" || child.status === "ENROLLED")

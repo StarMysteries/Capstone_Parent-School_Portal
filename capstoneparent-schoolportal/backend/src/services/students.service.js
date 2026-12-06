@@ -1,4 +1,5 @@
 const { generateReportCard } = require("../utils/gradeConfig");
+const { clampLimit } = require("../utils/pagination");
 
 const { toUpperCaseName } = require("../utils/titleCase");
 const prisma = require("../config/database");
@@ -231,8 +232,8 @@ const studentsService = {
     group_by_lrn,
     user,
   } = {}) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit, 100000);
+    const take = clampLimit(limit, 100000);
 
     const where = {};
     const accessFilter = this.studentAccessFilter(user);
@@ -374,8 +375,8 @@ const studentsService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit, 100000),
+        totalPages: Math.ceil(total / clampLimit(limit, 100000)),
       },
     };
   },
@@ -965,4 +966,11 @@ const studentsService = {
 },
 };
 
-module.exports = studentsService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(studentsService, {
+  ns: "students",
+  reads: {"lookupStudents":30000,"getSchoolYears":30000,"getAllStudents":30000,"getStudentById":30000,"getStudentGrades":30000,"getStudentAttendance":30000},
+  pure: ["searchByLRN","canAccessStudent","canExportStudent","studentAccessFilter","exportQuarterlyGrades","getGroupedStudents"],
+});

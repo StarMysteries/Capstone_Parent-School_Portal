@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { NavbarLibrarian } from "@/components/librarian/NavbarLibrarian";
 import BorrowCopyModal from "@/components/librarian/BorrowCopyModal";
 import { Loader } from "@/components/ui/Loader";
 import { Button } from "@/components/ui/button";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { libraryKeys } from "@/lib/queryKeys.library";
 import type { LearningMaterial } from "@/lib/api/types";
 import { formatCopyCode, formatGradeLevel, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { BorrowingTabs } from "@/components/librarian/BorrowingTabs";
@@ -18,22 +20,25 @@ const TYPE_OPTIONS = [
   { value: "Learning_Resource", label: "Learning Resources" },
 ];
 
+const EMPTY_MATERIALS: LearningMaterial[] = [];
+
 export const BorrowResources = () => {
-  const [items, setItems] = useState<LearningMaterial[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const itemsQuery = useQuery({
+    queryKey: libraryKeys.materials(),
+    queryFn: () => libraryApi.getEveryMaterial(),
+  });
+  const items = itemsQuery.data ?? EMPTY_MATERIALS;
+  const loading = itemsQuery.isLoading;
   const [search, setSearch] = useState("");
   const [type, setType] = useState("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  useEffect(() => {
-    libraryApi
-      .getEveryMaterial()
-      .then(setItems)
-      .finally(() => setLoading(false));
-  }, []);
-
-  const handleUpdated = (updated: LearningMaterial) =>
-    setItems((current) => current.map((m) => (m.item_id === updated.item_id ? updated : m)));
+  const handleUpdated = (updated: LearningMaterial) => {
+    queryClient.setQueryData<LearningMaterial[]>(libraryKeys.materials(), (current) =>
+      current?.map((m) => (m.item_id === updated.item_id ? updated : m)),
+    );
+  };
 
   // Items with no available copy cannot be borrowed, so they are not listed.
   const borrowable = items.filter(

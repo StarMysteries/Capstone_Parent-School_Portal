@@ -1,4 +1,5 @@
 const prisma = require("../config/database");
+const { clampLimit } = require("../utils/pagination");
 const { loanFields } = require("./libraryLoanStatus");
 const { toTitleCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
@@ -283,8 +284,8 @@ const parentsService = {
   },
 
   async getAllRegistrations({ page, limit, status, user }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const scope = reviewScopeWhere(user);
     if (!scope) throw new Error("Insufficient permissions");
@@ -312,8 +313,8 @@ const parentsService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
@@ -669,8 +670,8 @@ const parentsService = {
   async getChildLibraryRecords({ parent_id, student_id, page = 1, limit = 10 }) {
     await parentsService.assertChildAccess(parent_id, student_id);
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const [records, total] = await Promise.all([
       prisma.materialBorrowRecord.findMany({
@@ -694,11 +695,18 @@ const parentsService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit)),
       },
     };
   },
 };
 
-module.exports = parentsService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(parentsService, {
+  ns: "parents",
+  reads: {"getAllRegistrations":30000,"getRegistrationById":30000,"getMyChildren":30000,"getChildGrades":30000,"getChildAttendance":30000,"getChildSchedule":30000,"getMyRegistrations":30000,"getChildLibraryRecords":30000},
+  pure: ["getAccessibleLrns","assertChildAccess","findReviewableRegistration","refreshRegistrationFileUrls"],
+});

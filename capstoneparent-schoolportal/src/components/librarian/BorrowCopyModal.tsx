@@ -1,4 +1,5 @@
 import React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import BorrowerModal from "./BorrowerModal";
@@ -6,6 +7,7 @@ import { Pager, CopySearch } from "./CopyPager";
 import { formatCopyCode, pageCopies } from "@/lib/libraryHelpers";
 import { Loader } from "../ui/Loader";
 import { libraryApi } from "@/lib/api/libraryApi";
+import { invalidateLibrary } from "@/lib/queryKeys.library";
 import type { LearningMaterial } from "@/lib/api/types";
 
 import { BTN_PRIMARY } from "@/components/librarian/styles";
@@ -20,6 +22,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
   material,
   onMaterialUpdated,
 }) => {
+  const queryClient = useQueryClient();
   const [search, setSearch] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [selectedCopyId, setSelectedCopyId] = React.useState<number | null>(null);
@@ -39,6 +42,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
         user_id: borrower.user_id,
       });
       setSelectedCopyId(null);
+      await invalidateLibrary(queryClient);
       const response = await libraryApi.getMaterialById(material.item_id);
       await onMaterialUpdated(response.data);
     } finally {

@@ -1,11 +1,12 @@
 const prisma = require('../config/database');
+const { clampLimit } = require("../utils/pagination");
 const { queueFileDelete } = require("./jobs.service");
 const { uploadFile, applyFileReplacement } = require("../utils/supabaseStorage");
 
 const eventsService = {
   async getAllEvents({ page, limit }) {
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const take = parseInt(limit);
+    const skip = (parseInt(page) - 1) * clampLimit(limit);
+    const take = clampLimit(limit);
 
     const [events, total] = await Promise.all([
       prisma.event.findMany({
@@ -32,8 +33,8 @@ const eventsService = {
       pagination: {
         total,
         page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit))
+        limit: clampLimit(limit),
+        totalPages: Math.ceil(total / clampLimit(limit))
       }
     };
   },
@@ -160,4 +161,11 @@ const eventsService = {
   }
 };
 
-module.exports = eventsService;
+const { wrapService } = require("../utils/cache");
+
+// Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
+module.exports = wrapService(eventsService, {
+  ns: "events",
+  reads: {"getAllEvents":300000,"getEventById":300000},
+  pure: [],
+});
