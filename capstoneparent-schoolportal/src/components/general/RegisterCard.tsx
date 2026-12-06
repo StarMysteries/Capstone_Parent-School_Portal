@@ -613,11 +613,6 @@ export const RegisterCard = () => {
                         errors.dateOfBirth ? "border-red-500 ring-2 ring-red-500/20 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-gray-900"
                       }`}
                     >
-                      {!formData.dateOfBirth && (
-                        <span className="shrink-0 text-lg text-gray-500 whitespace-nowrap">
-                          Date of Birth
-                        </span>
-                      )}
                       <input
                         id="dob-input"
                         name="dateOfBirth"
@@ -642,10 +637,11 @@ export const RegisterCard = () => {
                       id="contact-number"
                       name="contact"
                       type="tel"
+                      maxLength={11}
                       placeholder="Contact Number"
                       value={formData.contact}
                       onChange={(e) =>
-                        handleInputChange("contact", e.target.value.replace(/\D/g, ""))
+                        handleInputChange("contact", e.target.value.replace(/\D/g, "").slice(0, 11))
                       }
                       aria-invalid={!!errors.contact}
                       className="h-14 rounded-full border-2 border-gray-900 bg-white px-6 text-lg placeholder:text-gray-500"
