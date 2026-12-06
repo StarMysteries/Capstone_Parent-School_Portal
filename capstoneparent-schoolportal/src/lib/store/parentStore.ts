@@ -11,6 +11,8 @@ const parentScope = () => {
 };
 
 // Writes mark every parent query stale so the next fetch hits the server.
+const currentUserId = () => useAuthStore.getState().user?.userId ?? null;
+
 const invalidateParent = () => queryClient.invalidateQueries({ queryKey: ["parent"] });
 
 interface ParentState {
@@ -36,6 +38,7 @@ export const useParentStore = create<ParentState>((set, get) => ({
   error: null,
 
   fetchChildren: async () => {
+    const uid = currentUserId();
     set({ loading: true, error: null });
     try {
       // Fetch verified children and all registration history in parallel
@@ -50,27 +53,33 @@ export const useParentStore = create<ParentState>((set, get) => ({
         }),
       ]);
 
-      const children =
-        childrenRes.status === "fulfilled" ? childrenRes.value.data : [];
-      const registrations =
-        registrationsRes.status === "fulfilled"
-          ? registrationsRes.value.data
-          : [];
+      // User switched mid-flight: drop the late response instead of leaking it.
+      if (currentUserId() !== uid) return;
 
-      set({ children, registrations });
+      // Only overwrite a list when its request succeeded; a failure keeps the last good data.
+      const patch: Partial<ParentState> = {};
+      if (childrenRes.status === "fulfilled") patch.children = childrenRes.value.data;
+      if (registrationsRes.status === "fulfilled") patch.registrations = registrationsRes.value.data;
+      const failed = [childrenRes, registrationsRes].find((r) => r.status === "rejected");
+      if (failed?.status === "rejected") {
+        patch.error = (failed.reason as Error)?.message || "Failed to fetch data";
+      }
+      set(patch);
 
+      const children = get().children;
       // If there's only one verified child, set it as active by default
       if (children.length === 1 && !get().activeChild) {
         set({ activeChild: children[0] });
       }
     } catch (err) {
-      set({ error: (err as Error).message || "Failed to fetch data" });
+      if (currentUserId() === uid) set({ error: (err as Error).message || "Failed to fetch data" });
     } finally {
-      set({ loading: false });
+      if (currentUserId() === uid) set({ loading: false });
     }
   },
 
   fetchMyRegistrations: async () => {
+    const uid = currentUserId();
     try {
       // staleTime 0: document links are signed URLs, so always take the freshest.
       const res = await queryClient.fetchQuery({
@@ -78,7 +87,7 @@ export const useParentStore = create<ParentState>((set, get) => ({
         queryFn: () => parentsApi.getMyRegistrations(),
         staleTime: 0,
       });
-      set({ registrations: res.data });
+      if (currentUserId() === uid) set({ registrations: res.data });
     } catch (err) {
       set({ error: (err as Error).message || "Failed to fetch registrations" });
     }
