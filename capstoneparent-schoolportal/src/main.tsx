@@ -1,5 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { StrictMode, Suspense, lazy } from "react";
+import { StrictMode, Suspense, lazy, useEffect } from "react";
+import { authApi } from "./lib/api/authApi";
+import { ApiError } from "./lib/api/base";
+import { useAuthStore } from "./lib/store/authStore";
 import { createRoot } from "react-dom/client";
 
 {
@@ -75,8 +78,33 @@ import { GlobalApiFeedback } from "./components/ui/GlobalApiFeedback";
 import { PrivacyPolicyGuard } from "./components/auth/PrivacyPolicyGuard";
 import "./styles/index.css";
 
+// The stored profile can outlive the httpOnly login cookie (expiry, logout elsewhere,
+// another account signing in). Confirm it with the server once per page load.
+const useSessionValidation = () => {
+  useEffect(() => {
+    const { isAuthenticated, user } = useAuthStore.getState();
+    if (!isAuthenticated || !user) return;
+
+    authApi
+      .me()
+      .then((res) => {
+        const server = res.data.user;
+        if (server.user_id !== user.userId) {
+          useAuthStore.getState().loginSuccess(server);
+        }
+      })
+      .catch((error) => {
+        // Only an auth rejection ends the session; being offline must not.
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          useAuthStore.getState().logout();
+        }
+      });
+  }, []);
+};
+
 const App = () => {
   usePageTitle();
+  useSessionValidation();
 
   return (
     <>

@@ -61,6 +61,7 @@ router.get(
     query("page").optional().isInt({ min: 1 }),
     query("limit").optional().isInt({ min: 1, max: 1000 }),
     query("search").optional().isString(),
+    query("group_by_lrn").optional().isBoolean(),
   ],
   validate,
   studentsController.getAllStudents,

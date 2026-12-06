@@ -451,6 +451,17 @@ const authService = {
   },
 
   //http://localhost:5000/api/auth/login
+  // Session profile for an already-authenticated request (cookie JWT), same shape as login's `user`.
+  async getCurrentUser(userId) {
+    const user = await prisma.user.findUnique({
+      where: { user_id: userId },
+      include: { roles: true },
+    });
+    if (!user) throw new Error("User not found");
+    const { password: _, ...userWithoutPassword } = user;
+    return userWithoutPassword;
+  },
+
   async login(email, password, deviceToken) {
     const user = await prisma.user.findUnique({
       where: { email },

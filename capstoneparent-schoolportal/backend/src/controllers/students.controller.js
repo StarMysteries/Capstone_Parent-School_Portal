@@ -128,8 +128,10 @@ const studentsController = {
         syear_start,
         clist_id,
         search,
+        group_by_lrn,
       } = req.query;
       const result = await studentsService.getAllStudents({
+        group_by_lrn,
         page,
         limit,
         status,

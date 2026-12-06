@@ -512,7 +512,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               onChange={(e) => setEditEndYear(e.target.value)}
               className="h-12 bg-white"
             />
-            <p className="mt-1 text-xs font-semibold text-gray-800">
+            <p className="mt-1 text-sm font-bold text-red-600">
               End Month and End Year are optional, unless you want to set the status to Inactive.
             </p>
           </div>

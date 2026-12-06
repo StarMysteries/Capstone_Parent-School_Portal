@@ -1,6 +1,9 @@
 const prisma = require("../config/database");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { assertEndReached } = require("../utils/curriculumRules");
+const { withNameLock } = require("../utils/nameLock");
+
+const NAME_LOCK = 7001;
 
 const httpError = (status, message) => {
   const error = new Error(message);
@@ -26,8 +29,8 @@ const withUsage = ({ _count, ...curriculum }) => ({
 // Names are stored UPPERCASE for uniformity and compared case-insensitively.
 const normalizeName = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toUpperCase();
 
-const assertNameAvailable = async (name, excludeId) => {
-  const duplicate = await prisma.curriculum.findFirst({
+const assertNameAvailable = async (db, name, excludeId) => {
+  const duplicate = await db.curriculum.findFirst({
     where: {
       curr_name: { equals: name, mode: "insensitive" },
       ...(excludeId ? { NOT: { curr_id: excludeId } } : {}),
@@ -61,7 +64,7 @@ const curriculumsService = {
   async list() {
     const rows = await prisma.curriculum.findMany({
       include,
-      orderBy: [{ curr_startyear: "desc" }, { curr_id: "desc" }],
+      orderBy: [{ curr_name: "asc" }, { curr_id: "asc" }],
     });
     return rows.map(withUsage);
   },
@@ -69,10 +72,13 @@ const curriculumsService = {
   async create({ curr_name, curr_startyear }) {
     const name = normalizeName(curr_name);
     if (!name) throw httpError(400, "Curriculum name is required");
-    await assertNameAvailable(name);
-    const created = await prisma.curriculum.create({
-      data: { curr_name: name, curr_startyear: parseYear(curr_startyear, "Starting year") },
-      include,
+    const startYear = parseYear(curr_startyear, "Starting year");
+    const created = await withNameLock(prisma, NAME_LOCK, async (tx) => {
+      await assertNameAvailable(tx, name);
+      return tx.curriculum.create({
+        data: { curr_name: name, curr_startyear: startYear },
+        include,
+      });
     });
     return withUsage(created);
   },
@@ -87,7 +93,6 @@ const curriculumsService = {
       if (body.curr_name !== undefined) {
         data.curr_name = normalizeName(body.curr_name);
         if (!data.curr_name) throw httpError(400, "Curriculum name is required");
-        await assertNameAvailable(data.curr_name, id);
       }
       if (body.curr_startyear !== undefined) {
         data.curr_startyear = parseYear(body.curr_startyear, "Starting year");
@@ -120,7 +125,10 @@ const curriculumsService = {
     }
     if (next.curr_status === "INACTIVE") assertEndReached(next);
 
-    const updated = await prisma.curriculum.update({ where: { curr_id: id }, data, include });
+    const updated = await withNameLock(prisma, NAME_LOCK, async (tx) => {
+      if (data.curr_name !== undefined) await assertNameAvailable(tx, data.curr_name, id);
+      return tx.curriculum.update({ where: { curr_id: id }, data, include });
+    });
     return withUsage(updated);
   },
 

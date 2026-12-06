@@ -228,6 +228,7 @@ const studentsService = {
     syear_start,
     clist_id,
     search,
+    group_by_lrn,
     user,
   } = {}) {
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -276,60 +277,74 @@ const studentsService = {
       }
     }
 
+    const studentSelect = {
+      student_id: true,
+      fname: true,
+      lname: true,
+      sex: true,
+      lrn_number: true,
+      gl_id: true,
+      syear_start: true,
+      syear_end: true,
+      status: true,
+      created_at: true,
+      updated_at: true,
+      grade_level: true,
+      class_lists: {
+        select: {
+          clist_id: true,
+          class_list: {
+            select: {
+              section: {
+                select: {
+                  section_name: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      subject_records: {
+        select: {
+          srs_id: true,
+          srecord_id: true,
+          student_id: true,
+          q1_grade: true,
+          q2_grade: true,
+          q3_grade: true,
+          q4_grade: true,
+          avg_grade: true,
+          remarks: true,
+          subject_record: {
+            select: {
+              subject_name: true,
+              class_lists: {
+                select: { clist_id: true }
+              },
+            },
+          },
+        }
+      },
+    };
+
+    if (group_by_lrn === true || group_by_lrn === "true") {
+      return this.getGroupedStudents({
+        where,
+        accessFilter,
+        filters: { status, grade_level, syear_start },
+        page: parseInt(page),
+        limit: take,
+        skip,
+        studentSelect,
+      });
+    }
+
     const [students, total] = await Promise.all([
       prisma.student.findMany({
         where,
         skip,
         take,
-        select: {
-          student_id: true,
-          fname: true,
-          lname: true,
-          sex: true,
-          lrn_number: true,
-          gl_id: true,
-          syear_start: true,
-          syear_end: true,
-          status: true,
-          created_at: true,
-          updated_at: true,
-          grade_level: true,
-          class_lists: {
-            select: {
-              clist_id: true,
-              class_list: {
-                select: {
-                  section: {
-                    select: {
-                      section_name: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
-          subject_records: {
-            select: {
-              srs_id: true,
-              srecord_id: true,
-              student_id: true,
-              q1_grade: true,
-              q2_grade: true,
-              q3_grade: true,
-              q4_grade: true,
-              avg_grade: true,
-              remarks: true,
-              subject_record: {
-                select: {
-                  subject_name: true,
-                  class_lists: {
-                    select: { clist_id: true }
-                  },
-                },
-              },
-            }
-          },
-        },
+        select: studentSelect,
         orderBy: [{ fname: "asc" }, { lname: "asc" }],
       }),
       prisma.student.count({ where }),
@@ -362,6 +377,61 @@ const studentsService = {
         limit: parseInt(limit),
         totalPages: Math.ceil(total / parseInt(limit)),
       },
+    };
+  },
+
+  // One row per LRN: every school-year record is collated into `school_years`, and the row's
+  // own fields come from the latest record that matches the active filters (or the latest overall).
+  async getGroupedStudents({ where, accessFilter, filters, page, limit, skip, studentSelect }) {
+    const groups = await prisma.student.groupBy({
+      by: ["lrn_number"],
+      where,
+      _min: { fname: true, lname: true },
+      orderBy: [{ _min: { fname: "asc" } }, { _min: { lname: "asc" } }, { lrn_number: "asc" }],
+    });
+    const total = groups.length;
+    const lrns = groups.slice(skip, skip + limit).map((g) => g.lrn_number);
+
+    const records = await prisma.student.findMany({
+      where: {
+        lrn_number: { in: lrns },
+        ...(accessFilter ? { AND: [accessFilter] } : {}),
+      },
+      select: studentSelect,
+      orderBy: [{ syear_start: "asc" }, { student_id: "asc" }],
+    });
+
+    const matchesFilters = (r) =>
+      (!filters.status || r.status === filters.status) &&
+      (!filters.grade_level || r.gl_id === parseInt(filters.grade_level)) &&
+      (!filters.syear_start || r.syear_start === parseInt(filters.syear_start));
+
+    const byLrn = new Map();
+    for (const record of records) {
+      if (!byLrn.has(record.lrn_number)) byLrn.set(record.lrn_number, []);
+      byLrn.get(record.lrn_number).push(record);
+    }
+
+    const students = lrns.map((lrn) => {
+      const history = byLrn.get(lrn) ?? [];
+      const matching = history.filter(matchesFilters);
+      const display = (matching.length ? matching : history).at(-1);
+      const section_name = display.class_lists?.[0]?.class_list?.section?.section_name ?? null;
+      return {
+        ...display,
+        clist_id: display.class_lists?.[0]?.clist_id ?? null,
+        section_name,
+        school_years: history.map((r) => ({
+          student_id: r.student_id,
+          syear_start: r.syear_start,
+          syear_end: r.syear_end,
+        })),
+      };
+    });
+
+    return {
+      students,
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   },
 

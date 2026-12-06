@@ -47,8 +47,20 @@ const emptyForm = (): StudentFormData => ({
   schoolYearEnd: "",
 });
 
-const formatSchoolYear = (student: StudentRecord) =>
-  `${student.syear_start}-${student.syear_end}`;
+// All of the student's school years, oldest first; the year of the shown record is bold.
+const formatSchoolYears = (student: StudentRecord) => {
+  const years = student.school_years?.length
+    ? student.school_years
+    : [{ student_id: student.student_id, syear_start: student.syear_start, syear_end: student.syear_end }];
+  return years.map((year, index) => (
+    <span key={year.student_id}>
+      {index > 0 ? ", " : ""}
+      <span className={year.student_id === student.student_id && years.length > 1 ? "font-bold" : undefined}>
+        {year.syear_start}-{year.syear_end}
+      </span>
+    </span>
+  ));
+};
 
 const formatGradeLevelWithSection = (student: StudentRecord) => {
   const gradeLevel = student.grade_level?.grade_level ?? "Unknown";
@@ -145,6 +157,7 @@ export const ManageStudents = () => {
         grade_level: gradeLevelId,
         syear_start: schoolYearFilter !== "all" ? Number(schoolYearFilter) : undefined,
         search: debouncedSearchQuery || undefined,
+        group_by_lrn: true,
       });
 
       if (requestId !== requestRef.current) return;
@@ -601,7 +614,7 @@ export const ManageStudents = () => {
                       <td className="px-6 py-4">
                         {formatGradeLevelWithSection(student)}
                       </td>
-                      <td className="px-6 py-4">{formatSchoolYear(student)}</td>
+                      <td className="px-6 py-4">{formatSchoolYears(student)}</td>
                       <td className="px-6 py-4">
                         <span
                           className={`rounded-full px-3 py-1 text-xs font-bold ${getStatusColor(

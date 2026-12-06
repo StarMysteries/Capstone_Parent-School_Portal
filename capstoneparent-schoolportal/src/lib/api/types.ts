@@ -66,6 +66,8 @@ export interface StudentRecord {
   grade_level?: GradeLevel;
   clist_id?: number | null;
   section_name?: string | null;
+  /** Grouped list only: every school-year record stored for this LRN, oldest first. */
+  school_years?: Array<{ student_id: number; syear_start: number; syear_end: number }>;
 }
 
 export interface PaginationMeta {

@@ -2,6 +2,7 @@ const { Prisma } = require("@prisma/client");
 const prisma = require("../config/database");
 const { toUpperCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
+const { withNameLock } = require("../utils/nameLock");
 const {
   normalizeSubjectTitle,
   describeIdentityMismatch,
@@ -70,8 +71,10 @@ const validateSectionInput = async (data = {}) => {
 };
 
 // Section names are unique across all grade levels, ignoring letter case.
-const ensureSectionNameAvailable = async (sectionName, excludeSectionId) => {
-  const duplicate = await prisma.section.findFirst({
+const SECTION_NAME_LOCK = 7002;
+
+const ensureSectionNameAvailable = async (db, sectionName, excludeSectionId) => {
+  const duplicate = await db.section.findFirst({
     where: {
       section_name: { equals: sectionName, mode: "insensitive" },
       ...(excludeSectionId ? { NOT: { section_id: excludeSectionId } } : {}),
@@ -278,6 +281,27 @@ const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId, curricu
   return subjectRecords;
 };
 
+// Replaces a class's subject records with those of its (new) grade level and curriculum.
+// Only called for classes without grades, so nothing recorded is lost except teacher assignments.
+const reseedClassSubjects = async (db, classId, gradeLevelId, curriculumId) => {
+  const oldLinks = await db.classListSubjectRecord.findMany({
+    where: { clist_id: classId },
+    select: { srecord_id: true },
+  });
+  await db.subjectRecord.deleteMany({
+    where: { srecord_id: { in: oldLinks.map((l) => l.srecord_id) } },
+  });
+  await seedPredefinedSubjectsForClass(db, classId, gradeLevelId, curriculumId);
+
+  const enrolled = await db.classListStudent.findMany({
+    where: { clist_id: classId },
+    select: { student_id: true },
+  });
+  for (const { student_id } of enrolled) {
+    await syncStudentIntoClassSubjects(db, classId, student_id);
+  }
+};
+
 const syncStudentIntoClassSubjects = async (db, classId, studentId) => {
   const classSubjects = await db.classListSubjectRecord.findMany({
     where: { clist_id: classId },
@@ -320,14 +344,14 @@ const assertActiveCurriculum = async (db, curriculumId) => {
   if (curriculum.curr_status !== "ACTIVE") throw httpError(400, "Curriculum is inactive");
 };
 
-const assertCurriculumHasSubjects = async (db, curriculumId, gradeLevelId) => {
+const assertCurriculumHasSubjects = async (db, curriculumId, gradeLevelId, prefix) => {
   const count = await db.gradeLevelSubject.count({
     where: { curriculum: curriculumId, gl_id: gradeLevelId, subject: { deleted_at: null } },
   });
   if (count === 0) {
     throw httpError(
       400,
-      "Class creation is not possible: this curriculum has no subjects assigned to the selected grade level",
+      `${prefix}: this curriculum has no subjects assigned to the selected grade level`,
     );
   }
 };
@@ -1412,13 +1436,14 @@ const classesService = {
   async createSection(data) {
     const { gl_id, section_name } = await validateSectionInput(data);
 
-    await ensureSectionNameAvailable(section_name);
-
-    return prisma.section.create({
-      data: { gl_id, section_name },
-      include: {
-        grade_level: { select: { gl_id: true, grade_level: true } },
-      },
+    return withNameLock(prisma, SECTION_NAME_LOCK, async (tx) => {
+      await ensureSectionNameAvailable(tx, section_name);
+      return tx.section.create({
+        data: { gl_id, section_name },
+        include: {
+          grade_level: { select: { gl_id: true, grade_level: true } },
+        },
+      });
     });
   },
 
@@ -1510,7 +1535,7 @@ const classesService = {
       throw httpError(400, "Curriculum is required");
     }
     await assertActiveCurriculum(prisma, curriculum);
-    await assertCurriculumHasSubjects(prisma, curriculum, gl_id);
+    await assertCurriculumHasSubjects(prisma, curriculum, gl_id, "Class creation is not possible");
     if (syear_start < new Date().getFullYear()) {
       throw httpError(400, "School year start cannot be earlier than the current year");
     }
@@ -1630,8 +1655,19 @@ const classesService = {
       throw httpError(400, "School year start cannot be earlier than the current year");
     }
 
+    const swapsSubjects =
+      (data.curriculum !== undefined && data.curriculum !== current.curriculum) ||
+      (data.gl_id !== undefined && data.gl_id !== current.gl_id);
     if (data.curriculum !== undefined && data.curriculum !== current.curriculum) {
       await assertActiveCurriculum(prisma, data.curriculum);
+    }
+    if (swapsSubjects) {
+      await assertCurriculumHasSubjects(
+        prisma,
+        data.curriculum ?? current.curriculum,
+        nextGlId,
+        "Cannot change the curriculum or grade level",
+      );
     }
 
     if (data.gl_id !== undefined && data.gl_id !== current.gl_id) {
@@ -1691,12 +1727,14 @@ const classesService = {
           adviser: { select: { user_id: true, fname: true, lname: true } },
         },
       });
+      if (swapsSubjects) {
+        await reseedClassSubjects(tx, classId, updated.gl_id, updated.curriculum);
+      }
       if (
-        data.class_adviser !== undefined &&
-        data.class_adviser !== current.class_adviser &&
+        (swapsSubjects || (data.class_adviser !== undefined && data.class_adviser !== current.class_adviser)) &&
         isSelfContainedGrade(updated.grade_level.grade_level)
       ) {
-        await setAdviserAsSubjectTeacher(tx, classId, data.class_adviser);
+        await setAdviserAsSubjectTeacher(tx, classId, updated.class_adviser);
       }
       return updated;
     });
@@ -1736,10 +1774,14 @@ const classesService = {
       () =>
         prisma.classList.findUnique({
           where: { clist_id: classId },
-          include: { subject_records: { select: { srecord_id: true } } },
+          include: { subject_records: { select: { srecord_id: true } }, curriculum_ref: true },
         }),
       "Class not found",
     );
+
+    if (classData.curriculum_ref.curr_status !== "ACTIVE") {
+      throw httpError(400, "This class cannot be deleted because its curriculum is inactive");
+    }
 
     if (await classHasGrades(prisma, classId)) {
       throw httpError(400, "Cannot delete a class that already has grades");

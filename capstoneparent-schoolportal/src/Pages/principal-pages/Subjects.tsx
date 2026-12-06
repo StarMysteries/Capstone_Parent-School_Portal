@@ -154,7 +154,7 @@ export const Subjects = ({
               <UserPlus className="h-5 w-5" />
               Assign Class Adviser
             </Button>
-            {selectedClass.has_grades === false ? (
+            {selectedClass.has_grades === false && selectedClass.curriculum_status === 'ACTIVE' ? (
               <Button
                 className="bg-red-600 text-white hover:bg-red-700"
                 onClick={onDeleteClass}

@@ -21,6 +21,8 @@ export interface StudentListParams {
   grade_level?: number;
   syear_start?: number;
   search?: string;
+  /** One row per LRN with all of its school years collated. */
+  group_by_lrn?: boolean;
 }
 
 export interface StudentExportParams {
@@ -85,6 +87,9 @@ export const studentsApi = {
     }
     if (params.search) {
       searchParams.set("search", params.search);
+    }
+    if (params.group_by_lrn) {
+      searchParams.set("group_by_lrn", "true");
     }
 
     const query = searchParams.toString();

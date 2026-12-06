@@ -448,7 +448,24 @@ export const ManageClassLists = () => {
   };
 
   // Handle Add Class submission
-  const handleAddClass = () => {
+  // Curriculums can change in another tab, so read them from the server, not the page-load copy.
+  const refreshCurriculums = async () => {
+    try {
+      const latest = (await curriculumsApi.getAll()).data;
+      setCurriculums(latest);
+      return latest;
+    } catch (error) {
+      console.error('Failed to refresh curriculums:', error);
+      return curriculums;
+    }
+  };
+
+  useEffect(() => {
+    if (isAddModalOpen) void refreshCurriculums();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAddModalOpen, addFormData.curriculumId, addFormData.gradeLevel]);
+
+  const handleAddClass = async () => {
     const errors: Record<string, string> = {};
     const selectedGradeLevel = gradeLevels.find((item) => item.name === addFormData.gradeLevel);
     const selectedSection = findSectionForGrade(addFormData.gradeLevel, addFormData.section);
@@ -471,7 +488,21 @@ export const ManageClassLists = () => {
       errors.schoolYearEnd = 'School year end must be later than the start year.';
     }
     if (!selectedTeacherId) errors.teacherId = 'Please choose a class adviser.';
-    if (!addFormData.curriculumId) errors.curriculumId = 'Please select a curriculum.';
+    if (!addFormData.curriculumId) {
+      errors.curriculumId = 'Please select a curriculum.';
+    } else {
+      const latest = (await refreshCurriculums()).find(
+        (c) => c.curr_id.toString() === addFormData.curriculumId,
+      );
+      if (!latest || latest.curr_status !== 'ACTIVE') {
+        errors.curriculumId = 'This curriculum is no longer active. Please choose another one.';
+      } else if (
+        selectedGradeLevel &&
+        !latest.grade_level_subjects.some((g) => g.gl_id === selectedGradeLevel.id && !g.subject.deleted_at)
+      ) {
+        errors.curriculumId = `Class creation is not possible: ${latest.curr_name} has no subjects assigned to ${addFormData.gradeLevel}.`;
+      }
+    }
 
     if (Object.keys(errors).length > 0) {
       setAddFormErrors(errors);
@@ -615,6 +646,41 @@ export const ManageClassLists = () => {
       (g) => g.gl_id === addGradeLevelId && !g.subject.deleted_at,
     );
   const isEditLocked = editingClass?.curriculum_status === 'INACTIVE';
+
+  // The adviser list depends on the school year, so every other field must be set first.
+  const addAdviserReady =
+    !!addFormData.gradeLevel &&
+    !!addFormData.section &&
+    addFormData.schoolYearStart.length === 4 &&
+    !!addFormData.schoolYearEnd &&
+    !!addFormData.curriculumId;
+  const editAdviserReady =
+    !!editFormData.gradeLevel &&
+    !!editFormData.section &&
+    editFormData.schoolYearStart.length === 4 &&
+    !!editFormData.schoolYearEnd &&
+    !!editFormData.curriculumId;
+
+  // Drop an adviser who is no longer assignable after another field changed.
+  useEffect(() => {
+    if (!addFormData.teacherId) return;
+    const teacherId = Number(addFormData.teacherId);
+    if (!addAdviserReady || getAssignedClassLabel(teacherId, addFormData.schoolYearStart)) {
+      setAddFormData((current) => ({ ...current, teacherId: '' }));
+      setAddTeacherSearchQuery('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addAdviserReady, addFormData.schoolYearStart, addFormData.teacherId, allClasses]);
+
+  useEffect(() => {
+    if (!editFormData.teacherId) return;
+    const teacherId = Number(editFormData.teacherId);
+    if (!editAdviserReady || getAssignedClassLabel(teacherId, editFormData.schoolYearStart, editingClass?.id)) {
+      setEditFormData((current) => ({ ...current, teacherId: '' }));
+      setEditTeacherSearchQuery('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editAdviserReady, editFormData.schoolYearStart, editFormData.teacherId, allClasses, editingClass]);
 
   // Dynamically change color of dropdown fields in modals
   const getSelectColor = (value: string) => value ? "text-gray-900" : "border-gray-300 text-gray-500";
@@ -1076,8 +1142,14 @@ export const ManageClassLists = () => {
                 <Input
                   type="text"
                   value={addTeacherSearchQuery}
-                  placeholder={isLoadingTeachers ? 'Loading teachers...' : 'Search class adviser by first or last name'}
-                  disabled={isSubmitting || isLoadingTeachers}
+                  placeholder={
+                    isLoadingTeachers
+                      ? 'Loading teachers...'
+                      : addAdviserReady
+                        ? 'Search class adviser by first or last name'
+                        : 'Fill in the other fields first'
+                  }
+                  disabled={isSubmitting || isLoadingTeachers || !addAdviserReady}
                   onChange={(event) => {
                     const value = event.target.value;
                     setAddTeacherSearchQuery(value);
@@ -1299,8 +1371,14 @@ export const ManageClassLists = () => {
                 <Input
                   type="text"
                   value={editTeacherSearchQuery}
-                  placeholder={isLoadingTeachers ? 'Loading teachers...' : 'Search class adviser by first or last name'}
-                  disabled={isSubmitting || isLoadingTeachers}
+                  placeholder={
+                    isLoadingTeachers
+                      ? 'Loading teachers...'
+                      : editAdviserReady
+                        ? 'Search class adviser by first or last name'
+                        : 'Fill in the other fields first'
+                  }
+                  disabled={isSubmitting || isLoadingTeachers || !editAdviserReady}
                   onChange={(event) => {
                     const value = event.target.value;
                     setEditTeacherSearchQuery(value);
