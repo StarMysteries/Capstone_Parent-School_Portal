@@ -25,6 +25,7 @@ import {
   addClass,
   assignClassAdviser,
   assignTeacherToSubject,
+  deleteClass,
   fetchClasses,
   removeStudentFromClass,
   updateClass,
@@ -575,6 +576,23 @@ export const ManageClassLists = () => {
     }
   };
 
+  const [isDeleteClassConfirmOpen, setIsDeleteClassConfirmOpen] = useState(false);
+
+  const handleDeleteClassConfirm = async () => {
+    if (!selectedClass) return;
+    setIsSubmitting(true);
+    try {
+      await deleteClass(selectedClass.id);
+      setSelectedClass(null);
+      await Promise.all([reloadClasses(), reloadSubjects()]);
+    } catch (error) {
+      console.error('Failed to delete class:', error);
+    } finally {
+      setIsDeleteClassConfirmOpen(false);
+      setIsSubmitting(false);
+    }
+  };
+
   const handleOpenAddStudentModal = () => {
     setIsAddStudentModalOpen(true);
   };
@@ -586,6 +604,17 @@ export const ManageClassLists = () => {
     (teacher) => teacher.id.toString() === addFormData.teacherId
   );
   const isDetailView = selectedClass !== null;
+
+  // A class needs at least one subject from the chosen curriculum for its grade level.
+  const addGradeLevelId = gradeLevels.find((item) => item.name === addFormData.gradeLevel)?.id;
+  const addCurriculum = curriculums.find((c) => c.curr_id.toString() === addFormData.curriculumId);
+  const addCurriculumHasNoSubjects =
+    !!addCurriculum &&
+    addGradeLevelId !== undefined &&
+    !addCurriculum.grade_level_subjects.some(
+      (g) => g.gl_id === addGradeLevelId && !g.subject.deleted_at,
+    );
+  const isEditLocked = editingClass?.curriculum_status === 'INACTIVE';
 
   // Dynamically change color of dropdown fields in modals
   const getSelectColor = (value: string) => value ? "text-gray-900" : "border-gray-300 text-gray-500";
@@ -864,6 +893,7 @@ export const ManageClassLists = () => {
                     onBack={() => setSelectedClass(null)}
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
+                    onDeleteClass={() => setIsDeleteClassConfirmOpen(true)}
                   />
                 </TabsContent>
 
@@ -1034,6 +1064,11 @@ export const ManageClassLists = () => {
               </SelectContent>
             </Select>
             <FormInputError message={addFormErrors.curriculumId} />
+            {addCurriculumHasNoSubjects ? (
+              <p role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                Class creation is not possible: the {addCurriculum?.curr_name} curriculum has no subjects assigned to {addFormData.gradeLevel}. Assign subjects in Manage Curriculums or choose another curriculum.
+              </p>
+            ) : null}
 
             <div className="space-y-3">
               <div className="relative">
@@ -1111,7 +1146,7 @@ export const ManageClassLists = () => {
             {/* Add Button */}
             <Button
               onClick={handleAddClass}
-              disabled={isSubmitting || (!!addFormData.gradeLevel && !isLoadingSections && !addSectionsForGrade.length)}
+              disabled={isSubmitting || addCurriculumHasNoSubjects || (!!addFormData.gradeLevel && !isLoadingSections && !addSectionsForGrade.length)}
               className="w-full h-12 bg-(--button-green) hover:bg-green-700 text-white text-lg font-semibold mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? 'Adding...' : 'Add'}
@@ -1141,7 +1176,28 @@ export const ManageClassLists = () => {
               Update the class details and assign a class adviser.
             </DialogDescription>
           </DialogHeader>
-          
+
+          {isEditLocked && editingClass ? (
+            <div className="px-6 pb-6 space-y-4">
+              <p role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                This class cannot be edited because the curriculum it belongs to ({editingClass.curriculum_name}) is inactive.
+              </p>
+              <dl className="space-y-2 rounded-xl bg-white px-4 py-3 text-gray-900">
+                {[
+                  ['Grade Level', editingClass.grade],
+                  ['Section', editingClass.section],
+                  ['School Year', `${editingClass.start_year}-${editingClass.end_year}`],
+                  ['Class Adviser', editingClass.teacher_name || 'Not Assigned'],
+                  ['Curriculum', editingClass.curriculum_name || 'Not Assigned'],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-4">
+                    <dt className="font-semibold">{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : (
           <div className="px-6 pb-6 space-y-4">
             {/* Grade Level */}
             <Select 
@@ -1315,6 +1371,7 @@ export const ManageClassLists = () => {
               {isSubmitting ? 'Saving...' : 'Save Changes'}
             </Button>
           </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -1344,6 +1401,17 @@ export const ManageClassLists = () => {
         title="Confirm Save Changes"
         message="Are you sure you want to save the changes to this class?"
         confirmLabel="Save Changes"
+        isLoading={isSubmitting}
+      />
+
+      <ActionConfirmationModal
+        isOpen={isDeleteClassConfirmOpen}
+        onClose={() => setIsDeleteClassConfirmOpen(false)}
+        onConfirm={handleDeleteClassConfirm}
+        title="Delete Class"
+        message={`Delete ${selectedClass?.grade} - ${selectedClass?.section} (${selectedClass?.start_year}-${selectedClass?.end_year})? Its subjects and student enrollments in this class will be removed. This cannot be undone.`}
+        confirmLabel="Delete Class (Irreversible)"
+        confirmVariant="destructive"
         isLoading={isSubmitting}
       />
 

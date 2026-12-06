@@ -857,7 +857,7 @@ const classesController = {
       if (error.code === "P2002") {
         return res
           .status(409)
-          .json({ message: "Section name already exists in this grade level" });
+          .json({ message: "A section with this name already exists" });
       }
       next(error);
     }
@@ -1020,6 +1020,9 @@ const classesController = {
     } catch (error) {
       if (error.message === "Class not found") {
         return res.status(404).json({ message: error.message });
+      }
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
       }
       next(error);
     }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Search, UserPlus, X, ArrowLeft } from 'lucide-react';
+import { Search, UserPlus, X, ArrowLeft, Trash2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -20,6 +20,7 @@ interface SubjectsProps {
   onBack: () => void;
   onAssignTeacher: (subject: SubjectItem, teacherId: number) => Promise<boolean>;
   onAssignAdviser: (teacherId: number) => Promise<boolean>;
+  onDeleteClass: () => void;
 }
 
 export const Subjects = ({
@@ -31,6 +32,7 @@ export const Subjects = ({
   onBack,
   onAssignTeacher,
   onAssignAdviser,
+  onDeleteClass,
 }: SubjectsProps) => {
   const [searchQuery, setSearchQuery] = useState('');
   const hasActiveFilters = searchQuery.trim() !== '';
@@ -152,6 +154,15 @@ export const Subjects = ({
               <UserPlus className="h-5 w-5" />
               Assign Class Adviser
             </Button>
+            {selectedClass.has_grades === false ? (
+              <Button
+                className="bg-red-600 text-white hover:bg-red-700"
+                onClick={onDeleteClass}
+              >
+                <Trash2 className="h-5 w-5" />
+                Delete Class (Irreversible)
+              </Button>
+            ) : null}
           </div>
         </div>
 

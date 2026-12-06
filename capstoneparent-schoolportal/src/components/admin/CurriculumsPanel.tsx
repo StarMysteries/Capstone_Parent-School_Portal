@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
@@ -57,6 +57,10 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
 
   const [toDelete, setToDelete] = useState<Curriculum | null>(null);
 
+  const [search, setSearch] = useState("");
+  const [yearFilter, setYearFilter] = useState("");
+  const [subjectSearch, setSubjectSearch] = useState("");
+
   const [managingId, setManagingId] = useState<number | null>(null);
   const [gradeLevelId, setGradeLevelId] = useState<number | null>(gradeLevels[0]?.gl_id ?? null);
   const [pendingAssign, setPendingAssign] = useState<number[]>([]);
@@ -83,6 +87,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
   useEffect(() => {
     setPendingAssign([]);
     setPendingUnassign([]);
+    setSubjectSearch("");
   }, [managingId, gradeLevelId]);
 
   const run = async (action: () => Promise<unknown>, failure: string) => {
@@ -165,6 +170,19 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
     }
   };
 
+  const startYears = useMemo(
+    () => [...new Set(curriculums.map((c) => c.curr_startyear))].sort((a, b) => b - a),
+    [curriculums],
+  );
+  const visibleCurriculums = curriculums.filter(
+    (c) =>
+      (!yearFilter || c.curr_startyear === Number(yearFilter)) &&
+      c.curr_name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const visibleSubjects = subjects.filter((s) =>
+    s.name.toLowerCase().includes(subjectSearch.trim().toLowerCase()),
+  );
+
   const managing = curriculums.find((c) => c.curr_id === managingId) ?? null;
   const assignedIds = new Set(
     managing?.grade_level_subjects.filter((g) => g.gl_id === gradeLevelId).map((g) => g.subject_id) ?? [],
@@ -212,7 +230,51 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
         </div>
       ) : (
         <div className="space-y-3">
-          {curriculums.map((c) => {
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Input
+                type="text"
+                aria-label="Search curriculums"
+                placeholder="Search curriculums..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-12 bg-white pl-10"
+              />
+            </div>
+            <select
+              aria-label="Filter by start year"
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              className={`${FIELD} sm:w-48`}
+            >
+              <option value="">All Start Years</option>
+              {startYears.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+            {(search || yearFilter) && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSearch("");
+                  setYearFilter("");
+                }}
+                className="h-12 border-gray-300 text-gray-700"
+              >
+                Clear Filters
+              </Button>
+            )}
+          </div>
+          {visibleCurriculums.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-gray-300 px-4 py-8 text-center text-gray-500">
+              No curriculums match your search or filter.
+            </div>
+          )}
+          {visibleCurriculums.map((c) => {
             const inUse = c.classes_using > 0;
             const isManaging = c.curr_id === managingId;
             return (
@@ -287,8 +349,19 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
                         </option>
                       ))}
                     </select>
+                    <div className="relative mb-3">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                      <Input
+                        type="text"
+                        aria-label="Search subjects"
+                        placeholder="Search subjects..."
+                        value={subjectSearch}
+                        onChange={(e) => setSubjectSearch(e.target.value)}
+                        className="h-12 bg-white pl-10"
+                      />
+                    </div>
                     <div className="max-h-96 space-y-2 overflow-y-auto">
-                      {subjects.map((subject) => {
+                      {visibleSubjects.map((subject) => {
                         const assigned = assignedIds.has(subject.subject_id);
                         const list = assigned ? pendingUnassign : pendingAssign;
                         const selected = list.includes(subject.subject_id);
@@ -330,6 +403,9 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
                       {subjects.length === 0 && (
                         <p className="py-6 text-center text-gray-500">Add subjects in the Subjects tab first.</p>
                       )}
+                      {subjects.length > 0 && visibleSubjects.length === 0 && (
+                        <p className="py-6 text-center text-gray-500">No subjects match your search.</p>
+                      )}
                     </div>
                     {!locked && (
                       <div className="mt-4 flex justify-end">
@@ -355,7 +431,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
         <div className="flex flex-col gap-4">
           <div>
             <FieldLabel title="Curriculum Name" hint="The name shown when choosing a curriculum for a class." />
-            <Input value={createName} onChange={(e) => setCreateName(e.target.value)} className="h-12 bg-white" />
+            <Input value={createName} onChange={(e) => setCreateName(e.target.value.toUpperCase())} className="h-12 bg-white uppercase" />
           </div>
           <div>
             <FieldLabel title="Starting Year" hint="This field refers to what year the curriculum will start" />
@@ -436,7 +512,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               onChange={(e) => setEditEndYear(e.target.value)}
               className="h-12 bg-white"
             />
-            <p className="mt-1 text-xs text-gray-500">
+            <p className="mt-1 text-xs font-semibold text-gray-800">
               End Month and End Year are optional, unless you want to set the status to Inactive.
             </p>
           </div>

@@ -79,7 +79,7 @@ export const LostGivenPanel = () => {
     ? `${pending.copy.item.item_name} (${formatCopyCode(pending.copy.item.item_type, pending.copy.item_id, pending.copy.copy_code)})`
     : "";
   const messages: Partial<Record<MaterialStatus, string>> = {
-    LOST: `Mark ${label} as lost (for example, destroyed by a disaster)? It can no longer be borrowed.`,
+    LOST: `Mark ${label} as lost? It can no longer be borrowed.`,
     GIVEN: `Mark ${label} as given away (donated)? It can no longer be borrowed.`,
     AVAILABLE: `Mark ${label} as found? It becomes available and can be borrowed again.`,
   };

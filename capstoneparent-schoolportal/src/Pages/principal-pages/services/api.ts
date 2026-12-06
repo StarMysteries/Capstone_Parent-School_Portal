@@ -32,6 +32,8 @@ export const fetchClasses = async (page = 1, limit = 10): Promise<PaginatedRespo
       teacher_name: item.adviser ? `${item.adviser.fname} ${item.adviser.lname}` : undefined,
       curriculum_id: item.curriculum,
       curriculum_name: item.curriculum_ref?.curr_name,
+      curriculum_status: item.curriculum_ref?.curr_status,
+      has_grades: item.has_grades,
       student_count: item._count?.students || 0
     }));
 
@@ -260,6 +262,14 @@ export const assignTeacherToSubject = async (
     console.error('Error assigning teacher:', error);
     throw error;
   }
+};
+
+export const deleteClass = async (classId: number): Promise<void> => {
+  await apiFetch<void>(`/classes/${classId}`, {
+    method: 'DELETE',
+    headers: bearerHeaders(),
+    successMessage: 'Class deleted successfully.',
+  });
 };
 
 export const removeSubject = async (subjectId: number): Promise<void> => {

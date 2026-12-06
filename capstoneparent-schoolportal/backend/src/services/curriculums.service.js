@@ -23,7 +23,19 @@ const withUsage = ({ _count, ...curriculum }) => ({
   classes_using: _count.class_lists,
 });
 
-const normalizeName = (name) => String(name ?? "").trim().replace(/\s+/g, " ");
+// Names are stored UPPERCASE for uniformity and compared case-insensitively.
+const normalizeName = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+
+const assertNameAvailable = async (name, excludeId) => {
+  const duplicate = await prisma.curriculum.findFirst({
+    where: {
+      curr_name: { equals: name, mode: "insensitive" },
+      ...(excludeId ? { NOT: { curr_id: excludeId } } : {}),
+    },
+    select: { curr_id: true },
+  });
+  if (duplicate) throw httpError(409, "A curriculum with this name already exists");
+};
 
 const parseYear = (value, label) => {
   const year = Number(value);
@@ -57,6 +69,7 @@ const curriculumsService = {
   async create({ curr_name, curr_startyear }) {
     const name = normalizeName(curr_name);
     if (!name) throw httpError(400, "Curriculum name is required");
+    await assertNameAvailable(name);
     const created = await prisma.curriculum.create({
       data: { curr_name: name, curr_startyear: parseYear(curr_startyear, "Starting year") },
       include,
@@ -74,6 +87,7 @@ const curriculumsService = {
       if (body.curr_name !== undefined) {
         data.curr_name = normalizeName(body.curr_name);
         if (!data.curr_name) throw httpError(400, "Curriculum name is required");
+        await assertNameAvailable(data.curr_name, id);
       }
       if (body.curr_startyear !== undefined) {
         data.curr_startyear = parseYear(body.curr_startyear, "Starting year");

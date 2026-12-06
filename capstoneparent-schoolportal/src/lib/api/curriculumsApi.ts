@@ -14,7 +14,7 @@ export interface Curriculum {
     gls_id: number;
     gl_id: number;
     subject_id: number;
-    subject: { subject_id: number; name: string };
+    subject: { subject_id: number; name: string; deleted_at?: string | null };
   }>;
 }
 

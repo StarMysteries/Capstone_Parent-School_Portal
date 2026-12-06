@@ -69,13 +69,13 @@ export const defaultBookCategoryId = (categories: CategoryLike[]) => {
   return (named ?? active[0])?.category_id;
 };
 
-const COPY_PREFIX: Record<string, string> = { Book: "BK", Learning_Resource: "LM" };
+const COPY_PREFIX: Record<string, string> = { Book: "BK", Learning_Resource: "LR" };
 
-/** Printed copy ID, e.g. BK-0012-01 or LM-0015-01. */
+/** Printed copy ID, e.g. BK-0012-01 or LR-0015-01. */
 export const formatCopyCode = (itemType: string, itemId: number, copyCode: number) =>
   `${COPY_PREFIX[itemType] ?? "XX"}-${String(itemId).padStart(4, "0")}-${String(copyCode).padStart(2, "0")}`;
 
-/** Copy ID order: type prefix (BK before LM), item id, copy number, all numeric. */
+/** Copy ID order: type prefix (BK before LR), item id, copy number, all numeric. */
 export const compareCopies = (
   a: { item_id: number; copy_code: number; item_type?: string },
   b: { item_id: number; copy_code: number; item_type?: string },

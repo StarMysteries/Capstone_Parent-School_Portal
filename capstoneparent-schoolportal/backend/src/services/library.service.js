@@ -9,7 +9,7 @@ const LIBRARY_BORROWER_USER_ROLES = ["Teacher", "Admin", "Librarian", "Principal
 const LIBRARY_BORROWER_ROLE_PRIORITY = ["Admin", "Principal", "Teacher", "Librarian"];
 
 // Copy ID order: item id, then copy number (numeric). listCopies adds item_type desc first because
-// the ItemType enum is declared Learning_Resource, Book, so desc puts Book (BK) before LM.
+// the ItemType enum is declared Learning_Resource, Book, so desc puts Book (BK) before LR.
 const COPY_ORDER = [{ item_id: "asc" }, { copy_code: "asc" }];
 
 const MATERIAL_UPDATE_FIELDS = ["item_name", "author", "item_type", "category_id", "gl_id", "subject_id"];

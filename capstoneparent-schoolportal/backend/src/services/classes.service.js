@@ -69,17 +69,17 @@ const validateSectionInput = async (data = {}) => {
   return { gl_id: glId, section_name: sectionName };
 };
 
-const ensureSectionNameAvailable = async (glId, sectionName, excludeSectionId) => {
+// Section names are unique across all grade levels, ignoring letter case.
+const ensureSectionNameAvailable = async (sectionName, excludeSectionId) => {
   const duplicate = await prisma.section.findFirst({
     where: {
-      gl_id: glId,
-      section_name: sectionName,
+      section_name: { equals: sectionName, mode: "insensitive" },
       ...(excludeSectionId ? { NOT: { section_id: excludeSectionId } } : {}),
     },
     select: { section_id: true },
   });
   if (duplicate) {
-    throw httpError(409, "Section name already exists in this grade level");
+    throw httpError(409, "A section with this name already exists");
   }
 };
 
@@ -320,18 +320,34 @@ const assertActiveCurriculum = async (db, curriculumId) => {
   if (curriculum.curr_status !== "ACTIVE") throw httpError(400, "Curriculum is inactive");
 };
 
+const assertCurriculumHasSubjects = async (db, curriculumId, gradeLevelId) => {
+  const count = await db.gradeLevelSubject.count({
+    where: { curriculum: curriculumId, gl_id: gradeLevelId, subject: { deleted_at: null } },
+  });
+  if (count === 0) {
+    throw httpError(
+      400,
+      "Class creation is not possible: this curriculum has no subjects assigned to the selected grade level",
+    );
+  }
+};
+
+const GRADED_STUDENT_FILTER = {
+  OR: [
+    { q1_grade: { not: null } },
+    { q2_grade: { not: null } },
+    { q3_grade: { not: null } },
+    { q4_grade: { not: null } },
+  ],
+};
+
 // True when any student (or only `studentId`) of the class's subjects already has a quarter grade.
 const classHasGrades = async (db, classId, studentId) =>
   (await db.subjectRecordStudent.count({
     where: {
       ...(studentId !== undefined && { student_id: studentId }),
       subject_record: { class_lists: { some: { clist_id: classId } } },
-      OR: [
-        { q1_grade: { not: null } },
-        { q2_grade: { not: null } },
-        { q3_grade: { not: null } },
-        { q4_grade: { not: null } },
-      ],
+      ...GRADED_STUDENT_FILTER,
     },
   })) > 0;
 
@@ -1287,8 +1303,20 @@ const classesService = {
       prisma.classList.count({ where }),
     ]);
 
+    // One query flags which classes already have quarter grades (cannot be deleted).
+    const gradedLinks = await prisma.classListSubjectRecord.findMany({
+      where: {
+        clist_id: { in: classes.map((c) => c.clist_id) },
+        subject_record: { students: { some: GRADED_STUDENT_FILTER } },
+      },
+      select: { clist_id: true },
+      distinct: ["clist_id"],
+    });
+    const gradedClassIds = new Set(gradedLinks.map((l) => l.clist_id));
+
     const classesWithRefreshedSched = await Promise.all(
       classes.map(async (c) => {
+        c.has_grades = gradedClassIds.has(c.clist_id);
         if (c.class_sched) {
           c.class_sched = await refreshSignedUrl(c.class_sched);
         }
@@ -1384,7 +1412,7 @@ const classesService = {
   async createSection(data) {
     const { gl_id, section_name } = await validateSectionInput(data);
 
-    await ensureSectionNameAvailable(gl_id, section_name);
+    await ensureSectionNameAvailable(section_name);
 
     return prisma.section.create({
       data: { gl_id, section_name },
@@ -1482,6 +1510,7 @@ const classesService = {
       throw httpError(400, "Curriculum is required");
     }
     await assertActiveCurriculum(prisma, curriculum);
+    await assertCurriculumHasSubjects(prisma, curriculum, gl_id);
     if (syear_start < new Date().getFullYear()) {
       throw httpError(400, "School year start cannot be earlier than the current year");
     }
@@ -1560,10 +1589,14 @@ const classesService = {
       () =>
         prisma.classList.findUnique({
           where: { clist_id: classId },
-          include: { _count: { select: { students: true } } },
+          include: { _count: { select: { students: true } }, curriculum_ref: true },
         }),
       "Class not found",
     );
+
+    if (current.curriculum_ref.curr_status !== "ACTIVE") {
+      throw httpError(400, "This class cannot be edited because its curriculum is inactive");
+    }
 
     const data = {};
     for (const field of UPDATABLE_CLASS_FIELDS) {
@@ -1699,12 +1732,27 @@ const classesService = {
   },
 
   async deleteClass(classId) {
-    await findOrThrow(
-      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
+    const classData = await findOrThrow(
+      () =>
+        prisma.classList.findUnique({
+          where: { clist_id: classId },
+          include: { subject_records: { select: { srecord_id: true } } },
+        }),
       "Class not found",
     );
 
-    await prisma.classList.delete({ where: { clist_id: classId } });
+    if (await classHasGrades(prisma, classId)) {
+      throw httpError(400, "Cannot delete a class that already has grades");
+    }
+
+    // Subject records belong to this class alone; remove them with it.
+    const srecordIds = classData.subject_records.map((r) => r.srecord_id);
+    await prisma.$transaction([
+      prisma.classList.delete({ where: { clist_id: classId } }),
+      prisma.subjectRecord.deleteMany({
+        where: { srecord_id: { in: srecordIds }, class_lists: { none: {} } },
+      }),
+    ]);
     return true;
   },
 

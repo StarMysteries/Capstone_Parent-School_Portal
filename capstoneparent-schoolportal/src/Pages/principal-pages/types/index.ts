@@ -26,6 +26,8 @@ export interface ClassItem {
   teacher_name?: string; // Populated from join
   curriculum_id?: number;
   curriculum_name?: string;
+  curriculum_status?: 'ACTIVE' | 'INACTIVE';
+  has_grades?: boolean;
   student_count?: number;
 }
 
