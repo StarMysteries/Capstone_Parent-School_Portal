@@ -77,7 +77,7 @@ export const StudentFormModal = ({
     <Modal isOpen={isOpen} onClose={onClose} title={title}>
       <div className="space-y-4">
         <div>
-          <input
+          <input aria-label="First Name"
             type="text"
             placeholder="First Name"
             value={formData.firstName}
@@ -89,7 +89,7 @@ export const StudentFormModal = ({
           {renderError("firstName")}
         </div>
         <div>
-          <input
+          <input aria-label="Last Name"
             type="text"
             placeholder="Last Name"
             value={formData.lastName}
@@ -115,7 +115,7 @@ export const StudentFormModal = ({
           {renderError("sex")}
         </div>
         <div>
-          <input
+          <input aria-label="LRN Number (12 digits)"
             type="tel"
             inputMode="numeric"
             pattern="[0-9]{12}"

@@ -8,6 +8,8 @@ import { ArrowLeft, Download, History, Loader2 } from 'lucide-react';
 import type { StudentGradesProps } from '@/Pages/teacher-pages/types';
 import { exportStudentQuarterlyGrades } from './services/fileService';
 
+const months = ['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
+
 type StudentGradesComponentProps = StudentGradesProps & {
   isLoading?: boolean;
 };
@@ -78,7 +80,6 @@ export const StudentGrades = ({
   }, [student.subject_records, subjectFilter]);
 
   // Calculate attendance totals
-  const months = ['Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
   
   const attendanceMap = useMemo(() => {
     const map: Record<string, { school_days: number; days_present: number; days_absent: number }> = {};
@@ -91,7 +92,7 @@ export const StudentGrades = ({
        };
     });
     return map;
-  }, [student.attendance_records, months]);
+  }, [student.attendance_records]);
 
   const totalSchoolDays = useMemo(() => 
     Object.values(attendanceMap).reduce((sum, record) => sum + record.school_days, 0)

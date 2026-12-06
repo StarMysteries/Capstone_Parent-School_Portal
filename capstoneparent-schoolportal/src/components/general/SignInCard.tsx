@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -33,11 +33,14 @@ export const SignInCard = () => {
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   // ── Finish: store session and navigate ──────────────────────────────────────
-  const finalise = (user: AuthUser) => {
-    useAuthStore.getState().loginSuccess(user);
-    const role = useAuthStore.getState().user?.role ?? "staff";
-    navigate(getDefaultRouteForRole(role));
-  };
+  const finalise = useCallback(
+    (user: AuthUser) => {
+      useAuthStore.getState().loginSuccess(user);
+      const role = useAuthStore.getState().user?.role ?? "staff";
+      navigate(getDefaultRouteForRole(role));
+    },
+    [navigate],
+  );
 
   // masking the email
   const maskEmail = (email: string): string => {
@@ -217,7 +220,7 @@ export const SignInCard = () => {
         next.delete("autoVerify");
         setSearchParams(next, { replace: true });
       });
-  }, [clearFeedback, searchParams, setSearchParams, showError, showSuccess]);
+  }, [clearFeedback, finalise, searchParams, setSearchParams, showError, showSuccess]);
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
@@ -240,7 +243,7 @@ export const SignInCard = () => {
         {step === "credentials" && (
           <form onSubmit={handleCredentials} className="space-y-5">
             <div>
-              <Input
+              <Input aria-label="Email"
                 type="email"
                 placeholder="Email"
                 value={email}
@@ -253,7 +256,7 @@ export const SignInCard = () => {
             </div>
 
             <div>
-              <Input
+              <Input aria-label="Password"
                 type="password"
                 placeholder="Password"
                 value={password}
@@ -301,7 +304,7 @@ export const SignInCard = () => {
             </p>
 
             <div>
-              <Input
+              <Input aria-label="6-digit code"
                 type="text"
                 inputMode="numeric"
                 placeholder="6-digit code"

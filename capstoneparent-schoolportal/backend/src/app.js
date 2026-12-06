@@ -88,7 +88,8 @@ app.get(/.*/, (req, res, next) => {
   }
   // Otherwise, serve the SPA index.html
   res.sendFile(path.join(distPath, "index.html"), (err) => {
-    if (err) {
+    // Headers already sent: nothing more can be written, let Express close it.
+    if (err && !res.headersSent) {
       next();
     }
   });

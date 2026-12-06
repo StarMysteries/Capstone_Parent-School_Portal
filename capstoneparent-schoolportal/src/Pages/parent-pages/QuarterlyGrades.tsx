@@ -4,6 +4,7 @@ import { ChevronDown, Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 
 const EMPTY_GRADES: ChildGradeRow[] = [];
 const EMPTY_ATTENDANCE: ChildAttendanceRow[] = [];
@@ -32,6 +33,7 @@ export const QuarterlyGrades = () => {
     },
     enabled: !!activeChild && scope.userId !== null,
   });
+  useQueryErrorFeedback(academicQ.error, "Failed to load grades");
   const grades = academicQ.data?.grades ?? EMPTY_GRADES;
   const attendance = academicQ.data?.attendance ?? EMPTY_ATTENDANCE;
   const loading = academicQ.isFetching;

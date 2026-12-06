@@ -86,7 +86,7 @@ export const fetchClasses = async (page = 1, limit = 10): Promise<PaginatedRespo
     };
   } catch (error) {
     console.error('Error fetching classes:', error);
-    return { data: [], pagination: { total: 0, page: 1, limit: 10, totalPages: 0 } };
+    throw error;
   }
 };
 
@@ -126,7 +126,7 @@ export const fetchSubjects = async (page = 1, limit = 100): Promise<PaginatedRes
     };
   } catch (error) {
     console.error('Error fetching subjects:', error);
-    return { data: [], pagination: { total: 0, page: 1, limit: 100, totalPages: 0 } };
+    throw error;
   }
 };
 
@@ -152,7 +152,7 @@ export const fetchStudents = async (page = 1, limit = 100, classId?: number): Pr
     };
   } catch (error) {
     console.error('Error fetching students:', error);
-    return { data: [], pagination: { total: 0, page: 1, limit: 100, totalPages: 0 } };
+    throw error;
   }
 };
 
@@ -189,7 +189,7 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching sections:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -205,7 +205,7 @@ export const fetchGradeLevels = async (): Promise<GradeLevelItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching grade levels:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -223,7 +223,7 @@ export const fetchTeachers = async (): Promise<TeacherItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching teachers:', error);
-    return [];
+    throw error;
   }
 };
 

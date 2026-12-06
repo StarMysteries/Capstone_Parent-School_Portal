@@ -11,6 +11,7 @@ import { useFilterPage } from "@/hooks/useFilterPage";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 
 const EMPTY_ROWS: ChildLibraryRecord[] = [];
 
@@ -39,6 +40,7 @@ export const LibraryRecords = () => {
       ),
     enabled: !!activeChild && scope.userId !== null,
   });
+  useQueryErrorFeedback(recordsQ.error, "Failed to load library records");
   const records = recordsQ.data ?? EMPTY_ROWS;
   const loading = recordsQ.isFetching;
 
@@ -147,7 +149,7 @@ export const LibraryRecords = () => {
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
-                <input
+                <input aria-label="Search book title"
                   type="text"
                   placeholder="Search book title..."
                   value={searchQuery}

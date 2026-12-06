@@ -71,7 +71,7 @@ export const SectionFormModal = ({
           {renderError("gl_id")}
         </div>
         <div>
-          <input
+          <input aria-label="Section name"
             type="text"
             maxLength={50}
             placeholder="Section name"

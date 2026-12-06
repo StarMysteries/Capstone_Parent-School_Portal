@@ -156,7 +156,7 @@ export const FileUploadModal = ({
               <DialogTitle className="min-w-0 text-2xl leading-tight font-bold text-gray-900">
                 {title}
               </DialogTitle>
-              <button
+              <button aria-label="Close"
                 onClick={handleClose}
                 className="absolute top-6 right-6 text-red-600 transition-colors hover:text-red-700"
                 disabled={isUploading}

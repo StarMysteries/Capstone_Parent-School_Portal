@@ -122,17 +122,17 @@ export const ClassList = () => {
   // Apply filters
   const filteredClasses = useMemo(
     () => filterClasses(classes, classGradeLevel, classSection, classYear),
-    [classes, classGradeLevel, classSection, classYear]
+    [filterClasses, classes, classGradeLevel, classSection, classYear]
   );
 
   const filteredSubjects = useMemo(
     () => filterSubjects(subjects, subjectSearchQuery, subjectGradeLevel, subjectSection, subjectYear),
-    [subjects, subjectSearchQuery, subjectGradeLevel, subjectSection, subjectYear]
+    [filterSubjects, subjects, subjectSearchQuery, subjectGradeLevel, subjectSection, subjectYear]
   );
 
   const studentsForSelectedClass = useMemo(
     () => selectedClass ? getStudentsForClass(allStudents, selectedClass.clist_id) : [],
-    [selectedClass, allStudents]
+    [getStudentsForClass, selectedClass, allStudents]
   );
 
   // Generate unique school years from existing classes
@@ -217,7 +217,7 @@ export const ClassList = () => {
 
   const filteredStudents = useMemo(
     () => filterStudents(studentsForSelectedClass, studentSearchQuery, remarksFilter),
-    [studentsForSelectedClass, studentSearchQuery, remarksFilter]
+    [filterStudents, studentsForSelectedClass, studentSearchQuery, remarksFilter]
   );
   const classPager = usePagination(
     filteredStudents,
@@ -453,7 +453,7 @@ export const ClassList = () => {
                 <div className="space-y-2">
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                    <Input
+                    <Input aria-label="Search subjects"
                       type="text"
                       placeholder="Search subjects..."
                       value={subjectSearchQuery}
@@ -638,7 +638,7 @@ export const ClassList = () => {
                         
                         <div className="relative flex-1 md:flex-none w-full md:max-w-md min-w-50">
                           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                          <Input
+                          <Input aria-label="Search LRN or student name"
                             type="text"
                             placeholder="Search LRN or student name..."
                             value={studentSearchQuery}
@@ -866,7 +866,7 @@ export const ClassList = () => {
                       
                       <div className="relative flex-1 md:flex-none w-full md:max-w-md min-w-50">
                         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                        <Input
+                        <Input aria-label="Search LRN or student name"
                           type="text"
                           placeholder="Search LRN or student name..."
                           value={studentSearchQuery}

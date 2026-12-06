@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,13 @@ import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 export const ResetPasswordCard = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (redirectTimer.current) clearTimeout(redirectTimer.current);
+    },
+    [],
+  );
 
   const token = searchParams.get("token") ?? "";
 
@@ -75,7 +82,7 @@ export const ResetPasswordCard = () => {
       );
       setNewPassword("");
       setConfirmPassword("");
-      setTimeout(() => navigate("/login"), 2500);
+      redirectTimer.current = setTimeout(() => navigate("/login"), 2500);
     } catch (err) {
       showError(
         err instanceof Error

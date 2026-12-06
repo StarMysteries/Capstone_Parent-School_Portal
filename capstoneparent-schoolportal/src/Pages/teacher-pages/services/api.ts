@@ -121,7 +121,7 @@ export const fetchClasses = async (): Promise<ClassItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching classes:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -149,7 +149,7 @@ export const fetchSubjects = async (): Promise<SubjectItem[]> => {
     });
   } catch (error) {
     console.error('Error fetching subjects:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -167,7 +167,7 @@ export const fetchStudents = async (clist_id?: number): Promise<Student[]> => {
     return response.data.map(mapStudent);
   } catch (error) {
     console.error('Error fetching students:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -209,7 +209,7 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching sections:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -224,6 +224,6 @@ export const fetchGradeLevels = async (): Promise<{ id: number; name: string }[]
     }));
   } catch (error) {
     console.error('Error fetching grade levels:', error);
-    return [];
+    throw error;
   }
 };

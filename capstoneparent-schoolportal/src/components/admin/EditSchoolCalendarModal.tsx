@@ -99,7 +99,7 @@ export const EditSchoolCalendarModal = ({
       setFileName(getReadableFileName(c));
       setSelectedFile(null);
     }
-  }, [isOpen, mode, editYear, calendars]);
+  }, [isOpen, mode, editYear, calendars, clearFeedback]);
 
   const handleUploadClick = () => {
     inputRef.current?.click();

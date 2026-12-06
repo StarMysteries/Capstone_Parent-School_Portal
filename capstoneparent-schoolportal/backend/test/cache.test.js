@@ -73,3 +73,72 @@ test("clampLimit", () => {
   assert.equal(clampLimit("25"), 25);
   assert.equal(clampLimit(5000, 100000), 5000);
 });
+
+test("falsy results (null, 0, '', false, []) are cache hits", async () => {
+  for (const falsy of [null, 0, "", false, []]) {
+    let calls = 0;
+    const svc = cache.wrapService({ read: async () => { calls += 1; return falsy; } }, { ns: "f", reads: { read: 5000 } });
+    await svc.read();
+    assert.deepEqual(await svc.read(), falsy);
+    assert.equal(calls, 1);
+    cache.invalidatePrefix("");
+  }
+});
+
+test("clone keeps Decimal, Date, Buffer and typed arrays intact and independent", () => {
+  const { Decimal } = require("@prisma/client/runtime/library");
+  const src = { fine: new Decimal("12.50"), at: new Date(5), buf: Buffer.from("ab"), u8: new Uint8Array([1, 2]), big: 3n, n: null };
+  const copy = cache.clone(src);
+  assert.ok(copy.fine instanceof Decimal);
+  assert.equal(copy.fine.toFixed(2), "12.50");
+  assert.equal(copy.fine.plus(1).toString(), "13.5");
+  assert.notEqual(copy.fine, src.fine);
+  assert.ok(copy.at instanceof Date && copy.at !== src.at);
+  assert.ok(Buffer.isBuffer(copy.buf) && copy.buf !== src.buf);
+  copy.buf[0] = 0;
+  assert.equal(src.buf[0], 97);
+  assert.ok(copy.u8 instanceof Uint8Array);
+  assert.deepEqual([...copy.u8], [1, 2]);
+  assert.equal(copy.big, 3n);
+});
+
+test("methods in pure never clear the cache; others do", async () => {
+  const svc = cache.wrapService(
+    { read: async () => 1, ping: async () => 2, write: async () => 3 },
+    { ns: "p", reads: { read: 5000 }, pure: ["ping"] },
+  );
+  await svc.read();
+  await svc.ping();
+  assert.equal(cache.get('p:read:[]').value, 1);
+  await svc.write();
+  assert.equal(cache.get('p:read:[]'), undefined);
+});
+
+// Static guard: a write mislisted as read/pure would leave stale data (no invalidation).
+test("service wiring: listed methods exist, are disjoint, and read/pure bodies have no DB writes", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = path.join(__dirname, "../src/services");
+  const WRITE = /\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$transaction|\$execute|queue\w*\(/;
+  // Auth pure methods write only OTP/device/reset-token tables, which no cached read returns.
+  const allowWrites = { "auth.service.js": ["login", "sendOTP", "verifyOTP", "forgotPassword", "getResetPasswordInfo"] };
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".service.js"))) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    const m = src.match(/wrapService\([^,]+,\s*\{([\s\S]*)\}\);?\s*$/);
+    if (!m) continue;
+    const reads = [...((m[1].match(/reads:\s*\{([^}]*)\}/) || [, ""])[1]).matchAll(/"?(\w+)"?\s*:/g)].map((x) => x[1]);
+    const pure = [...((m[1].match(/pure:\s*\[([^\]]*)\]/) || [, ""])[1]).matchAll(/"(\w+)"/g)].map((x) => x[1]);
+    assert.deepEqual(reads.filter((r) => pure.includes(r)), [], `${f}: read also in pure`);
+    const lines = src.split("\n");
+    const starts = [];
+    lines.forEach((l, i) => { const mm = l.match(/^  (?:async\s+)?(\w+)\s*\(/); if (mm) starts.push([mm[1], i]); });
+    for (const name of [...reads, ...pure]) {
+      const k = starts.findIndex((s) => s[0] === name);
+      assert.ok(k >= 0, `${f}: ${name} not found`);
+      if ((allowWrites[f] || []).includes(name)) continue;
+      const body = lines.slice(starts[k][1], (starts[k + 1] || [0, lines.length])[1]);
+      const bad = body.find((l) => WRITE.test(l));
+      assert.equal(bad, undefined, `${f}: ${name} writes: ${bad}`);
+    }
+  }
+});

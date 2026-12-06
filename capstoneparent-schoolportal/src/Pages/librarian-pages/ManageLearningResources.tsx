@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryApi } from "@/lib/api/libraryApi";
 import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
 import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 import { Pager } from "@/components/librarian/CopyPager";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import type { LearningMaterial } from "@/lib/api/types";
@@ -46,6 +47,10 @@ export const ManageLearningResources = () => {
     queryFn: () => libraryApi.getAllCategories(),
     staleTime: REFERENCE_STALE_MS,
   });
+  useQueryErrorFeedback(
+    resourcesQuery.error ?? categoriesQuery.error,
+    "Failed to load learning resources",
+  );
   const resources = resourcesQuery.data ?? EMPTY_MATERIALS;
   const categories = categoriesQuery.data?.data ?? [];
   const loading = resourcesQuery.isLoading || categoriesQuery.isLoading;
@@ -135,7 +140,7 @@ export const ManageLearningResources = () => {
             <section className="mb-6 flex flex-col gap-4 md:flex-row md:items-center">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
-                <Input
+                <Input aria-label="Search item"
                   placeholder="Search item..."
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}

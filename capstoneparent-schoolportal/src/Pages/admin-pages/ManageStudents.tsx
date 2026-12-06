@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useFilterPage } from "@/hooks/useFilterPage";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Pencil,
@@ -107,7 +108,10 @@ export const ManageStudents = () => {
   const [gradeLevelFilter, setGradeLevelFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [schoolYearFilter, setSchoolYearFilter] = useState("all");
-  const [currentPage, setCurrentPage] = useState(1);
+  // Page resets to 1 in the same render a filter changes, so no extra request for the old page.
+  const [currentPage, setCurrentPage] = useFilterPage(
+    `${gradeLevelFilter}|${statusFilter}|${schoolYearFilter}|${debouncedSearchQuery}`,
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -176,10 +180,6 @@ export const ManageStudents = () => {
       invalidateSchoolData(queryClient),
       queryClient.invalidateQueries({ queryKey: ["schoolYears"] }),
     ]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [gradeLevelFilter, statusFilter, schoolYearFilter, debouncedSearchQuery]);
 
   const resetForm = () => {
     setFormData(emptyForm());
@@ -464,7 +464,7 @@ export const ManageStudents = () => {
           </div>
 
           <div className="mb-6 flex flex-col gap-4 lg:flex-row">
-            <input
+            <input aria-label="Search student name or LRN"
               type="text"
               placeholder="Search student name or LRN..."
               value={searchQuery}
@@ -627,8 +627,8 @@ export const ManageStudents = () => {
               Showing {showingStart}-{showingEnd} of {pagination.total} entries
             </div>
             <div className="flex gap-2">
-              <button
-                onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+              <button aria-label="Previous page"
+                onClick={() => setCurrentPage(Math.max(currentPage - 1, 1))}
                 disabled={currentPage === 1 || isLoading}
                 className="rounded border border-gray-300 px-3 py-1 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -660,9 +660,9 @@ export const ManageStudents = () => {
                   </button>
                 );
               })}
-              <button
+              <button aria-label="Next page"
                 onClick={() =>
-                  setCurrentPage((prev) => Math.min(prev + 1, totalPages || 1))
+                  setCurrentPage(Math.min(currentPage + 1, totalPages || 1))
                 }
                 disabled={
                   currentPage === totalPages || totalPages === 0 || isLoading

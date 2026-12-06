@@ -203,10 +203,10 @@ export const ManageStaffAccounts = () => {
   const isLoading = staffQuery.isFetching;
   useQueryErrorFeedback(staffQuery.error, "Failed to load faculty accounts");
 
-  // Staff role changes also affect teacher pickers elsewhere, so over-invalidate.
+  // Staff role/name changes also affect teacher pickers and adviser/teacher names elsewhere, so over-invalidate.
   const fetchStaffAccounts = () =>
     Promise.all(
-      [["staff"], ["users"], ["teachers"]].map((queryKey) =>
+      [["staff"], ["users"], ["teachers"], ["classes"], ["subjects"]].map((queryKey) =>
         queryClient.invalidateQueries({ queryKey }),
       ),
     );
@@ -448,7 +448,7 @@ export const ManageStaffAccounts = () => {
 
           {/* Search and Filters */}
           <div className="flex gap-4 mb-6">
-            <input
+            <input aria-label="Search faculty name"
               type="text"
               placeholder="Search faculty name..."
               value={searchQuery}

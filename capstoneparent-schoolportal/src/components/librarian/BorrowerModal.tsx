@@ -69,19 +69,23 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 		}
 
 		setSelectedBorrower(null);
+		let cancelled = false; // ignore a slow reply to an earlier query
 		const timeoutId = window.setTimeout(async () => {
 			setIsSearching(true);
 			try {
 				const results = await lookupBorrowers(query);
-				setMatches(results);
+				if (!cancelled) setMatches(results);
 			} catch {
-				setMatches([]);
+				if (!cancelled) setMatches([]);
 			} finally {
 				setIsSearching(false);
 			}
 		}, 250);
 
-		return () => window.clearTimeout(timeoutId);
+		return () => {
+			cancelled = true;
+			window.clearTimeout(timeoutId);
+		};
 	}, [borrowerName, lookupBorrowers, selectedBorrower]);
 
 	const handleConfirm = async () => {

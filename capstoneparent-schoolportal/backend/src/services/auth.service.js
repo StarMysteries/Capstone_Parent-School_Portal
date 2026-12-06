@@ -132,6 +132,9 @@ function clearPendingRegistration(email) {
   pendingRegistrations.delete(email);
 }
 
+// Valid bcrypt hash compared when the email is unknown, so "no such user" costs the same as a wrong password.
+const DUMMY_PASSWORD_HASH = "$2b$10$feaD6Ry.NpgkhVhvSUL97ebtl9PTuVEQvvzjHlahZR5yO5LxEpnxC";
+
 const INACTIVE_ACCOUNT_MESSAGE =
   "Account is inactive. Please wait for the Administrator or Principal to approve your account. Check your email, including the Spam or Junk folder, for updates.";
 
@@ -467,6 +470,7 @@ const authService = {
     });
 
     if (!user) {
+      await comparePassword(String(password ?? ""), DUMMY_PASSWORD_HASH);
       throw new Error("Invalid email or password");
     }
 

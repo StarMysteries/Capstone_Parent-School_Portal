@@ -12,6 +12,12 @@ function useDebouncedCallback<T extends unknown[]>(
   delay: number,
 ) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
   return useCallback(
     (...args: T) => {
       if (timer.current) clearTimeout(timer.current);
@@ -198,7 +204,7 @@ export const ApplyRegistrationModal = ({
                 onMouseDown={(e) => e.stopPropagation()}
               >
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-6 w-6 text-gray-400 pointer-events-none" />
-                <input
+                <input aria-label="Enter the full 12-digit LRN"
                   type="tel"
                   inputMode="numeric"
                   pattern="[0-9]{12}"
@@ -345,7 +351,7 @@ export const ApplyRegistrationModal = ({
                   {pendingUploads.parentBirthCertificate && (
                     <div className="flex justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
                       <span className="text-sm text-black truncate pr-2">{pendingUploads.parentBirthCertificate.name}</span>
-                      <button type="button" onClick={() => onRemovePendingFile("parentBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
+                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("parentBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
                         <Trash2 className="w-5 h-5" />
                       </button>
                     </div>
@@ -353,7 +359,7 @@ export const ApplyRegistrationModal = ({
                   {pendingUploads.governmentId && (
                     <div className="flex justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
                       <span className="text-sm text-black truncate pr-2">{pendingUploads.governmentId.name}</span>
-                      <button type="button" onClick={() => onRemovePendingFile("governmentId")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
+                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("governmentId")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
                         <Trash2 className="w-5 h-5" />
                       </button>
                     </div>
@@ -361,7 +367,7 @@ export const ApplyRegistrationModal = ({
                   {pendingUploads.childBirthCertificate && (
                     <div className="flex justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
                       <span className="text-sm text-black truncate pr-2">{pendingUploads.childBirthCertificate.name}</span>
-                      <button type="button" onClick={() => onRemovePendingFile("childBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
+                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("childBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
                         <Trash2 className="w-5 h-5" />
                       </button>
                     </div>

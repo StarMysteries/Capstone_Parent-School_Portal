@@ -7,6 +7,7 @@ import { parentsApi, type ParentChild } from "@/lib/api/parentsApi";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 import { ClassScheduleTable, type ScheduledSubject } from "@/components/general/ClassScheduleTable";
 
 export const ClassSchedule = () => {
@@ -24,6 +25,7 @@ export const ClassSchedule = () => {
     queryFn: async () => (await parentsApi.getChildSchedule(activeChild!.student_id)).data,
     enabled: !!activeChild && scope.userId !== null,
   });
+  useQueryErrorFeedback(scheduleQ.error, "Failed to load class schedule");
   const schedule = scheduleQ.data ?? null;
   const loading = scheduleQ.isFetching;
 

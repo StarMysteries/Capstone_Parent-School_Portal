@@ -198,7 +198,7 @@ export const CreateAnnouncementModal = ({
           </div>
 
           <div className="p-4 sm:p-6 space-y-4">
-            <input
+            <input aria-label="Enter announcement title"
               type="text"
               placeholder="Enter announcement title..."
               value={title}

@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { cn } from "@/lib/utils";
 
 interface ModalProps {
@@ -11,16 +11,22 @@ interface ModalProps {
 }
 
 export const Modal = ({ isOpen, onClose, title, children, contentClassName }: ModalProps) => {
+	const titleId = useId();
+
 	useEffect(() => {
-		if (isOpen) {
-			document.body.style.overflow = "hidden";
-		} else {
-			document.body.style.overflow = "unset";
-		}
-		return () => {
-			document.body.style.overflow = "unset";
+		if (!isOpen) return;
+		// Restore the previous value so closing one of several stacked modals keeps the page locked.
+		const previousOverflow = document.body.style.overflow;
+		document.body.style.overflow = "hidden";
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") onClose();
 		};
-	}, [isOpen]);
+		document.addEventListener("keydown", handleKeyDown);
+		return () => {
+			document.body.style.overflow = previousOverflow;
+			document.removeEventListener("keydown", handleKeyDown);
+		};
+	}, [isOpen, onClose]);
 
 	if (!isOpen) return null;
 
@@ -34,6 +40,9 @@ export const Modal = ({ isOpen, onClose, title, children, contentClassName }: Mo
 
 			{/* Modal Content */}
 			<div
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby={title ? titleId : undefined}
 				className={cn(
 					"relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg bg-yellow-100 shadow-2xl animate-in zoom-in-95 duration-200",
 					contentClassName
@@ -42,7 +51,7 @@ export const Modal = ({ isOpen, onClose, title, children, contentClassName }: Mo
 			>
 				{title && (
 					<div className="flex justify-between items-start p-6 pb-3">
-						<h2 className="text-3xl font-bold text-black">{title}</h2>
+						<h2 id={titleId} className="text-3xl font-bold text-black">{title}</h2>
 						<button
 							type="button"
 							onClick={onClose}

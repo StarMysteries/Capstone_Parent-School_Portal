@@ -160,7 +160,7 @@ export const Subjects = ({
 
               <div className="relative max-w-md flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transform text-gray-400" />
-                <Input
+                <Input aria-label="Search subjects"
                   type="text"
                   placeholder="Search subjects..."
                   value={searchQuery}
@@ -287,7 +287,7 @@ export const Subjects = ({
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
               <DialogTitle className="text-2xl font-bold text-gray-900">Assign Class Adviser</DialogTitle>
-              <button
+              <button aria-label="Close"
                 disabled={isAssigning}
                 onClick={() => {
                   setIsAssignAdviserModalOpen(false);
@@ -307,7 +307,7 @@ export const Subjects = ({
           <div className="px-6 pb-6 space-y-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 transform text-gray-400" />
-              <Input
+              <Input aria-label="Search teacher name"
                 type="text"
                 placeholder="Search teacher name..."
                 value={adviserSearchQuery}
@@ -324,7 +324,7 @@ export const Subjects = ({
                 <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                 <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                   <span className="font-medium text-gray-900">{selectedAdviser.name}</span>
-                  <button
+                  <button aria-label="Clear selected adviser"
                     onClick={() => setSelectedAdviser(null)}
                     className="text-red-600 hover:text-red-700 transition-colors"
                   >
@@ -475,7 +475,7 @@ export const Subjects = ({
                   </span>
                 )}
               </DialogTitle>
-              <button
+              <button aria-label="Close"
                 disabled={isAssigning}
                 onClick={() => {
                   setIsAssignTeacherModalOpen(false);
@@ -496,7 +496,7 @@ export const Subjects = ({
           <div className="px-6 pb-6 space-y-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 transform text-gray-400" />
-              <Input
+              <Input aria-label="Search teacher name"
                 type="text"
                 placeholder="Search teacher name..."
                 value={teacherSearchQuery}
@@ -513,7 +513,7 @@ export const Subjects = ({
                 <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                 <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                   <span className="font-medium text-gray-900">{selectedTeacher.name}</span>
-                  <button
+                  <button aria-label="Clear selected teacher"
                     onClick={() => setSelectedTeacher(null)}
                     className="text-red-600 hover:text-red-700 transition-colors"
                   >

@@ -9,6 +9,7 @@ import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, INPUT_CLS } from "@/com
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { libraryApi } from "@/lib/api/libraryApi";
 import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 import { formatCopyCode } from "@/lib/libraryHelpers";
 import type { ItemType, MaterialStatus } from "@/lib/api/types";
 
@@ -48,6 +49,7 @@ export const LostGivenPanel = () => {
     queryFn: () => libraryApi.listCopies(copyParams),
     placeholderData: keepPreviousData,
   });
+  useQueryErrorFeedback(copiesQuery.error, "Failed to load copies");
   const rows: Row[] = copiesQuery.data?.data ?? [];
   const total = copiesQuery.data?.pagination.total ?? 0;
   const loading = copiesQuery.isFetching;
@@ -80,7 +82,7 @@ export const LostGivenPanel = () => {
   return (
     <div>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Input
+        <Input aria-label="Search title or ID (e.g. BK-0012-01)"
           placeholder="Search title or ID (e.g. BK-0012-01)..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}

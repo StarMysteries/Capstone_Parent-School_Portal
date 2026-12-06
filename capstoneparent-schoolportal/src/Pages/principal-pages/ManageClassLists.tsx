@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { REFERENCE_STALE_MS } from '@/lib/queryClient';
 import { schoolKeys } from '@/lib/queryKeys.school';
+import { useQueryErrorFeedback } from '@/lib/useQueryErrorFeedback';
 import {
   Select,
   SelectContent,
@@ -86,7 +87,7 @@ function StartYearCombobox({
 
   return (
     <div ref={ref} className="relative">
-      <Input
+      <Input aria-label="School Year Start"
         type="text"
         inputMode="numeric"
         role="combobox"
@@ -229,7 +230,7 @@ export const ManageClassLists = () => {
   } = useClassData();
 
   // The class list is paginated, so load every class to know which advisers are taken.
-  const { data: allClasses = EMPTY_CLASSES } = useQuery({
+  const { data: allClasses = EMPTY_CLASSES, error: allClassesError } = useQuery({
     queryKey: schoolKeys.principal.allClasses(),
     queryFn: async () => {
       const all: ClassItem[] = [];
@@ -274,7 +275,7 @@ export const ManageClassLists = () => {
   // Apply filters
   const filteredClasses = useMemo(
     () => filterClasses(classes, gradeLevel, section, year),
-    [classes, gradeLevel, section, year]
+    [filterClasses, classes, gradeLevel, section, year]
   );
   const hasActiveClassFilters =
     gradeLevel !== 'allgrades' || section !== 'all' || year !== 'all';
@@ -395,11 +396,14 @@ export const ManageClassLists = () => {
   }, [selectedClass, allStudents]);
 
   // Handle opening Add Class modal
-  const { data: curriculums = EMPTY_CURRICULUMS } = useQuery({
+  const { data: curriculums = EMPTY_CURRICULUMS, error: curriculumsError } = useQuery({
     queryKey: schoolKeys.principal.curriculums(),
     queryFn: async () => (await curriculumsApi.getAll()).data,
     staleTime: REFERENCE_STALE_MS,
   });
+
+  useQueryErrorFeedback(allClassesError, 'Failed to load classes');
+  useQueryErrorFeedback(curriculumsError, 'Failed to load curriculums');
 
   const activeCurriculums = curriculums.filter((c) => c.curr_status === 'ACTIVE');
   // Editing keeps the class's current curriculum selectable even if it was made inactive since.
@@ -923,7 +927,7 @@ export const ManageClassLists = () => {
                 Page {classPagination.page} of {Math.ceil(classPagination.total / classPagination.limit)}
               </span>
               <div className="flex gap-2">
-                <Button
+                <Button aria-label="Previous page"
                   variant="outline"
                   size="sm"
                   onClick={() => loadClasses(classPagination.page - 1)}
@@ -931,7 +935,7 @@ export const ManageClassLists = () => {
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <Button
+                <Button aria-label="Next page"
                   variant="outline"
                   size="sm"
                   onClick={() => loadClasses(classPagination.page + 1)}
@@ -1022,7 +1026,7 @@ export const ManageClassLists = () => {
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
               <DialogTitle className="text-2xl font-bold text-gray-900">Add Class</DialogTitle>
-              <button
+              <button aria-label="Close"
                 onClick={() => {
                   setIsAddModalOpen(false);
                   setAddFormErrors({});
@@ -1123,7 +1127,7 @@ export const ManageClassLists = () => {
             <FormInputError message={addFormErrors.schoolYearStart} />
 
             {/* School Year End (auto: start + 1) */}
-            <Input
+            <Input aria-label="School Year End"
               readOnly
               disabled
               placeholder="School Year End"
@@ -1184,7 +1188,7 @@ export const ManageClassLists = () => {
                   <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                   <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                     <span className="font-medium text-gray-900">{selectedAddTeacher.name}</span>
-                    <button
+                    <button aria-label="Clear selected adviser"
                       type="button"
                       onClick={() => {
                         setAddFormData({ ...addFormData, teacherId: '' });
@@ -1252,7 +1256,7 @@ export const ManageClassLists = () => {
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
               <DialogTitle className="text-2xl font-bold text-gray-900">Edit Class Information</DialogTitle>
-              <button
+              <button aria-label="Close"
                 onClick={() => {
                   setIsEditModalOpen(false);
                   setEditTeacherSearchQuery('');
@@ -1361,7 +1365,7 @@ export const ManageClassLists = () => {
             <FormInputError message={editStartYearError} />
 
             {/* School Year End (auto: start + 1) */}
-            <Input
+            <Input aria-label="School Year End"
               readOnly
               disabled
               placeholder="School Year End"
@@ -1412,7 +1416,7 @@ export const ManageClassLists = () => {
                   <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                   <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                     <span className="font-medium text-gray-900">{selectedEditTeacher.name}</span>
-                    <button
+                    <button aria-label="Clear selected adviser"
                       type="button"
                       onClick={() => {
                         setEditFormData({ ...editFormData, teacherId: '' });

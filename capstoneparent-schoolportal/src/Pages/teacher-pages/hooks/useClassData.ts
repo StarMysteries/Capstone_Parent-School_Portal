@@ -16,6 +16,7 @@ import {
 } from '@/Pages/teacher-pages/utils/filters';
 import { REFERENCE_STALE_MS } from '@/lib/queryClient';
 import { schoolKeys, useUserScope } from '@/lib/queryKeys.school';
+import { useQueryErrorFeedback } from '@/lib/useQueryErrorFeedback';
 
 const EMPTY: never[] = [];
 
@@ -49,6 +50,12 @@ export const useClassData = () => {
     queryFn: fetchGradeLevels,
     staleTime: REFERENCE_STALE_MS,
   });
+
+  useQueryErrorFeedback(classesQ.error, 'Failed to load classes');
+  useQueryErrorFeedback(subjectsQ.error, 'Failed to load subjects');
+  useQueryErrorFeedback(studentsQ.error, 'Failed to load students');
+  useQueryErrorFeedback(sectionsQ.error, 'Failed to load sections');
+  useQueryErrorFeedback(gradeLevelsQ.error, 'Failed to load grade levels');
 
   const classes = classesQ.data ?? EMPTY;
   const subjects = subjectsQ.data ?? EMPTY;

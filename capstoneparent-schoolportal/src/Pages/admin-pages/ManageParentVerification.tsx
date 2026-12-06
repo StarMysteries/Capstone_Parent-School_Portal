@@ -255,7 +255,7 @@ export const ManageParentVerification = () => {
         <div className="rounded-lg bg-white p-8 shadow-md">
           <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4">
-              <input
+              <input aria-label="Search"
                 type="text"
                 placeholder="Search..."
                 value={searchQuery}

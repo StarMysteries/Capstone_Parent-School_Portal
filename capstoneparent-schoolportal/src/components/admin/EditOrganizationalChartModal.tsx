@@ -106,7 +106,7 @@ export const EditOrganizationalChartModal = ({
       setFileName(getReadableFileName(c));
       setSelectedFile(null);
     }
-  }, [isOpen, mode, editYear, charts]);
+  }, [isOpen, mode, editYear, charts, clearFeedback]);
 
   const handleUploadClick = () => {
     inputRef.current?.click();

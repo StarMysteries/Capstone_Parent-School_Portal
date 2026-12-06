@@ -116,3 +116,10 @@ export const useParentStore = create<ParentState>((set, get) => ({
     }
   },
 }));
+
+// Drop the previous user's children/registrations whenever the signed-in user changes.
+useAuthStore.subscribe((state, prev) => {
+  if (state.user?.userId !== prev.user?.userId) {
+    useParentStore.setState({ children: [], registrations: [], activeChild: null, loading: false, error: null });
+  }
+});
