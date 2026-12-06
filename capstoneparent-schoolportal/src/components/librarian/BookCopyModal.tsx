@@ -173,7 +173,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
         <AddBookCopyModal
           onClose={() => setIsAddCopyModalOpen(false)}
           bookTitle={material.item_name}
-          itemLabel={material.item_type === "Book" ? "Book" : "Learning Material"}
+          itemLabel={material.item_type === "Book" ? "Book" : "Learning Resource"}
           onAddCopies={handleAddCopies}
           remaining={Math.max(0, MAX_COPIES_PER_TITLE - copies.length)}
         />

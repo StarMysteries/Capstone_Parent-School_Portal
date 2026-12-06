@@ -64,14 +64,14 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title="Edit Learning Material">
+		<Modal isOpen={true} onClose={onClose} title="Edit Learning Resource">
 			<div className="space-y-4">
 				<div>
 					<input
 						type="text"
 						value={resourceTitle}
 						onChange={(event) => setResourceTitle(event.target.value)}
-						placeholder="Name of Learning Material"
+						placeholder="Name of Learning Resource"
 						className={`w-full px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all placeholder-gray-400 ${
 							errors.title ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 						}`}
@@ -140,7 +140,7 @@ const EditLearningResourceModal: React.FC<EditLearningResourceModalProps> = ({
 				onClose={() => setShowConfirm(false)}
 				onConfirm={() => void handleSaveConfirm()}
 				title="Confirm Save Changes"
-				message="Are you sure you want to save the changes to this learning material?"
+				message="Are you sure you want to save the changes to this learning resource?"
 				confirmLabel="Save Changes"
 				isLoading={isSubmitting}
 			/>

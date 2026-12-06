@@ -13,9 +13,9 @@ import { useFilterPage } from "@/hooks/useFilterPage";
 
 import { BTN_DANGER, INPUT_CLS, LIST_ROW } from "@/components/librarian/styles";
 const TYPE_OPTIONS = [
-  { value: "all", label: "Books & Learning Materials" },
+  { value: "all", label: "Books & Learning Resources" },
   { value: "Book", label: "Books" },
-  { value: "Learning_Resource", label: "Learning Materials" },
+  { value: "Learning_Resource", label: "Learning Resources" },
 ];
 
 export const BorrowResources = () => {
@@ -56,7 +56,7 @@ export const BorrowResources = () => {
         <div className="rounded-lg bg-white p-8 shadow-md">
           <BorrowingTabs
             title="Borrow Resources"
-            description="Lend an available book or learning material to a student or staff member."
+            description="Lend an available book or learning resource to a student or staff member."
           />
           <div className="mb-6 flex flex-col gap-4 md:flex-row">
             <div className="relative flex-1">
@@ -64,7 +64,7 @@ export const BorrowResources = () => {
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search book or learning material..."
+                placeholder="Search book or learning resource..."
                 className={`w-full ${INPUT_CLS} py-2 pl-10 pr-4`}
               />
             </div>

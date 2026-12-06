@@ -58,14 +58,14 @@ const AddLearningResourceModal: React.FC<AddLearningResourceModalProps> = ({
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title="Add Learning Material">
+		<Modal isOpen={true} onClose={onClose} title="Add Learning Resource">
 			<div className="space-y-4">
 				<div>
 					<input
 						type="text"
 						value={resourceTitle}
 						onChange={(event) => setResourceTitle(event.target.value)}
-						placeholder="Name of Learning Material"
+						placeholder="Name of Learning Resource"
 						className={`w-full px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all placeholder-gray-400 ${
 							errors.title ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 						}`}
@@ -132,8 +132,8 @@ const AddLearningResourceModal: React.FC<AddLearningResourceModalProps> = ({
 				isOpen={showConfirm}
 				onClose={() => setShowConfirm(false)}
 				onConfirm={() => void handleAddConfirm()}
-				title="Confirm Add Learning Material"
-				message={`Are you sure you want to add "${resourceTitle}" as a learning material?`}
+				title="Confirm Add Learning Resource"
+				message={`Are you sure you want to add "${resourceTitle}" as a learning resource?`}
 				confirmLabel="Add Resource"
 				isLoading={isSubmitting}
 			/>
