@@ -14,11 +14,10 @@ const {
   sendParentNeedsRevisionEmail,
   sendParentRevokedEmail,
 } = require("../utils/emailUtil");
-const { runInBackground } = require("../utils/backgroundJobs");
+const { queueEmail, queueFileCleanup } = require("./jobs.service");
 const { reviewScopeWhere, validateDecision, nextStatus } = require("./parents.rules");
 
 // Fire-and-forget (retry once, log failures): emails/storage cleanup must not block or fail the response.
-const inBackground = (label, fn) => runInBackground(`parents.service ${label}`, fn);
 
 const REGISTRATION_DETAIL_INCLUDE = {
   parent: {
@@ -405,36 +404,41 @@ const parentsService = {
       throw new Error("Only verified registrations can be revoked");
     }
 
-    const claimed = await prisma.parentRegistration.updateMany({
-      where: { pr_id, status: "VERIFIED" },
-      data: {
-        status: "DENIED",
-        remarks,
-        missing_documents: [],
-        verified_by: user.user_id,
-        verified_at: new Date(),
-      },
-    });
-    if (claimed.count === 0) {
-      throw new Error("Only verified registrations can be revoked");
-    }
-
-    const registration = await prisma.parentRegistration.findUnique({
-      where: { pr_id },
-      include: {
-        parent: {
-          select: { user_id: true, fname: true, lname: true, email: true },
+    // Status change and email job commit together: neither can exist without the other.
+    const registration = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.parentRegistration.updateMany({
+        where: { pr_id, status: "VERIFIED" },
+        data: {
+          status: "DENIED",
+          remarks,
+          missing_documents: [],
+          verified_by: user.user_id,
+          verified_at: new Date(),
         },
-        students: { include: { student: true } },
-      },
-    });
+      });
+      if (claimed.count === 0) {
+        throw new Error("Only verified registrations can be revoked");
+      }
 
-    if (registration.parent?.email) {
-      inBackground(
-        `revoke email PR_ID ${pr_id}`,
-        () => sendParentRevokedEmail(registration.parent.email, fullName(registration.parent), remarks),
-      );
-    }
+      const updated = await tx.parentRegistration.findUnique({
+        where: { pr_id },
+        include: {
+          parent: {
+            select: { user_id: true, fname: true, lname: true, email: true },
+          },
+          students: { include: { student: true } },
+        },
+      });
+
+      if (updated.parent?.email) {
+        await queueEmail(
+          "parent_revoked",
+          { pr_id, email: updated.parent.email, parentName: fullName(updated.parent), remarks },
+          { tx },
+        );
+      }
+      return updated;
+    });
 
     return registration;
   },
@@ -451,82 +455,77 @@ const parentsService = {
       throw new Error("Registration has already been processed");
     }
 
-    // Claim the PENDING -> decision transition atomically so concurrent reviews
-    // cannot both succeed.
-    const claimed = await prisma.parentRegistration.updateMany({
-      where: { pr_id, status: "PENDING" },
-      data: {
-        status,
-        remarks: remarks?.trim() || null,
-        missing_documents: status === "NEEDS_REVISION" ? [...new Set(missing_documents)] : [],
-        verified_by: user.user_id,
-        verified_at: new Date(),
-      },
-    });
-    if (claimed.count === 0) {
-      throw new Error("Registration has already been processed");
-    }
-
-    const registration = await prisma.parentRegistration.findUnique({
-      where: { pr_id },
-      include: {
-        parent: {
-          select: {
-            user_id: true,
-            fname: true,
-            lname: true,
-            email: true,
-            account_status: true,
-          },
+    // Claim the PENDING -> decision transition atomically so concurrent reviews cannot both
+    // succeed. The account activation and the queued jobs commit in the same transaction.
+    const registration = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.parentRegistration.updateMany({
+        where: { pr_id, status: "PENDING" },
+        data: {
+          status,
+          remarks: remarks?.trim() || null,
+          missing_documents: status === "NEEDS_REVISION" ? [...new Set(missing_documents)] : [],
+          verified_by: user.user_id,
+          verified_at: new Date(),
         },
-        students: { include: { student: true } },
-      },
-    });
-
-    if (status === "VERIFIED" && registration.parent) {
-      await prisma.user.update({
-        where: { user_id: registration.parent.user_id },
-        data: { account_status: "Active" },
       });
-    }
+      if (claimed.count === 0) {
+        throw new Error("Registration has already been processed");
+      }
 
-    // Final decisions drop the documents; NEEDS_REVISION keeps them for re-review.
-    if (status === "VERIFIED" || status === "DENIED") {
-      inBackground(
-        `file cleanup PR_ID ${pr_id}`,
-        () => parentsService.deleteRegistrationFiles(existingRegistration.files || []),
-      );
-    }
+      const updated = await tx.parentRegistration.findUnique({
+        where: { pr_id },
+        include: {
+          parent: {
+            select: {
+              user_id: true,
+              fname: true,
+              lname: true,
+              email: true,
+              account_status: true,
+            },
+          },
+          students: { include: { student: true } },
+        },
+      });
 
-    const email = registration.parent?.email;
-    if (email && status === "VERIFIED") {
-      inBackground(
-        `verified email PR_ID ${pr_id}`,
-        () => sendParentVerifiedEmail(
-          email,
-          fullName(registration.parent),
-          registration.students.map((s) => fullName(s.student)),
-          { wasAlreadyActive: existingRegistration.parent?.account_status === "Active" },
-        ),
-      );
-    }
-    if (email && status === "DENIED") {
-      inBackground(
-        `denied email PR_ID ${pr_id}`,
-        () => sendParentDeniedEmail(email, fullName(registration.parent), remarks),
-      );
-    }
-    if (email && status === "NEEDS_REVISION") {
-      inBackground(
-        `revision email PR_ID ${pr_id}`,
-        () => sendParentNeedsRevisionEmail(
-          email,
-          fullName(registration.parent),
-          remarks,
-          registration.missing_documents,
-        ),
-      );
-    }
+      if (status === "VERIFIED" && updated.parent) {
+        await tx.user.update({
+          where: { user_id: updated.parent.user_id },
+          data: { account_status: "Active" },
+        });
+      }
+
+      // Final decisions drop the documents; NEEDS_REVISION keeps them for re-review.
+      if (status === "VERIFIED" || status === "DENIED") {
+        const files = (existingRegistration.files || []).map(({ pcf_id, file_id }) => ({ pcf_id, file_id }));
+        if (files.length) await queueFileCleanup(files, { tx });
+      }
+
+      const email = updated.parent?.email;
+      const base = { pr_id, email, parentName: fullName(updated.parent) };
+      if (email && status === "VERIFIED") {
+        await queueEmail(
+          "parent_verified",
+          {
+            ...base,
+            studentNames: updated.students.map((s) => fullName(s.student)),
+            wasAlreadyActive: existingRegistration.parent?.account_status === "Active",
+          },
+          { tx },
+        );
+      }
+      if (email && status === "DENIED") {
+        await queueEmail("parent_denied", { ...base, remarks }, { tx });
+      }
+      if (email && status === "NEEDS_REVISION") {
+        await queueEmail(
+          "parent_needs_revision",
+          { ...base, remarks, missingDocuments: updated.missing_documents },
+          { tx },
+        );
+      }
+      return updated;
+    });
 
     return registration;
   },

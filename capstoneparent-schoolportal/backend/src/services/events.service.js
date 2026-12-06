@@ -1,6 +1,6 @@
 const prisma = require('../config/database');
-const { runInBackground } = require("../utils/backgroundJobs");
-const { uploadFile, applyFileReplacement, deleteFileQuietly } = require("../utils/supabaseStorage");
+const { queueFileDelete } = require("./jobs.service");
+const { uploadFile, applyFileReplacement } = require("../utils/supabaseStorage");
 
 const eventsService = {
   async getAllEvents({ page, limit }) {
@@ -154,9 +154,7 @@ const eventsService = {
     });
 
     // Remove the image only after the row is gone; failures are logged, not thrown.
-    runInBackground("events.service delete photo", () =>
-      deleteFileQuietly(existingEvent.photo_path, "events.service"),
-    );
+    await queueFileDelete(existingEvent.photo_path, "events.service");
 
     return true;
   }

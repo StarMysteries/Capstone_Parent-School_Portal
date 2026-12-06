@@ -1,6 +1,22 @@
+const { AsyncLocalStorage } = require("async_hooks");
 const { Resend } = require("resend");
 
 const resend = new Resend(process.env.RESEND_API_KEY);
+
+// The worker runs each email job inside withIdempotencyKey(jobId, ...), so a retry after a crash
+// cannot make Resend deliver the same message twice.
+const keyStore = new AsyncLocalStorage();
+const withIdempotencyKey = (key, fn) => keyStore.run(key, fn);
+
+const sendEmail = async (payload) => {
+  const start = Date.now();
+  try {
+    const idempotencyKey = keyStore.getStore();
+    return await resend.emails.send(payload, idempotencyKey ? { idempotencyKey } : undefined);
+  } finally {
+    console.log(`[timing] resend.send ${Date.now() - start}ms`);
+  }
+};
 
 const FROM_ADDRESS =
   process.env.EMAIL_FROM ||
@@ -60,7 +76,7 @@ const sendOTPEmail = async (email, otpCode, options = {}) => {
         `
         : "";
 
-    const { error } = await resend.emails.send({
+    const { error } = await sendEmail({
       from: FROM_ADDRESS,
       to: email,
       subject: "Your OTP Code",
@@ -105,7 +121,7 @@ const sendOTPEmail = async (email, otpCode, options = {}) => {
  */
 const sendPasswordResetEmail = async (email, resetLink) => {
   try {
-    const { error } = await resend.emails.send({
+    const { error } = await sendEmail({
       from: FROM_ADDRESS,
       to: email,
       subject: "Password Reset Request",
@@ -149,7 +165,7 @@ const sendStaffAccountCreatedEmail = async (
     const roleText =
       Array.isArray(roles) && roles.length > 0 ? roles.join(", ") : "Staff";
 
-    const { data, error } = await resend.emails.send({
+    const { data, error } = await sendEmail({
       from: FROM_ADDRESS,
       to: email,
       subject: "Your Staff Account Has Been Created",
@@ -204,7 +220,7 @@ const sendParentVerifiedEmail = async (
     const studentsList =
       studentNames.length > 0 ? studentNames.join(", ") : "your child";
 
-    const { error } = await resend.emails.send({
+    const { error } = await sendEmail({
       from: FROM_ADDRESS,
       to: email,
       subject: wasAlreadyActive
@@ -246,7 +262,7 @@ const sendParentDeniedEmail = async (email, parentName, remarks) => {
     const reasonText = remarks?.trim() || "No specific reason provided.";
 
     console.log(`[emailUtil] Attempting to send denial email to: ${email}`);
-    const { data, error } = await resend.emails.send({
+    const { data, error } = await sendEmail({
       from: FROM_ADDRESS,
       to: email,
       subject: "Update Regarding Your Parent Registration",
@@ -289,7 +305,7 @@ const sendParentNeedsRevisionEmail = async (email, parentName, remarks, document
     const items = documents
       .map((d) => `<li>${escape(d.replace(/_/g, " ").toLowerCase())}</li>`)
       .join("");
-    const { error } = await resend.emails.send({
+    const { error } = await sendEmail({
       from: FROM_ADDRESS,
       to: email,
       subject: "Your Parent Registration Needs Revision",
@@ -321,7 +337,7 @@ const sendParentRevokedEmail = async (email, parentName, remarks) => {
     const safeName = parentName?.trim() || "Parent";
     const reasonText = remarks?.trim() || "No specific reason provided.";
 
-    const { error } = await resend.emails.send({
+    const { error } = await sendEmail({
       from: FROM_ADDRESS,
       to: email,
       subject: "Your Parent-Child Verification Was Revoked",
@@ -351,6 +367,7 @@ const sendParentRevokedEmail = async (email, parentName, remarks) => {
 };
 
 module.exports = {
+  withIdempotencyKey,
   sendOTPEmail,
   sendPasswordResetEmail,
   sendStaffAccountCreatedEmail,

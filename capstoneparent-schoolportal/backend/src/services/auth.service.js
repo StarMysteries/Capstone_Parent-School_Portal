@@ -15,7 +15,7 @@ const {
   sendPasswordResetEmail,
   sendStaffAccountCreatedEmail,
 } = require("../utils/emailUtil");
-const { runInBackground } = require("../utils/backgroundJobs");
+const { queueStaffAccountEmail } = require("./jobs.service");
 const usersService = require("./users.service");
 
 // ─── Trusted Devices ────────────────────────────────────────────────────────
@@ -321,17 +321,15 @@ const authService = {
         })),
       });
 
+      // Same transaction as the account: the email job exists exactly when the account does.
+      await queueStaffAccountEmail(
+        email,
+        { name: `${fname} ${lname}`.trim(), roles: resolvedRoles, temporaryPassword: password },
+        { tx },
+      );
+
       return createdUser;
     });
-
-    // Background: account exists already; a failed send is logged (admin can reset the password).
-    runInBackground(`staff account email ${email}`, () =>
-      sendStaffAccountCreatedEmail(email, {
-        name: `${fname} ${lname}`.trim(),
-        roles: resolvedRoles,
-        temporaryPassword: password,
-      }),
-    );
 
     return {
       message:

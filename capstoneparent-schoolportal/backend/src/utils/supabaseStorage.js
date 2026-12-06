@@ -1,4 +1,4 @@
-const { runInBackground } = require("./backgroundJobs");
+const { queueFileDelete } = require("../services/jobs.service");
 const { createClient } = require("@supabase/supabase-js");
 const fs = require("fs");
 const path = require("path");
@@ -468,9 +468,7 @@ const applyFileReplacement = async ({
   }
 
   if (nextFileUrl && previousFileUrl && previousFileUrl !== nextFileUrl) {
-    runInBackground(`delete previous file (${logContext})`, () =>
-      deleteFileQuietly(previousFileUrl, logContext),
-    );
+    await queueFileDelete(previousFileUrl, logContext);
   }
 
   return result;
@@ -506,16 +504,14 @@ const deleteOrphanedFiles = async (
   );
   if (!orphaned.length) return [];
 
-  await prisma.file.deleteMany({
-    where: { file_id: { in: orphaned.map((f) => f.file_id) } },
-  });
-
   const paths = orphaned.map((f) => f.file_path);
-  if (!deferStorage) {
-    paths.forEach((p) =>
-      runInBackground(`delete orphan file (${logContext})`, () => deleteFileQuietly(p, logContext)),
-    );
-  }
+  // The rows and the storage delete jobs commit together, so no object is forgotten.
+  await prisma.$transaction(async (tx) => {
+    await tx.file.deleteMany({ where: { file_id: { in: orphaned.map((f) => f.file_id) } } });
+    if (!deferStorage) {
+      for (const p of paths) await queueFileDelete(p, logContext, { tx });
+    }
+  });
   return paths;
 };
 
