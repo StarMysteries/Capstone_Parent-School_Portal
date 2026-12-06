@@ -42,8 +42,12 @@ export const AuthenticatedNavbar = ({
   logoAlt = "Pagsabungan Elementary School Logo",
 }: AuthenticatedNavbarProps) => {
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null);
   const location = useLocation();
+  // Menu is open only for the pathname it was opened on, so route change closes it.
+  const mobileMenuOpen = mobileMenuPath === location.pathname;
+  const setMobileMenuOpen = (open: boolean) =>
+    setMobileMenuPath(open ? location.pathname : null);
   const navRef = useRef<HTMLElement>(null);
 
   const isAnnouncementRoute = announcementActivePaths.includes(
@@ -66,11 +70,6 @@ export const AuthenticatedNavbar = ({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  // Close mobile menu on route change
-  useEffect(() => {
-    setMobileMenuOpen(false);
-  }, [location.pathname]);
 
   const getLinkClasses = (isActive: boolean) =>
     `cursor-pointer text-gray-900 transition-colors hover:text-gray-700 ${

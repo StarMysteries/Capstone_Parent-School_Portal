@@ -4,7 +4,7 @@ import { usePartnershipEvents } from "@/hooks/usePartnershipEvents";
 import { useAuthStore } from "@/lib/store/authStore";
 import { Button } from "@/components/ui/button";
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 const EventListCardSkeleton = ({ showActions }: { showActions: boolean }) => (
@@ -99,9 +99,12 @@ export const PartnershipAndEvents = () => {
 
   const totalPages = Math.max(1, Math.ceil(filteredEvents.length / itemsPerPage));
 
-  useEffect(() => {
+  // Reset to page 1 during render when filters change.
+  const [prevFilters, setPrevFilters] = useState({ searchQuery, selectedYear });
+  if (prevFilters.searchQuery !== searchQuery || prevFilters.selectedYear !== selectedYear) {
+    setPrevFilters({ searchQuery, selectedYear });
     setCurrentPage(1);
-  }, [searchQuery, selectedYear]);
+  }
 
   const paginatedEvents = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;

@@ -9,8 +9,12 @@ import { Menu, X } from "lucide-react";
 export const Navbar = () => {
   const { isAuthenticated } = useAuthStore();
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null);
   const location = useLocation();
+  // Menu is open only for the pathname it was opened on, so route change closes it.
+  const mobileMenuOpen = mobileMenuPath === location.pathname;
+  const setMobileMenuOpen = (open: boolean) =>
+    setMobileMenuPath(open ? location.pathname : null);
   const isRegisterPage = location.pathname === "/register";
   const isPartnershipAndEventsRoute = location.pathname.startsWith("/partnership&events");
   const aboutRoutes = [
@@ -38,10 +42,6 @@ export const Navbar = () => {
   }, []);
 
   // Close mobile menu when route changes
-  useEffect(() => {
-    setMobileMenuOpen(false);
-  }, [location.pathname]);
-
   const navItems: NavbarMenuItem[] = [
     {
       key: "about",

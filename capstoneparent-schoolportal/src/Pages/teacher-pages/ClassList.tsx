@@ -248,7 +248,7 @@ export const ClassList = () => {
       } else {
         await downloadGradeSheetTemplate(selectedClass?.clist_id);
       }
-    } catch (error) {
+    } catch {
       showError('Failed to download template. Please try again.');
     } finally {
       setIsDownloadingClassTemplate(false);
@@ -261,7 +261,7 @@ export const ClassList = () => {
     setIsExportingClassGrades(true);
     try {
       await exportAllQuartersGradeSheet(selectedClass.clist_id);
-    } catch (error) {
+    } catch {
       showError('Failed to export grades. Please try again.');
     } finally {
       setIsExportingClassGrades(false);

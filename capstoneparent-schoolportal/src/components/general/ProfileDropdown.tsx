@@ -156,7 +156,8 @@ export const ProfileDropdown = () => {
       showSuccess("Profile updated successfully.");
 
       return { success: true, message: "Profile updated successfully." };
-    } catch (err: any) {
+    } catch (e) {
+      const err = e as { message?: string };
       return { success: false, message: err.message || "An error occurred."};
     } finally {
       setIsSavingProfile(false);

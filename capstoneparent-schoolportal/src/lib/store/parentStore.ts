@@ -63,8 +63,8 @@ export const useParentStore = create<ParentState>((set, get) => ({
       if (children.length === 1 && !get().activeChild) {
         set({ activeChild: children[0] });
       }
-    } catch (err: any) {
-      set({ error: err.message || "Failed to fetch data" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to fetch data" });
     } finally {
       set({ loading: false });
     }
@@ -79,8 +79,8 @@ export const useParentStore = create<ParentState>((set, get) => ({
         staleTime: 0,
       });
       set({ registrations: res.data });
-    } catch (err: any) {
-      set({ error: err.message || "Failed to fetch registrations" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to fetch registrations" });
     }
   },
 
@@ -94,8 +94,8 @@ export const useParentStore = create<ParentState>((set, get) => ({
       await parentsApi.submitRegistration(data);
       await invalidateParent();
       await get().fetchChildren();
-    } catch (err: any) {
-      set({ error: err.message || "Failed to submit registration" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to submit registration" });
       throw err;
     } finally {
       set({ loading: false });
@@ -108,8 +108,8 @@ export const useParentStore = create<ParentState>((set, get) => ({
       await parentsApi.resubmitRegistration(prId, data);
       await invalidateParent();
       await get().fetchChildren();
-    } catch (err: any) {
-      set({ error: err.message || "Failed to resubmit registration" });
+    } catch (err) {
+      set({ error: (err as Error).message || "Failed to resubmit registration" });
       throw err;
     } finally {
       set({ loading: false });

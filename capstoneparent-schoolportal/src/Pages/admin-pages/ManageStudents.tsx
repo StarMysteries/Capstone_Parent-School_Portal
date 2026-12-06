@@ -277,6 +277,7 @@ export const ManageStudents = () => {
       resetForm();
       await refreshStudents();
     } catch {
+      // Intentionally ignored; isSubmitting is reset in finally.
     } finally {
       setIsSubmitting(false);
     }
@@ -319,6 +320,7 @@ export const ManageStudents = () => {
       resetForm();
       await refreshStudents();
     } catch {
+      // Intentionally ignored; isSubmitting is reset in finally.
     } finally {
       setIsSubmitting(false);
     }

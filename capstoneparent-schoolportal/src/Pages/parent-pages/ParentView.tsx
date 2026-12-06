@@ -14,6 +14,7 @@ import { usersApi } from "@/lib/api/usersApi";
 import {
   REGISTRATION_STATUS_LABELS,
   missingDocumentLabel,
+  type ParentChild,
   type ParentRegistrationEntry,
   type ParentRegistrationStatus,
 } from "@/lib/api/parentsApi";
@@ -82,7 +83,7 @@ export const ParentView = () => {
 
   // ─── Build unified card list ─────────────────────────────────────────────────
   // Set of verified student IDs so we don't show duplicate cards
-  const verifiedStudentIds = new Set(children.map((c: any) => c.student_id));
+  const verifiedStudentIds = new Set(children.map((c) => c.student_id));
 
   // Convert registrations (PENDING / DENIED) into ChildCard entries
   const registrationCards: ChildCard[] = [];
@@ -116,7 +117,7 @@ export const ParentView = () => {
   });
 
   // Verified/enrolled children mapped to ChildCard
-  const verifiedCards: ChildCard[] = children.map((c: any) => ({
+  const verifiedCards: ChildCard[] = children.map((c) => ({
     ...c,
     status: c.status || "VERIFIED",
   }));
@@ -337,7 +338,7 @@ export const ParentView = () => {
 
     if (card.status === "VERIFIED" || card.status === "ENROLLED") {
       // Cast back to ParentChild shape for the store
-      setActiveChild(card as any);
+      setActiveChild(card as ParentChild);
       navigate("/classschedule");
       return;
     }

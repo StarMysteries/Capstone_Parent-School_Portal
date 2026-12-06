@@ -337,7 +337,8 @@ export const ManageStaffAccounts = () => {
       setGeneratedTemporaryPassword("");
       setIsAddModalOpen(false);
       setFormErrors({});
-    } catch (error: any) {
+    } catch (e) {
+      const error = e as { status?: number; message?: string };
       if (error.status === 400 && error.message) {
         // Handle backend validation errors if they return a specific field
         setFormErrors({ email: error.message });

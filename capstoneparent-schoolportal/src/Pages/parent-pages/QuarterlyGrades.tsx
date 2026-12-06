@@ -5,9 +5,10 @@ import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
 
-const EMPTY_ROWS: any[] = [];
+const EMPTY_GRADES: ChildGradeRow[] = [];
+const EMPTY_ATTENDANCE: ChildAttendanceRow[] = [];
 import { useParentStore } from "@/lib/store/parentStore";
-import { parentsApi } from "@/lib/api/parentsApi";
+import { parentsApi, type ParentChild, type ChildGradeRow, type ChildAttendanceRow } from "@/lib/api/parentsApi";
 import { useNavigate } from "react-router-dom";
 
 export const QuarterlyGrades = () => {
@@ -31,15 +32,15 @@ export const QuarterlyGrades = () => {
     },
     enabled: !!activeChild && scope.userId !== null,
   });
-  const grades = academicQ.data?.grades ?? EMPTY_ROWS;
-  const attendance = academicQ.data?.attendance ?? EMPTY_ROWS;
+  const grades = academicQ.data?.grades ?? EMPTY_GRADES;
+  const attendance = academicQ.data?.attendance ?? EMPTY_ATTENDANCE;
   const loading = academicQ.isFetching;
 
   const otherChildren = children.filter(
     (child) => child.student_id !== activeChild?.student_id && (child.status === "VERIFIED" || child.status === "ENROLLED")
   );
 
-  const handleSelectChild = (child: any) => {
+  const handleSelectChild = (child: ParentChild) => {
     setActiveChild(child);
     setIsDropdownOpen(false);
   };
@@ -113,7 +114,7 @@ export const QuarterlyGrades = () => {
                 </button>
                 {isDropdownOpen && (
                   <div className="absolute right-0 mt-2 w-64 rounded-lg border border-gray-300 bg-white shadow-lg z-10">
-                    {otherChildren.map((child: any) => (
+                    {otherChildren.map((child: ParentChild) => (
                       <button
                         key={child.student_id}
                         type="button"

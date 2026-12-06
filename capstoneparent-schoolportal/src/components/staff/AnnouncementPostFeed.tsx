@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FileText, Pencil, Plus } from "lucide-react";
 import { resolveMediaUrl } from "@/lib/api/base";
 
@@ -91,12 +91,11 @@ const getAuthorInitials = (user: NonNullable<AnnouncementPostItem["user"]>) => {
 };
 
 const AnnouncementAuthorAvatar = ({ post }: { post: AnnouncementPostItem }) => {
-  const [imgFailed, setImgFailed] = useState(false);
   const user = post.user;
-
-  useEffect(() => {
-    setImgFailed(false);
-  }, [post.announcement_id, user?.user_id, user?.photo_path]);
+  // Failure is tied to the source it happened for, so a changed post/photo resets it.
+  const imgKey = `${post.announcement_id}|${user?.user_id}|${user?.photo_path}`;
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const imgFailed = failedKey === imgKey;
 
   if (!user) {
     return (
@@ -128,7 +127,7 @@ const AnnouncementAuthorAvatar = ({ post }: { post: AnnouncementPostItem }) => {
       src={photoUrl}
       alt=""
       className={authorAvatarClassName}
-      onError={() => setImgFailed(true)}
+      onError={() => setFailedKey(imgKey)}
     />
   );
 };

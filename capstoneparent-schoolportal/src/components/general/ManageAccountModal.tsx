@@ -21,11 +21,20 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
   const [inlineError, setInlineError] = useState<string | null>(null);
   const { showSuccess, clearFeedback } = useApiFeedbackStore();
 
+  // Reset local form state during render when the modal opens or profileData changes.
+  const [prevSource, setPrevSource] = useState<ProfileModalData | null>(isOpen ? profileData : null);
+  const source = isOpen ? profileData : null;
+  if (prevSource !== source) {
+    setPrevSource(source);
+    if (source) {
+      setFormData(source);
+      setProfileFile(undefined);
+      setInlineError(null);
+    }
+  }
+
   useEffect(() => {
     if (!isOpen) return;
-    setFormData(profileData);
-    setProfileFile(undefined);
-    setInlineError(null);
     clearFeedback();
   }, [isOpen, profileData, clearFeedback]);
 

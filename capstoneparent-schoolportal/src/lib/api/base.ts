@@ -117,7 +117,7 @@ export async function apiFetch<T>(
   // Error responses from proxies or the server (413, 502, ...) may be HTML or
   // plain text, so only parse the body as JSON when it is declared as JSON.
   const contentType = res.headers.get("content-type") ?? "";
-  let data: any = null;
+  let data: { message?: unknown; error?: unknown; failures?: unknown[] } | null = null;
   if (contentType.includes("json")) {
     try {
       data = await res.json();

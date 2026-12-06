@@ -49,7 +49,7 @@ export const ChangePasswordModal = ({
       setNewPassword("");
       setConfirmPassword("");
       onClose();
-    } catch (err: any) {
+    } catch (err) {
       setInlineError(err instanceof Error ? err.message : "Unable to change password.");
     } finally {
       setIsLoading(false);

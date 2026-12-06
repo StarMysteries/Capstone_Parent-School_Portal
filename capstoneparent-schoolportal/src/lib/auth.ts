@@ -15,6 +15,7 @@ export type { UserRole, SessionUser } from "./store/authStore";
 // These helpers are stubbed as no-ops so existing call-sites continue to compile.
 
 /** @deprecated Token is now in httpOnly cookie — not accessible from JS. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function setJwt(_token: string): void {
   // no-op: cookie is set server-side
 }

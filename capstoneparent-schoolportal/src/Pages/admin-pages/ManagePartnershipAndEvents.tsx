@@ -1,5 +1,5 @@
 import { Search, Plus } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { NavbarAdmin } from "@/components/admin/NavbarAdmin";
 import { Button } from "@/components/ui/button";
 import type { PartnershipEventFormData } from "@/components/admin/EditPartnershipAndEventsModal";
@@ -112,9 +112,12 @@ export const ManagePartnershipAndEvents = () => {
     Math.ceil(filteredEvents.length / itemsPerPage),
   );
 
-  useEffect(() => {
+  // Reset to page 1 during render when filters change.
+  const [prevFilters, setPrevFilters] = useState({ searchQuery, selectedYear });
+  if (prevFilters.searchQuery !== searchQuery || prevFilters.selectedYear !== selectedYear) {
+    setPrevFilters({ searchQuery, selectedYear });
     setCurrentPage(1);
-  }, [searchQuery, selectedYear]);
+  }
 
   const paginatedEvents = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -129,7 +132,8 @@ export const ManagePartnershipAndEvents = () => {
 
   const handleSaveEvent = async (data: PartnershipEventFormData) => {
     if (!data.id) {
-      const { id, ...eventData } = data;
+      const eventData = { ...data };
+      delete eventData.id;
       await addEvent(eventData);
       setIsAddModalOpen(false);
     }

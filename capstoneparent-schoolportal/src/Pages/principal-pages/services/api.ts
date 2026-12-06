@@ -13,17 +13,59 @@ import type { DayCode } from '@/lib/subjectSchedule';
 
 const API_BASE_URL = '';
 
+// Raw backend payload shapes (only fields read here).
+interface RawClassList {
+  class_list?: {
+    grade_level?: { grade_level?: string };
+    section?: { section_name?: string };
+    syear_start?: number;
+    syear_end?: number;
+  } | null;
+}
+interface RawPerson { user_id: number; fname: string; lname: string }
+interface RawClass {
+  clist_id: number;
+  grade_level?: { grade_level?: string };
+  section?: { section_name?: string };
+  syear_start: number;
+  syear_end: number;
+  adviser?: RawPerson | null;
+  curriculum?: number;
+  curriculum_ref?: { curr_name?: string; curr_status?: 'ACTIVE' | 'INACTIVE' };
+  has_grades?: boolean;
+  _count?: { students?: number };
+}
+interface RawSubject {
+  srecord_id: number;
+  subject_name: string;
+  class_lists?: RawClassList[];
+  teacher?: RawPerson | null;
+  time_start?: unknown;
+  time_end?: unknown;
+  days?: unknown;
+}
+interface RawStudent {
+  student_id: number;
+  clist_id?: number | null;
+  fname: string;
+  lname: string;
+  lrn_number: string;
+  grade_level?: { grade_level?: string };
+  status: string;
+}
+interface RawPagination { total: number; page: number; limit: number; totalPages: number }
+
 // ==================== API FUNCTIONS ====================
 
 export const fetchClasses = async (page = 1, limit = 10): Promise<PaginatedResponse<ClassItem>> => {
   try {
-    const result = await apiFetch<{ data: any[]; pagination: any }>(
+    const result = await apiFetch<{ data: RawClass[]; pagination: RawPagination }>(
       `/classes?page=${page}&limit=${limit}`,
       { headers: bearerHeaders() }
     );
     
     // Map backend to frontend types
-    const mappedData = result.data.map((item: any) => ({
+    const mappedData = result.data.map((item) => ({
       id: item.clist_id,
       grade: item.grade_level?.grade_level || 'Unknown',
       section: item.section?.section_name || 'No Section',
@@ -57,12 +99,12 @@ const scheduleFields = (item: { time_start?: unknown; time_end?: unknown; days?:
 
 export const fetchSubjects = async (page = 1, limit = 100): Promise<PaginatedResponse<SubjectItem>> => {
   try {
-    const result = await apiFetch<{ data: any[]; pagination: any }>(
+    const result = await apiFetch<{ data: RawSubject[]; pagination: RawPagination }>(
       `/classes/subjects/all?page=${page}&limit=${limit}`,
       { headers: bearerHeaders() }
     );
 
-    const mappedData = result.data.map((item: any) => {
+    const mappedData = result.data.map((item) => {
       // Find class info if joined
       const firstClass = item.class_lists && item.class_lists.length > 0 ? item.class_lists[0].class_list : null;
       return {
@@ -93,11 +135,11 @@ export const fetchStudents = async (page = 1, limit = 100, classId?: number): Pr
     let url = `${API_BASE_URL}/students?page=${page}&limit=${limit}`;
     if (classId) url += `&clist_id=${classId}`;
     
-    const result = await apiFetch<{ data: any[]; pagination: any }>(url, {
+    const result = await apiFetch<{ data: RawStudent[]; pagination: RawPagination }>(url, {
       headers: bearerHeaders()
     });
 
-    const mappedData = result.data.map((item: any) => ({
+    const mappedData = result.data.map((item) => ({
       id: item.student_id,
       classId: item.clist_id ?? null,
       name: `${item.fname} ${item.lname}`,
@@ -116,12 +158,12 @@ export const fetchStudents = async (page = 1, limit = 100, classId?: number): Pr
 
 export const lookupStudents = async (query: string, classId?: number): Promise<StudentLookupResult[]> => {
   try {
-    const result = await apiFetch<{ data: any[] }>(
+    const result = await apiFetch<{ data: RawStudent[] }>(
       `/students/lookup?q=${encodeURIComponent(query)}${classId ? `&clist_id=${classId}` : ''}`,
       { headers: bearerHeaders() }
     );
 
-    return result.data.map((item: any) => ({
+    return result.data.map((item) => ({
       id: item.student_id,
       name: `${item.fname} ${item.lname}`,
       lrn: item.lrn_number,
@@ -136,11 +178,11 @@ export const lookupStudents = async (query: string, classId?: number): Promise<S
 
 export const fetchSections = async (): Promise<SectionItem[]> => {
   try {
-    const result = await apiFetch<{ data: any[] }>(
+    const result = await apiFetch<{ data: { section_id: number; section_name: string; gl_id?: number | null }[] }>(
       '/classes/sections/all',
       { headers: bearerHeaders() }
     );
-    return result.data.map((item: any) => ({
+    return result.data.map((item) => ({
       id: item.section_id,
       name: item.section_name,
       glId: item.gl_id ?? null
@@ -153,11 +195,11 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
 
 export const fetchGradeLevels = async (): Promise<GradeLevelItem[]> => {
   try {
-    const result = await apiFetch<{ data: any[] }>(
+    const result = await apiFetch<{ data: { gl_id: number; grade_level: string }[] }>(
       '/classes/grade-levels/all',
       { headers: bearerHeaders() }
     );
-    return result.data.map((item: any) => ({
+    return result.data.map((item) => ({
       id: item.gl_id,
       name: item.grade_level
     }));
@@ -169,11 +211,11 @@ export const fetchGradeLevels = async (): Promise<GradeLevelItem[]> => {
 
 export const fetchTeachers = async (): Promise<TeacherItem[]> => {
   try {
-    const result = await apiFetch<{ data: any[] }>(
+    const result = await apiFetch<{ data: RawPerson[] }>(
       '/users?role=Teacher&status=Active&limit=1000',
       { headers: bearerHeaders() }
     );
-    return result.data.map((item: any) => ({
+    return result.data.map((item) => ({
       id: item.user_id,
       fname: item.fname,
       lname: item.lname,
@@ -245,7 +287,7 @@ export const assignTeacherToSubject = async (
   teacherId: number
 ): Promise<SubjectItem> => {
   try {
-    const result = await apiFetch<{ data: any }>(`/classes/subjects/${subjectId}/assign-teacher`, {
+    const result = await apiFetch<{ data: RawSubject }>(`/classes/subjects/${subjectId}/assign-teacher`, {
       method: 'PUT',
       headers: { 
         ...bearerHeaders(),
@@ -318,7 +360,7 @@ export const addStudentToClass = async (
   }
 ): Promise<Student> => {
   try {
-    const result = await apiFetch<{ data: any }>(`/classes/${classId}/students`, {
+    const result = await apiFetch<{ data: RawStudent }>(`/classes/${classId}/students`, {
       method: 'POST',
       headers: { 
         ...bearerHeaders(),

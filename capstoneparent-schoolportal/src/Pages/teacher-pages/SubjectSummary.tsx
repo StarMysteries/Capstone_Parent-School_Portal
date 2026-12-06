@@ -36,7 +36,7 @@ export const SubjectSummary = ({ subject, students }: SubjectSummaryProps) => {
         if (!subjectGrade) return;
 
         // Check if this quarter has a grade
-        const quarterGrade = (subjectGrade as any)[qKey];
+        const quarterGrade = (subjectGrade as unknown as Record<string, unknown>)[qKey];
         if (quarterGrade !== undefined && quarterGrade !== null) {
           totalGraded++;
           
@@ -81,7 +81,7 @@ export const SubjectSummary = ({ subject, students }: SubjectSummaryProps) => {
         );
 
         if (subjectGrade) {
-          const quarterGrade = (subjectGrade as any)[qKey];
+          const quarterGrade = (subjectGrade as unknown as Record<string, unknown>)[qKey];
           if (typeof quarterGrade === 'number') {
             grades.push(quarterGrade);
           }
@@ -225,7 +225,7 @@ export const SubjectSummary = ({ subject, students }: SubjectSummaryProps) => {
                   borderRadius: '8px',
                   padding: '12px'
                 }}
-                formatter={(value: any, _name: any, props: any) => {
+                formatter={(value, _name, props) => {
                     if (value === undefined) return ['', 'Average'];
 
                     return [

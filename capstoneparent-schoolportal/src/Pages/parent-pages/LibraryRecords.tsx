@@ -3,7 +3,7 @@ import { NavbarParent } from "@/components/parent/NavbarParent";
 import { ChevronDown, Search, Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useParentStore } from "@/lib/store/parentStore";
-import { parentsApi } from "@/lib/api/parentsApi";
+import { parentsApi, type ParentChild, type ChildLibraryRecord } from "@/lib/api/parentsApi";
 import { fetchAllPages } from "@/lib/api/libraryApi";
 import { formatCopyCode, paginate } from "@/lib/libraryHelpers";
 import { Pager } from "@/components/librarian/CopyPager";
@@ -12,7 +12,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { schoolKeys, useUserScope } from "@/lib/queryKeys.school";
 
-const EMPTY_ROWS: any[] = [];
+const EMPTY_ROWS: ChildLibraryRecord[] = [];
 
 // Server-derived loan_status, so it matches the librarian view (a lost copy is Lost, not Borrowed).
 const displayStatus = (rec: { loan_status?: string }) =>
@@ -46,7 +46,7 @@ export const LibraryRecords = () => {
     (child) => child.student_id !== activeChild?.student_id && (child.status === "VERIFIED" || child.status === "ENROLLED")
   );
 
-  const handleSelectChild = (child: any) => {
+  const handleSelectChild = (child: ParentChild) => {
     setActiveChild(child);
     setIsDropdownOpen(false);
   };
@@ -123,7 +123,7 @@ export const LibraryRecords = () => {
                 </button>
                 {isDropdownOpen && (
                   <div className="absolute right-0 mt-2 w-64 rounded-lg border border-gray-300 bg-white shadow-lg z-10">
-                    {otherChildren.map((child: any) => (
+                    {otherChildren.map((child: ParentChild) => (
                       <button
                         key={child.student_id}
                         type="button"
