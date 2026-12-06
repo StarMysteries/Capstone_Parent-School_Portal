@@ -24,6 +24,8 @@ export interface ClassItem {
   end_year: number;
   teacher_id?: number;
   teacher_name?: string; // Populated from join
+  curriculum_id?: number;
+  curriculum_name?: string;
   student_count?: number;
 }
 

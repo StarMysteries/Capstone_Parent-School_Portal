@@ -22,8 +22,8 @@ model User {
   date_of_birth          DateTime?                @db.Date
   photo_path             String?
   announcements          Announcement[]
-  class_advisers         ClassList[]      @relation("adviser")
-  created_classes        ClassList[]      @relation("ClassCreator")
+  class_advisers         ClassList[]              @relation("adviser")
+  created_classes        ClassList[]              @relation("ClassCreator")
   events                 Event[]
   files                  File[]
   uploaded_materials     LearningMaterial[]
@@ -204,18 +204,18 @@ model Student {
 }
 
 model ParentRegistration {
-  pr_id        Int                         @id @default(autoincrement())
-  parent_id    Int
-  status       RegistrationStatus          @default(PENDING)
-  remarks      String?
-  submitted_at DateTime                    @default(now())
-  verified_at  DateTime?
-  verified_by  Int?
-  missing_documents String[]               @default([])
-  files        ParentChildFile[]
-  students     ParentRegistrationStudent[]
-  parent       User                        @relation("ParentUser", fields: [parent_id], references: [user_id], onDelete: Cascade)
-  verifier     User?                       @relation("VerifiedBy", fields: [verified_by], references: [user_id])
+  pr_id             Int                         @id @default(autoincrement())
+  parent_id         Int
+  status            RegistrationStatus          @default(PENDING)
+  remarks           String?
+  submitted_at      DateTime                    @default(now())
+  verified_at       DateTime?
+  verified_by       Int?
+  missing_documents String[]                    @default([])
+  files             ParentChildFile[]
+  students          ParentRegistrationStudent[]
+  parent            User                        @relation("ParentUser", fields: [parent_id], references: [user_id], onDelete: Cascade)
+  verifier          User?                       @relation("VerifiedBy", fields: [verified_by], references: [user_id])
 
   @@index([parent_id, status])
   @@index([verified_by])
@@ -247,13 +247,13 @@ model ParentChildFile {
 }
 
 model GradeLevel {
-  gl_id              Int                @id @default(autoincrement())
-  grade_level        String
-  class_lists        ClassList[]
-  sections           Section[]
-  learning_materials LearningMaterial[]
+  gl_id               Int                 @id @default(autoincrement())
+  grade_level         String
+  class_lists         ClassList[]
+  sections            Section[]
+  learning_materials  LearningMaterial[]
   predefined_subjects GradeLevelSubject[]
-  students           Student[]
+  students            Student[]
 
   @@map("grade_levels")
 }
@@ -271,11 +271,30 @@ model Section {
   @@map("sections")
 }
 
+enum CurriculumStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Curriculum {
+  curr_id              Int                 @id @default(autoincrement())
+  curr_name            String
+  curr_startyear       Int
+  curr_endmonth        Int?
+  curr_endyear         Int?
+  curr_status          CurriculumStatus    @default(ACTIVE)
+  class_lists          ClassList[]
+  grade_level_subjects GradeLevelSubject[]
+
+  @@map("curriculums")
+}
+
 model ClassList {
   clist_id        Int                      @id @default(autoincrement())
   gl_id           Int
   section_id      Int
   class_adviser   Int
+  curriculum      Int
   created_by      Int?
   syear_start     Int
   syear_end       Int
@@ -286,7 +305,9 @@ model ClassList {
   creator         User?                    @relation("ClassCreator", fields: [created_by], references: [user_id])
   grade_level     GradeLevel               @relation(fields: [gl_id], references: [gl_id])
   section         Section                  @relation(fields: [section_id], references: [section_id])
+  curriculum_ref  Curriculum               @relation(fields: [curriculum], references: [curr_id], onDelete: Restrict)
 
+  @@index([curriculum])
   @@index([class_adviser, syear_start])
   @@index([gl_id, section_id, syear_start])
   @@index([section_id])
@@ -308,9 +329,9 @@ model ClassListStudent {
 }
 
 model Subject {
-  subject_id         Int                @id @default(autoincrement())
-  name               String             @unique
-  created_at         DateTime           @default(now())
+  subject_id         Int                 @id @default(autoincrement())
+  name               String              @unique
+  created_at         DateTime            @default(now())
   deleted_at         DateTime?
   grade_levels       GradeLevelSubject[]
   learning_materials LearningMaterial[]
@@ -320,13 +341,15 @@ model Subject {
 }
 
 model GradeLevelSubject {
-  gls_id       Int        @id @default(autoincrement())
-  gl_id        Int
-  subject_id   Int
-  grade_level  GradeLevel @relation(fields: [gl_id], references: [gl_id], onDelete: Cascade)
-  subject      Subject    @relation(fields: [subject_id], references: [subject_id], onDelete: Cascade)
+  gls_id         Int        @id @default(autoincrement())
+  gl_id          Int
+  subject_id     Int
+  curriculum     Int
+  grade_level    GradeLevel @relation(fields: [gl_id], references: [gl_id], onDelete: Cascade)
+  subject        Subject    @relation(fields: [subject_id], references: [subject_id], onDelete: Cascade)
+  curriculum_ref Curriculum @relation(fields: [curriculum], references: [curr_id], onDelete: Cascade)
 
-  @@unique([gl_id, subject_id])
+  @@unique([curriculum, gl_id, subject_id])
   @@index([subject_id, gl_id])
   @@map("grade_level_subjects")
 }

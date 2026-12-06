@@ -1,3 +1,4 @@
+import { curriculumsApi, type Curriculum } from '@/lib/api/curriculumsApi';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Select,
@@ -179,6 +180,7 @@ export const ManageClassLists = () => {
     schoolYearStart: '',
     schoolYearEnd: '',
     teacherId: '',
+    curriculumId: '',
   });
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
 
@@ -189,7 +191,9 @@ export const ManageClassLists = () => {
     schoolYearStart: '',
     schoolYearEnd: '',
     teacherId: '',
+    curriculumId: '',
   });
+  const [curriculums, setCurriculums] = useState<Curriculum[]>([]);
   const [addTeacherSearchQuery, setAddTeacherSearchQuery] = useState('');
   const [editTeacherSearchQuery, setEditTeacherSearchQuery] = useState('');
 
@@ -387,6 +391,30 @@ export const ManageClassLists = () => {
   }, [selectedClass, allStudents]);
 
   // Handle opening Add Class modal
+  useEffect(() => {
+    curriculumsApi
+      .getAll()
+      .then((res) => setCurriculums(res.data))
+      .catch((error) => console.error('Failed to load curriculums:', error));
+  }, []);
+
+  const activeCurriculums = curriculums.filter((c) => c.curr_status === 'ACTIVE');
+  // Editing keeps the class's current curriculum selectable even if it was made inactive since.
+  const editCurriculumOptions = curriculums.filter(
+    (c) => c.curr_status === 'ACTIVE' || c.curr_id.toString() === editFormData.curriculumId,
+  );
+
+  const renderCurriculumItems = (options: Curriculum[]) =>
+    options.length === 0 ? (
+      <div className="px-3 py-2 text-sm text-gray-500">There are currently no active curriculums</div>
+    ) : (
+      options.map((c) => (
+        <SelectItem key={c.curr_id} value={c.curr_id.toString()} className="hover:underline">
+          {c.curr_name}
+        </SelectItem>
+      ))
+    );
+
   const handleOpenAddModal = () => {
     setAddFormData({
       gradeLevel: '',
@@ -394,6 +422,7 @@ export const ManageClassLists = () => {
       schoolYearStart: '',
       schoolYearEnd: '',
       teacherId: '',
+      curriculumId: '',
     });
     setAddFormErrors({});
     setAddTeacherSearchQuery('');
@@ -411,6 +440,7 @@ export const ManageClassLists = () => {
       schoolYearStart: classItem.start_year.toString(),
       schoolYearEnd: classItem.end_year.toString(),
       teacherId: classItem.teacher_id?.toString() || '',
+      curriculumId: classItem.curriculum_id?.toString() || '',
     });
     setEditTeacherSearchQuery(classItem.teacher_name || '');
     setIsEditModalOpen(true);
@@ -440,6 +470,7 @@ export const ManageClassLists = () => {
       errors.schoolYearEnd = 'School year end must be later than the start year.';
     }
     if (!selectedTeacherId) errors.teacherId = 'Please choose a class adviser.';
+    if (!addFormData.curriculumId) errors.curriculumId = 'Please select a curriculum.';
 
     if (Object.keys(errors).length > 0) {
       setAddFormErrors(errors);
@@ -462,6 +493,7 @@ export const ManageClassLists = () => {
         gl_id: selectedGradeLevel!.id,
         section_id: selectedSection!.id,
         class_adviser: selectedTeacherId!,
+        curriculum: parseInt(addFormData.curriculumId, 10),
         syear_start: parseInt(addFormData.schoolYearStart, 10),
         syear_end: parseInt(addFormData.schoolYearEnd, 10),
       });
@@ -500,6 +532,7 @@ export const ManageClassLists = () => {
         gl_id: selectedGradeLevel?.id,
         section_id: selectedSection?.id,
         class_adviser: selectedTeacherId,
+        curriculum: editFormData.curriculumId ? parseInt(editFormData.curriculumId, 10) : undefined,
         syear_start: parseInt(editFormData.schoolYearStart, 10),
         syear_end: parseInt(editFormData.schoolYearEnd, 10),
       });
@@ -984,6 +1017,24 @@ export const ManageClassLists = () => {
             />
             <FormInputError message={addFormErrors.schoolYearEnd} />
 
+            {/* CURRICULUM */}
+            <Select
+              value={addFormData.curriculumId}
+              onValueChange={(value) => {
+                setAddFormData({ ...addFormData, curriculumId: value });
+                setAddFormErrors((current) => ({ ...current, curriculumId: '' }));
+              }}
+              disabled={isSubmitting}
+            >
+              <SelectTrigger className={`w-full h-12 bg-white ${addFormErrors.curriculumId ? 'border-red-500 focus:ring-red-500/50' : getSelectColor(addFormData.curriculumId)}`}>
+                <SelectValue placeholder="Curriculum" />
+              </SelectTrigger>
+              <SelectContent className="bg-white font-semibold">
+                {renderCurriculumItems(activeCurriculums)}
+              </SelectContent>
+            </Select>
+            <FormInputError message={addFormErrors.curriculumId} />
+
             <div className="space-y-3">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
@@ -1170,6 +1221,20 @@ export const ManageClassLists = () => {
               value={editFormData.schoolYearEnd}
               className="h-12 bg-white border-gray-300"
             />
+
+            {/* CURRICULUM */}
+            <Select
+              value={editFormData.curriculumId}
+              onValueChange={(value) => setEditFormData({ ...editFormData, curriculumId: value })}
+              disabled={isSubmitting}
+            >
+              <SelectTrigger className="w-full h-12 bg-white border-gray-300">
+                <SelectValue placeholder="Curriculum" />
+              </SelectTrigger>
+              <SelectContent className="bg-white font-semibold">
+                {renderCurriculumItems(editCurriculumOptions)}
+              </SelectContent>
+            </Select>
 
             {/* DYNAMIC TEACHERS */}
             <div className="space-y-3">

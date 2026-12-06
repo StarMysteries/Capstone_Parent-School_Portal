@@ -30,6 +30,7 @@ const UPDATABLE_CLASS_FIELDS = [
   "gl_id",
   "section_id",
   "class_adviser",
+  "curriculum",
   "syear_start",
   "syear_end",
   "class_sched",
@@ -224,10 +225,11 @@ const setAdviserAsSubjectTeacher = async (db, classId, adviserId) => {
   });
 };
 
-const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId) => {
+const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId, curriculumId) => {
   const predefinedSubjects = await db.gradeLevelSubject.findMany({
     where: {
       gl_id: gradeLevelId,
+      curriculum: curriculumId,
       subject: {
         deleted_at: null,
       },
@@ -310,6 +312,12 @@ const removeStudentFromClassSubjects = async (db, classId, studentId) => {
       srecord_id: { in: subjectIds },
     },
   });
+};
+
+const assertActiveCurriculum = async (db, curriculumId) => {
+  const curriculum = await db.curriculum.findUnique({ where: { curr_id: curriculumId } });
+  if (!curriculum) throw httpError(404, "Curriculum not found");
+  if (curriculum.curr_status !== "ACTIVE") throw httpError(400, "Curriculum is inactive");
 };
 
 // True when any student (or only `studentId`) of the class's subjects already has a quarter grade.
@@ -1262,6 +1270,7 @@ const classesService = {
         include: {
           grade_level: true,
           section: true,
+          curriculum_ref: true,
           adviser: {
             select: { user_id: true, fname: true, lname: true },
           },
@@ -1409,6 +1418,7 @@ const classesService = {
       include: {
         grade_level: true,
         section: true,
+        curriculum_ref: true,
         adviser: {
           select: { user_id: true, fname: true, lname: true },
         },
@@ -1467,6 +1477,11 @@ const classesService = {
     const section_id = Number(classData.section_id);
     const syear_start = Number(classData.syear_start);
     const syear_end = Number(classData.syear_end);
+    const curriculum = Number(classData.curriculum);
+    if (!Number.isInteger(curriculum)) {
+      throw httpError(400, "Curriculum is required");
+    }
+    await assertActiveCurriculum(prisma, curriculum);
     if (syear_start < new Date().getFullYear()) {
       throw httpError(400, "School year start cannot be earlier than the current year");
     }
@@ -1516,15 +1531,17 @@ const classesService = {
             syear_start,
             syear_end,
             class_sched,
+            curriculum,
           },
           include: {
             grade_level: true,
             section: true,
+            curriculum_ref: true,
             adviser: { select: { user_id: true, fname: true, lname: true } },
           },
         });
 
-        await seedPredefinedSubjectsForClass(tx, createdClass.clist_id, gl_id);
+        await seedPredefinedSubjectsForClass(tx, createdClass.clist_id, gl_id, curriculum);
         if (isSelfContainedGrade(gradeLevel.grade_level)) {
           await setAdviserAsSubjectTeacher(tx, createdClass.clist_id, class_adviser);
         }
@@ -1562,13 +1579,13 @@ const classesService = {
     const nextAdviser = data.class_adviser ?? current.class_adviser;
     const nextYearStart = data.syear_start ?? current.syear_start;
 
-    const changesClassDetails = ["gl_id", "section_id", "syear_start", "class_adviser"].some(
+    const changesClassDetails = ["gl_id", "section_id", "syear_start", "class_adviser", "curriculum"].some(
       (field) => data[field] !== undefined && data[field] !== current[field],
     );
     if (changesClassDetails && (await classHasGrades(prisma, classId))) {
       throw httpError(
         400,
-        "Cannot edit grade level, section, school year or adviser of a class that already has grades",
+        "Cannot edit grade level, section, school year, adviser or curriculum of a class that already has grades",
       );
     }
 
@@ -1578,6 +1595,10 @@ const classesService = {
       data.syear_start < new Date().getFullYear()
     ) {
       throw httpError(400, "School year start cannot be earlier than the current year");
+    }
+
+    if (data.curriculum !== undefined && data.curriculum !== current.curriculum) {
+      await assertActiveCurriculum(prisma, data.curriculum);
     }
 
     if (data.gl_id !== undefined && data.gl_id !== current.gl_id) {
@@ -1633,6 +1654,7 @@ const classesService = {
         include: {
           grade_level: true,
           section: true,
+          curriculum_ref: true,
           adviser: { select: { user_id: true, fname: true, lname: true } },
         },
       });
@@ -1697,7 +1719,7 @@ const classesService = {
     return prisma.subject.findMany({
       where: {
         deleted_at: null,
-        grade_levels: { some: { gl_id: classData.gl_id } },
+        grade_levels: { some: { gl_id: classData.gl_id, curriculum: classData.curriculum } },
         subject_records: { none: { class_lists: { some: { clist_id: classId } } } },
       },
       select: { subject_id: true, name: true },
@@ -1715,11 +1737,16 @@ const classesService = {
     );
 
     const allowed = await prisma.gradeLevelSubject.findFirst({
-      where: { gl_id: classData.gl_id, subject_id, subject: { deleted_at: null } },
+      where: {
+        gl_id: classData.gl_id,
+        curriculum: classData.curriculum,
+        subject_id,
+        subject: { deleted_at: null },
+      },
       include: { subject: { select: { name: true } } },
     });
     if (!allowed) {
-      throw badRequest("Subject is not assigned to this class's grade level");
+      throw badRequest("Subject is not assigned to this class's grade level and curriculum");
     }
     const alreadyInClass = await prisma.classListSubjectRecord.findFirst({
       where: { clist_id: classId, subject_record: { subject_id } },

@@ -137,6 +137,11 @@ export const Subjects = ({
               <span className="font-semibold">Assigned Class Adviser: </span>
               <span>{selectedClass.teacher_name || 'Not Assigned'}</span>
             </div>
+
+            <div className="whitespace-nowrap rounded-md border border-gray-300 bg-white px-4 py-2">
+              <span className="font-semibold">Curriculum: </span>
+              <span>{selectedClass.curriculum_name || 'Not Assigned'}</span>
+            </div>
           </div>
 
           <div className="flex gap-3 flex-wrap">

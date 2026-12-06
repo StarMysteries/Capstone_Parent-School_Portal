@@ -46,7 +46,7 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
       { label: "Manage Class Lists", to: "/manageclasslists" },
       { label: "Manage Sections", to: "/managesections" },
       { label: "Manage Students", to: "/managestudents" },
-      { label: "Manage Subjects", to: "/managesubjects" },
+      { label: "Manage Curriculums", to: "/managesubjects" },
     ],
     recordsActivePaths: [
       "/manageclasslists",

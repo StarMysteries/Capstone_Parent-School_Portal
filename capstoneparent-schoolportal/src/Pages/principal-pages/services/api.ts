@@ -30,6 +30,8 @@ export const fetchClasses = async (page = 1, limit = 10): Promise<PaginatedRespo
       end_year: item.syear_end,
       teacher_id: item.adviser?.user_id,
       teacher_name: item.adviser ? `${item.adviser.fname} ${item.adviser.lname}` : undefined,
+      curriculum_id: item.curriculum,
+      curriculum_name: item.curriculum_ref?.curr_name,
       student_count: item._count?.students || 0
     }));
 
@@ -178,6 +180,7 @@ export const addClass = async (classData: {
   gl_id: number;
   section_id: number;
   class_adviser?: number;
+  curriculum: number;
   syear_start: number;
   syear_end: number;
 }): Promise<ClassItem> => {
@@ -204,6 +207,7 @@ export const updateClass = async (
     gl_id?: number;
     section_id?: number;
     class_adviser?: number;
+    curriculum?: number;
     syear_start?: number;
     syear_end?: number;
   }
