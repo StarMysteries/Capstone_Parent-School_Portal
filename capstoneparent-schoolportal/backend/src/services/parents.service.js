@@ -2,6 +2,7 @@ const prisma = require("../config/database");
 const { loanFields } = require("./libraryLoanStatus");
 const { toTitleCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
+const { withSchedule } = require("../utils/subjectSchedule");
 const {
   deleteFileQuietly,
   deleteOrphanedFiles,
@@ -611,15 +612,20 @@ const parentsService = {
     await parentsService.assertChildAccess(parent_id, student_id);
 
     // Find the class list the student is currently in
+    // A student has one class per school year; show the latest one.
     const studentEnrollment = await prisma.classListStudent.findFirst({
       where: { student_id },
+      orderBy: { class_list: { syear_start: "desc" } },
       include: {
         class_list: {
           include: {
+            section: true,
+            grade_level: true,
             subject_records: {
               include: {
                 subject_record: {
                   include: {
+                    days: true,
                     teacher: { select: { user_id: true, fname: true, lname: true } },
                     subject: true,
                   },
@@ -631,14 +637,15 @@ const parentsService = {
       },
     });
 
-    // Refresh the signed URL for the class schedule if it exists
-    if (studentEnrollment?.class_list?.class_sched) {
-      studentEnrollment.class_list.class_sched = await refreshSignedUrl(
-        studentEnrollment.class_list.class_sched,
-      );
-    }
-
-    return studentEnrollment?.class_list || null;
+    const classList = studentEnrollment?.class_list;
+    if (!classList) return null;
+    return {
+      ...classList,
+      subject_records: classList.subject_records.map((entry) => ({
+        ...entry,
+        subject_record: withSchedule(entry.subject_record),
+      })),
+    };
   },
 
   async getMyRegistrations(parentId) {

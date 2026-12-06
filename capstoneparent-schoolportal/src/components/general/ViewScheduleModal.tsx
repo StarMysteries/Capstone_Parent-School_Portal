@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { Loader2, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -5,86 +7,89 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { X, ExternalLink, Image as ImageIcon } from "lucide-react";
+import { apiFetch, bearerHeaders } from "@/lib/api/base";
+import { ClassScheduleTable, type ScheduledSubject } from "@/components/general/ClassScheduleTable";
+
+// Mounted only while the dialog is open, so every opening starts with a fresh load.
+const ScheduleBody = ({ classId }: { classId?: number }) => {
+  const [subjects, setSubjects] = useState<ScheduledSubject[]>([]);
+  const [isLoading, setIsLoading] = useState(Boolean(classId));
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!classId) return;
+    let cancelled = false;
+    apiFetch<{ data: { subjects: ScheduledSubject[] } }>(`/classes/${classId}/schedule`, {
+      headers: bearerHeaders(),
+      skipErrorFeedback: true,
+    })
+      .then((res) => {
+        if (!cancelled) setSubjects(res.data.subjects);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load the class schedule");
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [classId]);
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <p role="alert" className="py-10 text-center font-semibold text-red-600">
+        {error}
+      </p>
+    );
+  }
+  return <ClassScheduleTable subjects={subjects} />;
+};
 
 interface ViewScheduleModalProps {
   isOpen: boolean;
   onClose: () => void;
-  scheduleUrl?: string;
+  classId?: number;
   className?: string;
 }
 
 export const ViewScheduleModal = ({
   isOpen,
   onClose,
-  scheduleUrl,
+  classId,
   className = "N/A",
-}: ViewScheduleModalProps) => {
-  return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl border-none bg-[#FFFACD] p-0 gap-0 overflow-hidden" showCloseButton={false}>
-        <DialogHeader className="p-6 pb-4">
-          <div className="flex items-center justify-between">
-            <DialogTitle className="text-2xl font-bold text-gray-900">
-              Class Schedule - {className}
-            </DialogTitle>
-            <button
-              onClick={onClose}
-              className="text-red-600 hover:text-red-700 transition-colors"
-            >
-              <X className="h-8 w-8 font-bold" strokeWidth={3} />
-            </button>
-          </div>
-          <DialogDescription className="text-gray-600">
-            View the official class schedule for this section.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="px-6 pb-6 flex flex-col items-center">
-          {scheduleUrl ? (
-            <div className="w-full space-y-4">
-              <div className="relative group mx-auto w-full flex justify-center bg-white/50 rounded-lg border-2 border-dashed border-gray-300 p-4">
-                <img
-                  src={scheduleUrl}
-                  alt={`Class Schedule - ${className}`}
-                  className="max-h-[60vh] w-auto rounded-lg shadow-lg border border-gray-200 transition-transform duration-300 hover:scale-[1.01] object-contain cursor-pointer"
-                  onClick={() => window.open(scheduleUrl, "_blank")}
-                  title="Click to enlarge"
-                />
-                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
-                  <div className="bg-black/60 text-white px-4 py-2 rounded-full text-sm font-medium backdrop-blur-sm">
-                    Click to enlarge
-                  </div>
-                </div>
-              </div>
-              
-              <div className="flex justify-center">
-                <Button
-                  onClick={() => window.open(scheduleUrl, "_blank")}
-                  className="bg-(--button-green) hover:bg-green-700 text-white flex items-center gap-2"
-                >
-                  <ExternalLink className="h-4 w-4" />
-                  Open in New Tab
-                </Button>
-              </div>
-              <p className="text-center text-xs text-gray-500 italic">
-                The image will open in a new tab for a high-resolution view.
-              </p>
-            </div>
-          ) : (
-            <div className="w-full py-16 text-center bg-white/50 rounded-lg border-2 border-dashed border-gray-300">
-              <ImageIcon className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-              <p className="text-gray-500 font-medium text-lg italic">
-                Class schedule picture has not been uploaded yet.
-              </p>
-              <p className="text-gray-400 text-sm mt-2">
-                Use the "Upload Class Schedule Picture" button to add one.
-              </p>
-            </div>
-          )}
+}: ViewScheduleModalProps) => (
+  <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <DialogContent className="max-w-4xl border-none bg-[#FFFACD] p-0 gap-0 overflow-hidden" showCloseButton={false}>
+      <DialogHeader className="p-6 pb-4">
+        <div className="flex items-center justify-between">
+          <DialogTitle className="text-2xl font-bold text-gray-900">
+            Class Schedule - {className}
+          </DialogTitle>
+          <button
+            onClick={onClose}
+            className="text-red-600 hover:text-red-700 transition-colors"
+            aria-label="Close"
+          >
+            <X className="h-8 w-8 font-bold" strokeWidth={3} />
+          </button>
         </div>
-      </DialogContent>
-    </Dialog>
-  );
-};
+        <DialogDescription className="text-gray-600">
+          Weekly schedule of this class's subjects.
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="max-h-[70vh] overflow-y-auto px-6 pb-6">
+        <ScheduleBody classId={classId} />
+      </div>
+    </DialogContent>
+  </Dialog>
+);

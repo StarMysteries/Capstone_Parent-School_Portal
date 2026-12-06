@@ -11,14 +11,13 @@ export interface ClassItem {
   grade?: string; // Mapped from grade_level.grade_level
   section_name?: string; // Mapped from section.section_name
   student_count?: number;
-  class_sched?: string;
 }
 
 export interface SubjectItem {
   srecord_id: number;
   subject_name: string;
-  time_start: string;
-  time_end: string;
+  time_start: string | null;
+  time_end: string | null;
   subject_teacher?: number | null;
   studentCount?: number;
   classListIds?: number[];

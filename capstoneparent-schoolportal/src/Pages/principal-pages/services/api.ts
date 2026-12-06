@@ -9,6 +9,7 @@ import type {
   PaginatedResponse,
 } from '@/Pages/principal-pages/types';
 import { apiFetch, bearerHeaders } from '@/lib/api/base';
+import type { DayCode } from '@/lib/subjectSchedule';
 
 const API_BASE_URL = '';
 
@@ -47,6 +48,13 @@ export const fetchClasses = async (page = 1, limit = 10): Promise<PaginatedRespo
   }
 };
 
+// Times arrive as "HH:MM" and days as codes once a schedule is set, otherwise null / missing.
+const scheduleFields = (item: { time_start?: unknown; time_end?: unknown; days?: unknown }) => ({
+  time_start: typeof item.time_start === 'string' && /^\d\d:\d\d$/.test(item.time_start) ? item.time_start : null,
+  time_end: typeof item.time_end === 'string' && /^\d\d:\d\d$/.test(item.time_end) ? item.time_end : null,
+  days: Array.isArray(item.days) ? (item.days as DayCode[]) : [],
+});
+
 export const fetchSubjects = async (page = 1, limit = 100): Promise<PaginatedResponse<SubjectItem>> => {
   try {
     const result = await apiFetch<{ data: any[]; pagination: any }>(
@@ -65,7 +73,8 @@ export const fetchSubjects = async (page = 1, limit = 100): Promise<PaginatedRes
         start_year: firstClass?.syear_start || 0,
         end_year: firstClass?.syear_end || 0,
         teacher_id: item.teacher?.user_id,
-        teacher_name: item.teacher ? `${item.teacher.fname} ${item.teacher.lname}` : undefined
+        teacher_name: item.teacher ? `${item.teacher.fname} ${item.teacher.lname}` : undefined,
+        ...scheduleFields(item)
       };
     });
 
@@ -257,11 +266,24 @@ export const assignTeacherToSubject = async (
       end_year: firstClass?.syear_end || 0,
       teacher_id: item.teacher?.user_id,
       teacher_name: item.teacher ? `${item.teacher.fname} ${item.teacher.lname}` : undefined,
+      ...scheduleFields(item),
     };
   } catch (error) {
     console.error('Error assigning teacher:', error);
     throw error;
   }
+};
+
+export const setSubjectSchedule = async (
+  subjectId: number,
+  schedule: { time_start: string; time_end: string; days: DayCode[] },
+): Promise<void> => {
+  await apiFetch<void>(`/classes/subjects/${subjectId}/schedule`, {
+    method: 'PUT',
+    headers: { ...bearerHeaders(), 'Content-Type': 'application/json' },
+    successMessage: 'Schedule saved successfully.',
+    body: JSON.stringify(schedule),
+  });
 };
 
 export const deleteClass = async (classId: number): Promise<void> => {
