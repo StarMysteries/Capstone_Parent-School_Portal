@@ -105,7 +105,8 @@ export const ParentsVerificationModal = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-red-500 transition-transform hover:scale-105"
+            disabled={submittingState !== null}
+            className="text-red-500 transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Close verification modal"
           >
             <X className="h-9 w-9" strokeWidth={2.4} />
@@ -151,6 +152,7 @@ export const ParentsVerificationModal = ({
                 value={remarks}
                 onChange={(event) => onRemarksChange(event.target.value)}
                 readOnly={!isPending && !isVerified}
+                disabled={submittingState !== null}
                 placeholder={isPending ? "Required for Needs Revision or Reject..." : isVerified ? "Reason for revoking (required)..." : "No remarks provided"}
                 className="h-32 w-full rounded-sm border border-black/50 bg-white px-3 py-2 text-base text-black outline-none placeholder:text-neutral-400 focus:border-neutral-700"
               />
@@ -159,7 +161,7 @@ export const ParentsVerificationModal = ({
             {(isPending || verification.status === "NEEDS_REVISION") && (
               <>
                 <div className="font-bold text-black">Missing / invalid documents:</div>
-                <fieldset className="space-y-1 text-base text-black" disabled={!isPending}>
+                <fieldset className="space-y-1 text-base text-black" disabled={!isPending || submittingState !== null}>
                   <legend className="sr-only">Missing or invalid documents</legend>
                   {MISSING_DOCUMENT_OPTIONS.map(({ key, label }) => {
                     const checked = isPending

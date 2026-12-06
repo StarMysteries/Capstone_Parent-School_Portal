@@ -15,7 +15,7 @@ export const LogoutConfirmationModal = ({
   isLoading = false,
 }: LogoutConfirmationModalProps) => {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Confirm Logout">
+    <Modal isOpen={isOpen} onClose={onClose} isLoading={isLoading} title="Confirm Logout">
       <div className="space-y-6">
         <p className="text-base text-gray-900">
           Are you sure you want to log out of your account?

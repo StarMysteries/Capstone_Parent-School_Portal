@@ -149,8 +149,19 @@ export const FileUploadModal = ({
 
   return (
     <>
-      <Dialog open={isOpen && !showConfirm} onOpenChange={handleClose}>
-        <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
+      <Dialog open={isOpen && !showConfirm} onOpenChange={(open) => {
+          if (!open && !isUploading) handleClose();
+        }}
+      >
+        <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0"
+          showCloseButton={false}
+          onEscapeKeyDown={(event) => {
+            if (isUploading) event.preventDefault();
+          }}
+          onPointerDownOutside={(event) => {
+            if (isUploading) event.preventDefault();
+          }}
+        >
           <DialogHeader className="relative p-6 pb-4">
             <div className="pr-12">
               <DialogTitle className="min-w-0 text-2xl leading-tight font-bold text-gray-900">
@@ -158,7 +169,7 @@ export const FileUploadModal = ({
               </DialogTitle>
               <button aria-label="Close"
                 onClick={handleClose}
-                className="absolute top-6 right-6 text-red-600 transition-colors hover:text-red-700"
+                className="absolute top-6 right-6 text-red-600 transition-colors hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={isUploading}
               >
                 <X className="h-8 w-8 font-bold" strokeWidth={3} />

@@ -106,6 +106,7 @@ export const EditTransparencyModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      isLoading={isSaving}
       title="Edit Transparency Board"
       contentClassName="max-w-3xl"
     >

@@ -238,7 +238,7 @@ export const StudentAddModal = ({
 
   return (
     <>
-    <Dialog open={isOpen && !summary && !batchError} onOpenChange={(open) => !open && handleClose()}>
+    <Dialog open={isOpen && !summary && !batchError} onOpenChange={(open) => !open && !isSearching && !isSubmitting && handleClose()}>
       <DialogContent className="max-w-2xl border-none bg-[#FFFACD] p-0 gap-0" showCloseButton={false}>
         <DialogHeader className="p-6 pb-4">
           <div className="flex items-center justify-between">

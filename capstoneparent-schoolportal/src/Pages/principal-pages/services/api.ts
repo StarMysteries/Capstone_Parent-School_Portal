@@ -319,11 +319,13 @@ export const assignTeacherToSubject = async (
 export const setSubjectSchedule = async (
   subjectId: number,
   schedule: { time_start: string; time_end: string; days: DayCode[] },
+  /** Batch saves: no per-subject toast; the caller reports the outcome. */
+  quiet = false,
 ): Promise<void> => {
   await apiFetch<void>(`/classes/subjects/${subjectId}/schedule`, {
     method: 'PUT',
     headers: { ...bearerHeaders(), 'Content-Type': 'application/json' },
-    successMessage: 'Schedule saved successfully.',
+    ...(quiet ? { skipErrorFeedback: true, skipSuccessFeedback: true } : { successMessage: 'Schedule saved successfully.' }),
     body: JSON.stringify(schedule),
   });
 };

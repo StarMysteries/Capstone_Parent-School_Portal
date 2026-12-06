@@ -107,12 +107,13 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title={title}>
+		<Modal isOpen={true} onClose={onClose} title={title} isLoading={isSubmitting}>
 			<div className="space-y-4">
 				<input
 					type="text"
 					value={borrowerName}
 					onChange={(event) => setBorrowerName(event.target.value)}
+					disabled={isSubmitting}
 					onKeyDown={(event) => {
 						if (event.key === 'Enter') {
 							void handleConfirm();
@@ -137,6 +138,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 							<button
 								key={`${borrower.type}-${borrower.id}`}
 								type="button"
+								disabled={isSubmitting}
 								onClick={() => {
 									setSelectedBorrower(borrower);
 									setBorrowerName(borrower.display_name);
@@ -164,6 +166,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 					<Button
 						type="button"
 						onClick={onClose}
+						disabled={isSubmitting}
 						className={`${BTN_SECONDARY} ${BTN_MODAL}`}
 					>
 						{cancelLabel}
@@ -174,7 +177,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 						disabled={!resolveBorrower(borrowerName) || isSubmitting}
 						className={`${BTN_PRIMARY} ${BTN_MODAL}`}
 					>
-						{confirmLabel}
+						{isSubmitting ? 'Processing...' : confirmLabel}
 					</Button>
 				</div>
 			</div>

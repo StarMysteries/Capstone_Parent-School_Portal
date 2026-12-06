@@ -17,7 +17,7 @@ export const SectionDeleteModal = ({
   isDeleting = false,
 }: SectionDeleteModalProps) => {
   return (
-    <Modal isOpen={isOpen} onClose={isDeleting ? () => {} : onClose} title="Delete Section">
+    <Modal isOpen={isOpen} onClose={onClose} isLoading={isDeleting} title="Delete Section">
       <div className="space-y-4">
         <p className="text-lg">
           Are you sure you want to delete <strong>{sectionName}</strong>? This action cannot be undone.

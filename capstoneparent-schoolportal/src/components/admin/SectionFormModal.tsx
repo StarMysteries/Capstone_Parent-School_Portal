@@ -52,7 +52,7 @@ export const SectionFormModal = ({
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title}>
+    <Modal isOpen={isOpen} onClose={onClose} isLoading={isLoading} title={title}>
       <div className="space-y-4">
         <div>
           <select
@@ -60,6 +60,7 @@ export const SectionFormModal = ({
             onChange={(e) => setFormData({ ...formData, gl_id: e.target.value })}
             className={getFieldClassName("gl_id")}
             aria-label="Grade level"
+            disabled={isLoading}
           >
             <option value="">Select grade level</option>
             {gradeLevels.map((grade) => (
@@ -74,6 +75,7 @@ export const SectionFormModal = ({
           <input aria-label="Section name"
             type="text"
             maxLength={50}
+            disabled={isLoading}
             placeholder="Section name"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value.toUpperCase() })}

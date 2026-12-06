@@ -58,13 +58,14 @@ const AddLearningResourceModal: React.FC<AddLearningResourceModalProps> = ({
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title="Add Learning Resource">
+		<Modal isOpen={true} onClose={onClose} title="Add Learning Resource" isLoading={isSubmitting}>
 			<div className="space-y-4">
 				<div>
 					<input
 						type="text"
 						value={resourceTitle}
 						onChange={(event) => setResourceTitle(event.target.value)}
+						disabled={isSubmitting}
 						placeholder="Name of Learning Resource"
 						className={`w-full px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all placeholder-gray-400 ${
 							errors.title ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
@@ -77,6 +78,7 @@ const AddLearningResourceModal: React.FC<AddLearningResourceModalProps> = ({
 						<select
 							value={categoryId}
 							onChange={(event) => setCategoryId(Number(event.target.value))}
+							disabled={isSubmitting}
 							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.category ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}
@@ -94,6 +96,7 @@ const AddLearningResourceModal: React.FC<AddLearningResourceModalProps> = ({
 						<select
 							value={glId}
 							onChange={(event) => setGlId(Number(event.target.value))}
+							disabled={isSubmitting}
 							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.gradeLevel ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}

@@ -323,6 +323,7 @@ export const ManageSubjects = () => {
       <Modal
         isOpen={!!subjectToArchive}
         onClose={() => setSubjectToArchive(null)}
+        isLoading={isSaving}
         title="Archive Subject"
       >
         <div className="flex flex-col gap-6">
@@ -340,6 +341,7 @@ export const ManageSubjects = () => {
             <Button
               variant="outline"
               onClick={() => setSubjectToArchive(null)}
+              disabled={isSaving}
               className="flex-1 h-12 border-gray-300 text-gray-700 hover:bg-gray-100"
             >
               Cancel
@@ -350,7 +352,10 @@ export const ManageSubjects = () => {
               className="flex-1 h-12 bg-amber-600 text-white hover:bg-amber-700 shadow-lg shadow-amber-200"
             >
               {isSaving ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
+                <>
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  Archiving...
+                </>
               ) : (
                 <>
                   <Archive className="mr-2 h-5 w-5" />
@@ -365,6 +370,7 @@ export const ManageSubjects = () => {
       <Modal
         isOpen={showAddSubjectConfirm}
         onClose={() => setShowAddSubjectConfirm(false)}
+        isLoading={isSaving}
         title="Confirm New Subject"
       >
         <div className="flex flex-col gap-6">
@@ -380,6 +386,7 @@ export const ManageSubjects = () => {
             <Button
               variant="outline"
               onClick={() => setShowAddSubjectConfirm(false)}
+              disabled={isSaving}
               className="flex-1 h-12 border-gray-300 text-gray-700 hover:bg-gray-100"
             >
               Cancel
@@ -389,7 +396,14 @@ export const ManageSubjects = () => {
               disabled={isSaving}
               className="flex-1 h-12 bg-(--button-green) text-white hover:bg-green-700 shadow-lg shadow-green-200"
             >
-              {isSaving ? <Loader2 className="h-5 w-5 animate-spin" /> : "Confirm Add"}
+              {isSaving ? (
+                <>
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  Adding...
+                </>
+              ) : (
+                "Confirm Add"
+              )}
             </Button>
           </div>
         </div>

@@ -54,12 +54,13 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title="Edit Book">
+		<Modal isOpen={true} onClose={onClose} title="Edit Book" isLoading={isSubmitting}>
 			<div className="space-y-4">
 				<input
 					type="text"
 					value={bookTitle}
 					onChange={(event) => setBookTitle(event.target.value)}
+					disabled={isSubmitting}
 					placeholder="Name of Book"
 					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
@@ -67,6 +68,7 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 					type="text"
 					value={authorName}
 					onChange={(event) => setAuthorName(event.target.value)}
+					disabled={isSubmitting}
 					placeholder="Name of Author (Optional)"
 					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>
@@ -74,6 +76,7 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 					<select
 						value={subjectId}
 						onChange={(event) => setSubjectId(Number(event.target.value))}
+						disabled={isSubmitting}
 						className="w-full bg-white px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60"
 					>
 						<option value="" disabled>SUBJECT</option>
@@ -86,6 +89,7 @@ const EditBookModal: React.FC<EditBookModalProps> = ({ onClose, onSave, initialB
 					<select
 						value={glId}
 						onChange={(event) => setGlId(Number(event.target.value))}
+						disabled={isSubmitting}
 						className="w-full bg-white px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60"
 					>
 						<option value="" disabled>GRADE LEVEL</option>

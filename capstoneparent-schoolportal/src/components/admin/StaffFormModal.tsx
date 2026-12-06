@@ -93,6 +93,7 @@ export const StaffFormModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      isLoading={isSubmitting}
       title={title}
       contentClassName={`bg-[#ece8b8] ${useEditDisplayStyle ? "max-w-[760px]" : "max-w-[640px]"}`}
     >
@@ -105,6 +106,7 @@ export const StaffFormModal = ({
               value={formData.firstName}
               onChange={(e) => setFormData({ ...formData, firstName: stripNonLetters(e.target.value).toUpperCase() })}
               readOnly={isProfileReadOnly}
+              disabled={isSubmitting}
               className={getFieldClassName("firstName", inputClassName)}
             />
             {renderError("firstName")}
@@ -118,6 +120,7 @@ export const StaffFormModal = ({
               value={formData.lastName}
               onChange={(e) => setFormData({ ...formData, lastName: stripNonLetters(e.target.value).toUpperCase() })}
               readOnly={isProfileReadOnly}
+              disabled={isSubmitting}
               className={getFieldClassName("lastName", inputClassName)}
             />
             {renderError("lastName")}
@@ -131,6 +134,7 @@ export const StaffFormModal = ({
               value={formData.contactNo}
               onChange={(e) => setFormData({ ...formData, contactNo: e.target.value.replace(/\D/g, "") })}
               readOnly={isProfileReadOnly}
+              disabled={isSubmitting}
               className={getFieldClassName("contactNo", inputClassName)}
             />
             {renderError("contactNo")}
@@ -152,6 +156,7 @@ export const StaffFormModal = ({
                 value={formData.dateOfBirth}
                 onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
                 max={new Date().toISOString().split("T")[0]}
+                disabled={isSubmitting}
                 className={`${getFieldClassName("dateOfBirth", inputClassName)} pr-3 [color-scheme:light] [&::-webkit-datetime-edit]:text-gray-800 [&::-webkit-datetime-edit-fields-wrapper]:p-0 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-100`}
               />
             )}
@@ -166,6 +171,7 @@ export const StaffFormModal = ({
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               readOnly={isProfileReadOnly}
+              disabled={isSubmitting}
               className={getFieldClassName("address", inputClassName)}
             />
             {renderError("address")}
@@ -179,6 +185,7 @@ export const StaffFormModal = ({
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               readOnly={isProfileReadOnly}
+              disabled={isSubmitting}
               className={getFieldClassName("email", inputClassName)}
             />
             {isProfileReadOnly && (
@@ -198,7 +205,7 @@ export const StaffFormModal = ({
                   key={role}
                   type="button"
                   onClick={() => !isEditingSelf && onToggleRole(role)}
-                  disabled={isEditingSelf}
+                  disabled={isEditingSelf || isSubmitting}
                   title={isEditingSelf ? "You cannot edit your own roles" : undefined}
                   className={`${useEditDisplayStyle ? "min-w-[142px] text-[17px]" : "min-w-[112px] text-lg"} rounded-xl px-4 py-2 font-medium leading-tight text-white transition-colors ${
                     isEditingSelf
@@ -231,7 +238,7 @@ export const StaffFormModal = ({
                   onChange={(e) =>
                     setFormData({ ...formData, status: e.target.value as StaffStatus })
                   }
-                  disabled={isEditingSelf}
+                  disabled={isEditingSelf || isSubmitting}
                   className={`h-12 w-full appearance-none ${
                     useEditDisplayStyle
                       ? `${isEditingSelf ? "bg-gray-100 cursor-not-allowed" : "bg-white"} text-[18px]`

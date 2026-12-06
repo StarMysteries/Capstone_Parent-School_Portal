@@ -27,6 +27,10 @@ interface StudentFormModalProps {
   isSubmitting?: boolean;
   canEditStatus?: boolean;
   errors?: Partial<Record<keyof StudentFormData, string>>;
+  /** Edit mode, student has several school-year records: tabs to pick which one is edited. */
+  records?: Array<{ student_id: number; syear_start: number; syear_end: number }>;
+  selectedRecordId?: number;
+  onSelectRecord?: (studentId: number) => void;
 }
 
 // Names accept letters, spaces, hyphens, apostrophes and periods only.
@@ -44,6 +48,9 @@ export const StudentFormModal = ({
   isSubmitting = false,
   canEditStatus = true,
   errors = {},
+  records = [],
+  selectedRecordId,
+  onSelectRecord,
 }: StudentFormModalProps) => {
   const currentYear = new Date().getFullYear();
   // No past years; an existing older value stays so edits keep showing it.
@@ -74,8 +81,34 @@ export const StudentFormModal = ({
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title}>
-      <div className="space-y-4">
+    <Modal isOpen={isOpen} onClose={onClose} title={title} isLoading={isSubmitting}>
+      <fieldset disabled={isSubmitting} className="space-y-4 border-0 p-0 m-0 min-w-0">
+        {records.length > 1 && onSelectRecord && (
+          <div role="tablist" aria-label="School year record to edit" className="space-y-2">
+            <p className="text-sm font-semibold text-gray-800">
+              This student has {records.length} school-year records. Pick the one to edit:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {records.map((record) => {
+                const active = record.student_id === selectedRecordId;
+                return (
+                  <button
+                    key={record.student_id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => !active && onSelectRecord(record.student_id)}
+                    className={`rounded-full border-2 border-black px-4 py-1.5 font-semibold transition-colors disabled:cursor-not-allowed ${
+                      active ? "bg-(--button-green) text-white" : "bg-white text-black hover:bg-gray-100"
+                    }`}
+                  >
+                    {record.syear_start}-{record.syear_end}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div>
           <input aria-label="First Name"
             type="text"
@@ -228,7 +261,7 @@ export const StudentFormModal = ({
             {isSubmitting ? "Saving..." : submitLabel}
           </Button>
         </div>
-      </div>
+      </fieldset>
     </Modal>
   );
 };

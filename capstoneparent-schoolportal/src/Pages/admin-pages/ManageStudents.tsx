@@ -283,8 +283,8 @@ export const ManageStudents = () => {
     }
   };
 
-  const handleEditClick = (student: StudentRecord) => {
-    setEditingStudent(student);
+  const loadRecordIntoForm = (student: StudentRecord) => {
+    setFormErrors({});
     setFormData({
       firstName: student.fname,
       lastName: student.lname,
@@ -295,7 +295,27 @@ export const ManageStudents = () => {
       schoolYearStart: String(student.syear_start),
       schoolYearEnd: String(student.syear_end),
     });
+  };
+
+  const handleEditClick = (student: StudentRecord) => {
+    setEditingStudent(student);
+    loadRecordIntoForm(student);
     setIsEditModalOpen(true);
+  };
+
+  // Switch the edit form to another school-year record of the same student.
+  const handleSelectRecord = async (studentId: number) => {
+    if (!editingStudent) return;
+    setIsSubmitting(true);
+    try {
+      const record = (await studentsApi.getById(studentId)).data;
+      setEditingStudent({ ...record, school_years: editingStudent.school_years });
+      loadRecordIntoForm(record);
+    } catch {
+      // Error feedback shown by apiFetch; keep the current record selected.
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleUpdateStudent = () => {
@@ -702,6 +722,9 @@ export const ManageStudents = () => {
         onSubmit={handleUpdateStudent}
         title="Edit Student"
         submitLabel="Update"
+        records={editingStudent?.school_years}
+        selectedRecordId={editingStudent?.student_id}
+        onSelectRecord={handleSelectRecord}
         formData={formData}
         setFormData={setFormData}
         gradeLevels={gradeLevels}

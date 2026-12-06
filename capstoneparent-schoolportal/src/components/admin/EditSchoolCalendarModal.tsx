@@ -179,7 +179,7 @@ export const EditSchoolCalendarModal = ({
   const title = mode === "add" ? "Add school calendar" : "Edit school calendar";
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} contentClassName="max-w-3xl">
+    <Modal isOpen={isOpen} onClose={onClose} isLoading={isSaving} title={title} contentClassName="max-w-3xl">
       <div className="space-y-6">
         {mode === "add" ? (
           <p className="text-lg text-black/80">

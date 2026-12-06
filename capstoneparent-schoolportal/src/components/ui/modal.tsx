@@ -8,9 +8,11 @@ interface ModalProps {
 	title: string;
 	children: React.ReactNode;
 	contentClassName?: string;
+	/** While true (async action running) backdrop click, Escape and the X button do not close the modal. */
+	isLoading?: boolean;
 }
 
-export const Modal = ({ isOpen, onClose, title, children, contentClassName }: ModalProps) => {
+export const Modal = ({ isOpen, onClose, title, children, contentClassName, isLoading = false }: ModalProps) => {
 	const titleId = useId();
 
 	useEffect(() => {
@@ -19,21 +21,21 @@ export const Modal = ({ isOpen, onClose, title, children, contentClassName }: Mo
 		const previousOverflow = document.body.style.overflow;
 		document.body.style.overflow = "hidden";
 		const handleKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") onClose();
+			if (event.key === "Escape" && !isLoading) onClose();
 		};
 		document.addEventListener("keydown", handleKeyDown);
 		return () => {
 			document.body.style.overflow = previousOverflow;
 			document.removeEventListener("keydown", handleKeyDown);
 		};
-	}, [isOpen, onClose]);
+	}, [isOpen, onClose, isLoading]);
 
 	if (!isOpen) return null;
 
 	return (
 		<div
 			className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 animate-in fade-in duration-200"
-			onClick={onClose}
+			onClick={isLoading ? undefined : onClose}
 		>
 			{/* Backdrop with opacity */}
 			<div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
@@ -55,7 +57,8 @@ export const Modal = ({ isOpen, onClose, title, children, contentClassName }: Mo
 						<button
 							type="button"
 							onClick={onClose}
-							className="text-red-600 hover:text-red-800 transition-colors text-3xl font-bold leading-none"
+							disabled={isLoading}
+							className="text-red-600 hover:text-red-800 transition-colors text-3xl font-bold leading-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-red-600"
 							aria-label="Close modal"
 						>
 							<X className="h-8 w-8" strokeWidth={3} />

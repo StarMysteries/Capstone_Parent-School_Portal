@@ -57,7 +57,7 @@ export const ChangePasswordModal = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Change Password">
+    <Modal isOpen={isOpen} onClose={onClose} isLoading={isLoading} title="Change Password">
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div>
           <label

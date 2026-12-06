@@ -62,13 +62,14 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title="Add Book">
+		<Modal isOpen={true} onClose={onClose} title="Add Book" isLoading={isSubmitting}>
 			<div className="space-y-4">
 				<div>
 					<input
 						type="text"
 						value={bookTitle}
 						onChange={(event) => setBookTitle(event.target.value)}
+						disabled={isSubmitting}
 						placeholder="Name of Book"
 						className={`w-full px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-all placeholder-gray-400 ${
 							errors.title ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
@@ -80,6 +81,7 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 					type="text"
 					value={authorName}
 					onChange={(event) => setAuthorName(event.target.value)}
+					disabled={isSubmitting}
 					placeholder="Name of Author (Optional)"
 					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-all placeholder-gray-400"
 				/>
@@ -88,6 +90,7 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 						<select
 							value={subjectId}
 							onChange={(event) => setSubjectId(Number(event.target.value))}
+							disabled={isSubmitting}
 							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.subject ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}
@@ -105,6 +108,7 @@ const AddBookModal: React.FC<AddBookModalProps> = ({ onClose, onAdd, subjects })
 						<select
 							value={glId}
 							onChange={(event) => setGlId(Number(event.target.value))}
+							disabled={isSubmitting}
 							className={`w-full bg-white px-4 py-3 text-lg border-2 rounded-md focus:outline-none focus:ring-2 transition-colors cursor-pointer hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 ${
 								errors.gradeLevel ? "border-red-500 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-black focus:ring-(--button-green)"
 							}`}

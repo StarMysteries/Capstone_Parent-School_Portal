@@ -160,6 +160,7 @@ const validateStartYear = (value: string, allowPast?: number) => {
 
 export const ManageClassLists = () => {
   const showError = useApiFeedbackStore((state) => state.showError);
+  const showSuccess = useApiFeedbackStore((state) => state.showSuccess);
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
   const [isDownloadingStudentTemplate, setIsDownloadingStudentTemplate] = useState(false);
   const [isDownloadingStudentList, setIsDownloadingStudentList] = useState(false);
@@ -721,17 +722,34 @@ export const ManageClassLists = () => {
     }
   };
 
-  const handleSaveSchedule = async (
-    subject: SubjectItem,
-    schedule: { time_start: string; time_end: string; days: DayCode[] },
-  ): Promise<boolean> => {
+  // Saves every changed subject; throws so the schedule modal stays open and shows the message.
+  // A save can clash with a subject that is about to move, so failed ones retry while others make progress.
+  const handleSaveSchedules = async (
+    changes: { subject: SubjectItem; schedule: { time_start: string; time_end: string; days: DayCode[] } }[],
+  ) => {
+    let pending = changes;
     try {
-      await setSubjectSchedule(subject.id, schedule);
+      while (pending.length > 0) {
+        const failed: typeof changes = [];
+        let lastError: unknown;
+        for (const change of pending) {
+          try {
+            await setSubjectSchedule(change.subject.id, change.schedule, true);
+          } catch (error) {
+            lastError = error;
+            failed.push(change);
+          }
+        }
+        if (failed.length === pending.length) {
+          const names = failed.map((c) => c.subject.name).join(', ');
+          const reason = lastError instanceof Error ? lastError.message : 'Request failed.';
+          throw new Error(`Could not save: ${names}. ${reason}`);
+        }
+        pending = failed;
+      }
+      showSuccess('Schedules saved successfully.');
+    } finally {
       await reloadSubjects();
-      return true;
-    } catch (error) {
-      console.error('Failed to save schedule:', error);
-      return false;
     }
   };
 
@@ -982,7 +1000,7 @@ export const ManageClassLists = () => {
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
                     onDeleteClass={() => setIsDeleteClassConfirmOpen(true)}
-                    onSaveSchedule={handleSaveSchedule}
+                    onSaveSchedules={handleSaveSchedules}
                   />
                 </TabsContent>
 
@@ -1016,6 +1034,7 @@ export const ManageClassLists = () => {
       <Dialog
         open={isAddModalOpen}
         onOpenChange={(open) => {
+          if (isSubmitting) return;
           setIsAddModalOpen(open);
           if (!open) {
             setAddFormErrors({});
@@ -1251,7 +1270,7 @@ export const ManageClassLists = () => {
       </Dialog>
 
       {/* EDIT CLASS MODAL */}
-      <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
+      <Dialog open={isEditModalOpen} onOpenChange={(open) => { if (!isSubmitting) setIsEditModalOpen(open); }}>
         <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">

@@ -35,16 +35,16 @@ export const ClassScheduleTable = ({ subjects }: { subjects: ScheduledSubject[] 
   return (
     <div className="space-y-4">
       {scheduled.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full min-w-[640px] text-sm">
+        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+          <table className="w-full table-fixed text-sm">
             <thead className="bg-gray-100">
               <tr>
-                <th className="px-4 py-3 text-left font-bold uppercase tracking-wider text-gray-900">Time</th>
+                <th className="w-28 px-3 py-2 text-left font-bold uppercase tracking-wider text-gray-900">Time</th>
                 {DAYS.map((day) => (
                   <th
                     key={day}
                     title={DAY_NAMES[day]}
-                    className="px-4 py-3 text-center font-bold uppercase tracking-wider text-gray-900"
+                    className="px-2 py-2 text-center font-bold uppercase tracking-wider text-gray-900"
                   >
                     {day}
                   </th>
@@ -54,7 +54,7 @@ export const ClassScheduleTable = ({ subjects }: { subjects: ScheduledSubject[] 
             <tbody>
               {slots.map((slot) => (
                 <tr key={`${slot.start}-${slot.end}`} className="border-t border-gray-200">
-                  <td className="whitespace-nowrap px-4 py-3 font-semibold text-gray-900">
+                  <td className="whitespace-nowrap px-3 py-2 font-semibold text-gray-900">
                     {formatTime(slot.start)}-{formatTime(slot.end)}
                   </td>
                   {DAYS.map((day) => {
@@ -62,11 +62,11 @@ export const ClassScheduleTable = ({ subjects }: { subjects: ScheduledSubject[] 
                       (s) => s.time_start === slot.start && s.time_end === slot.end && s.days.includes(day),
                     );
                     return (
-                      <td key={day} className="px-2 py-2 text-center align-top">
+                      <td key={day} className="px-1 py-1.5 text-center align-top">
                         {here.map((s) => (
                           <div
                             key={s.srecord_id}
-                            className="rounded-md bg-green-50 px-2 py-1 font-medium text-gray-900"
+                            className="break-words rounded-md bg-green-50 px-1.5 py-1 font-medium text-gray-900"
                             title={formatSchedule(s)}
                           >
                             {s.subject_name}

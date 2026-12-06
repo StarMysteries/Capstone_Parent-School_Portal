@@ -117,7 +117,7 @@ export const StudentBatchUploadModal = ({
 
   return (
     <>
-      <Modal isOpen={isOpen && !summary && !errorMessage} onClose={handleClose} title="Batch Add Students">
+      <Modal isOpen={isOpen && !summary && !errorMessage} onClose={handleClose} isLoading={isUploading} title="Batch Add Students">
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
             Upload a student list file (.xlsx). The file should include these columns:{" "}

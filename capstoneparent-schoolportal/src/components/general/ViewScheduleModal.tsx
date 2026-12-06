@@ -68,8 +68,8 @@ export const ViewScheduleModal = ({
   className = "N/A",
 }: ViewScheduleModalProps) => (
   <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-    <DialogContent className="max-w-4xl border-none bg-[#FFFACD] p-0 gap-0 overflow-hidden" showCloseButton={false}>
-      <DialogHeader className="p-6 pb-4">
+    <DialogContent className="flex max-h-[95vh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden border-none bg-[#FFFACD] p-0 sm:max-w-6xl" showCloseButton={false}>
+      <DialogHeader className="px-6 pb-3 pt-5">
         <div className="flex items-center justify-between">
           <DialogTitle className="text-2xl font-bold text-gray-900">
             Class Schedule - {className}
@@ -87,7 +87,7 @@ export const ViewScheduleModal = ({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="max-h-[70vh] overflow-y-auto px-6 pb-6">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5">
         <ScheduleBody classId={classId} />
       </div>
     </DialogContent>

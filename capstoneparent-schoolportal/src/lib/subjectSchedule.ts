@@ -54,3 +54,12 @@ export const compareBySchedule = (
   }
   return a.name.localeCompare(b.name);
 };
+
+/** True when two schedules share a weekday and their time ranges intersect (touching ends do not clash). */
+export const schedulesOverlap = (
+  a: { time_start: string; time_end: string; days: DayCode[] },
+  b: { time_start: string; time_end: string; days: DayCode[] },
+) =>
+  a.days.some((d) => b.days.includes(d)) &&
+  toMinutes(a.time_start) < toMinutes(b.time_end) &&
+  toMinutes(b.time_start) < toMinutes(a.time_end);

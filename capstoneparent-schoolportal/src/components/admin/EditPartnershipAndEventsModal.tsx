@@ -194,6 +194,7 @@ export const EditPartnershipAndEventsModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      isLoading={isSaving || isLoading}
       title=""
       contentClassName="max-h-[92vh] max-w-4xl overflow-y-auto p-0"
     >
@@ -205,7 +206,8 @@ export const EditPartnershipAndEventsModal = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center justify-center text-red-500 transition-colors hover:text-red-600"
+            disabled={isSaving || isLoading}
+            className="inline-flex items-center justify-center text-red-500 disabled:opacity-50 transition-colors hover:text-red-600"
             aria-label="Close"
           >
             <X className="h-8 w-8 stroke-[2.5]" />
@@ -219,6 +221,7 @@ export const EditPartnershipAndEventsModal = ({
               value={formData.title}
               onChange={(e) => handleChange("title", e.target.value)}
               autoComplete="off"
+              disabled={isSaving || isLoading}
               className={`w-full border bg-[#f3f3f3] px-5 py-4 text-xl text-gray-900 focus:outline-none transition-all ${
                 errors.title ? "border-red-500 focus:ring-1 focus:ring-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-gray-500 focus:ring-1 focus:ring-(--button-green)"
               }`}
@@ -236,6 +239,7 @@ export const EditPartnershipAndEventsModal = ({
               }`}
               placeholder="Write your partnership/event post details"
               rows={8}
+              disabled={isSaving || isLoading}
             />
             <FormInputError message={errors.description} />
           </div>
@@ -259,6 +263,7 @@ export const EditPartnershipAndEventsModal = ({
                     type="file"
                     onChange={handleImageUpload}
                     accept=".jpg,.jpeg,.png"
+                    disabled={isSaving || isLoading}
                     className="hidden"
                   />
                 </label>
@@ -268,6 +273,7 @@ export const EditPartnershipAndEventsModal = ({
                     <button
                       type="button"
                       onClick={handleRemoveImage}
+                      disabled={isSaving || isLoading}
                       className="absolute right-2 top-2 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:text-red-600"
                       aria-label="Remove file"
                       title="Remove file"
