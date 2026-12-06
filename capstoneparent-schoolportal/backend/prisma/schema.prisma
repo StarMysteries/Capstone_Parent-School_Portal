@@ -298,7 +298,6 @@ model ClassList {
   created_by      Int?
   syear_start     Int
   syear_end       Int
-  class_sched     String?
   students        ClassListStudent[]
   subject_records ClassListSubjectRecord[]
   adviser         User                     @relation("adviser", fields: [class_adviser], references: [user_id])
@@ -357,12 +356,13 @@ model GradeLevelSubject {
 model SubjectRecord {
   srecord_id      Int                      @id @default(autoincrement())
   subject_name    String
-  time_start      DateTime                 @db.Time(6)
-  time_end        DateTime                 @db.Time(6)
+  time_start      DateTime?                @db.Time(6)
+  time_end        DateTime?                @db.Time(6)
   subject_teacher Int?
   subject_id      Int?
   class_lists     ClassListSubjectRecord[]
   students        SubjectRecordStudent[]
+  days            SubjectDay[]
   subject         Subject?                 @relation(fields: [subject_id], references: [subject_id])
   teacher         User?                    @relation(fields: [subject_teacher], references: [user_id])
 
@@ -370,6 +370,25 @@ model SubjectRecord {
   @@index([subject_teacher])
   @@index([subject_id])
   @@map("subject_records")
+}
+
+enum DayOfWeek {
+  M
+  T
+  W
+  TH
+  F
+  S
+}
+
+model SubjectDay {
+  subday_id      Int           @id @default(autoincrement())
+  srecord_id     Int
+  days_of_week   DayOfWeek
+  subject_record SubjectRecord @relation(fields: [srecord_id], references: [srecord_id], onDelete: Cascade)
+
+  @@unique([srecord_id, days_of_week])
+  @@map("subject_days")
 }
 
 model AttendanceRecord {

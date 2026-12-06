@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { useParentStore } from "@/lib/store/parentStore";
 import { parentsApi } from "@/lib/api/parentsApi";
 import { useNavigate } from "react-router-dom";
+import { ClassScheduleTable, type ScheduledSubject } from "@/components/general/ClassScheduleTable";
 
 export const ClassSchedule = () => {
   const navigate = useNavigate();
@@ -113,36 +114,11 @@ export const ClassSchedule = () => {
               <Loader2 className="h-10 w-10 animate-spin text-green-600" />
             </div>
           ) : (
-            <div className="flex flex-col items-center">
-              {schedule?.class_sched ? (
-                <div className="w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-50 p-4 shadow-inner">
-                  <div className="relative group mx-auto max-w-4xl">
-                    <img 
-                      src={schedule.class_sched} 
-                      alt={`Class Schedule - ${activeChild.fname} ${activeChild.lname}`} 
-                      className="mx-auto block max-h-[800px] w-auto rounded-lg border border-gray-300 bg-white shadow-lg transition-transform duration-300 hover:scale-[1.01] object-contain"
-                    />
-                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
-                       <div className="bg-black/60 text-white px-4 py-2 rounded-full text-sm font-medium backdrop-blur-sm">
-                          Click to enlarge
-                       </div>
-                    </div>
-                    <button 
-                      onClick={() => window.open(schedule.class_sched, '_blank')}
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                      title="Open in new tab"
-                    />
-                  </div>
-                  <p className="mt-4 text-center text-sm text-gray-500 italic">
-                    Click the image to view the full-size official document.
-                  </p>
-                </div>
-              ) : (
-                <div className="w-full rounded-lg border border-gray-200 py-12 text-center bg-gray-50">
-                  <p className="text-gray-500 font-medium italic">Class schedule picture has not been uploaded</p>
-                </div>
+            <ClassScheduleTable
+              subjects={(schedule?.subject_records ?? []).map(
+                (entry: { subject_record: ScheduledSubject }) => entry.subject_record,
               )}
-            </div>
+            />
           )}
         </section>
       </main>

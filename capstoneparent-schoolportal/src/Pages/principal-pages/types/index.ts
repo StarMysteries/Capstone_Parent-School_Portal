@@ -1,3 +1,5 @@
+import type { DayCode } from '@/lib/subjectSchedule';
+
 export interface SectionItem {
   id: number;
   name: string; // e.g., "Section A", "Section B"
@@ -40,6 +42,9 @@ export interface SubjectItem {
   end_year: number;
   teacher_id?: number;
   teacher_name?: string; // Populated from join
+  time_start: string | null;
+  time_end: string | null;
+  days: DayCode[];
 }
 
 export interface Student {

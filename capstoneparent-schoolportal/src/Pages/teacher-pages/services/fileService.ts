@@ -8,22 +8,6 @@ interface TemplateDownloadResponse {
   };
 }
 
-export interface UploadScheduleResponse {
-  message: string;
-  data: {
-    clist_id: number;
-    gl_id: number;
-    section_id: number;
-    class_adviser: number;
-    syear_start: number;
-    syear_end: number;
-    class_sched: string;
-    grade_level?: { grade_level: string };
-    section?: { section_name: string };
-    _count?: { students: number };
-  };
-}
-
 // Template downloads are always UPPERCASE; the server already names them, this keeps a stale or fallback name consistent.
 const upperCaseFileName = (name: string) => {
   const dot = name.lastIndexOf('.');
@@ -186,18 +170,6 @@ export const uploadGradeAttendanceWorkbook = async (clist_id: number, file: File
   return apiFetch<ImportSummaryResponse>(`/classes/${clist_id}/import-grade-attendance`, {
     method: 'POST',
     successMessage: 'Grade sheet and attendance uploaded successfully.',
-    skipErrorFeedback: true,
-    body: formData,
-  });
-};
-
-export const uploadClassSchedulePicture = async (clist_id: number, file: File) => {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  return apiFetch<UploadScheduleResponse>(`/classes/${clist_id}/upload-schedule`, {
-    method: 'POST',
-    successMessage: 'Class schedule uploaded successfully.',
     skipErrorFeedback: true,
     body: formData,
   });

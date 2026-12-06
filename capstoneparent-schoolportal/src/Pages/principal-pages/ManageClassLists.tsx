@@ -1,4 +1,5 @@
 import { curriculumsApi, type Curriculum } from '@/lib/api/curriculumsApi';
+import type { DayCode } from '@/lib/subjectSchedule';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Select,
@@ -28,6 +29,7 @@ import {
   deleteClass,
   fetchClasses,
   removeStudentFromClass,
+  setSubjectSchedule,
   updateClass,
 } from '@/Pages/principal-pages/services/api';
 import type { ClassItem, SubjectItem, Student } from '@/Pages/principal-pages/types';
@@ -713,6 +715,20 @@ export const ManageClassLists = () => {
     }
   };
 
+  const handleSaveSchedule = async (
+    subject: SubjectItem,
+    schedule: { time_start: string; time_end: string; days: DayCode[] },
+  ): Promise<boolean> => {
+    try {
+      await setSubjectSchedule(subject.id, schedule);
+      await reloadSubjects();
+      return true;
+    } catch (error) {
+      console.error('Failed to save schedule:', error);
+      return false;
+    }
+  };
+
   const handleStudentsChanged = async () => {
     if (!selectedClass) return;
 
@@ -960,6 +976,7 @@ export const ManageClassLists = () => {
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
                     onDeleteClass={() => setIsDeleteClassConfirmOpen(true)}
+                    onSaveSchedule={handleSaveSchedule}
                   />
                 </TabsContent>
 

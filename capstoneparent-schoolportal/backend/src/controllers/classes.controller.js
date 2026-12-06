@@ -979,25 +979,28 @@ const classesController = {
     }
   },
 
-  async uploadClassSchedule(req, res, next) {
+  async setSubjectSchedule(req, res, next) {
     try {
-      const { id } = req.params;
-
-      if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
-      }
-
-      await classesService.authorizeClassAdviser(parseInt(id), req.user);
-
-      const updatedClass = await classesService.uploadClassSchedule(
-        parseInt(id),
-        req.file,
+      const subject = await classesService.setSubjectSchedule(
+        parseInt(req.params.subjectId, 10),
+        req.body,
       );
+      res.status(200).json({ message: "Schedule saved successfully", data: subject });
+    } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
+      if (error.message === "Subject not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
 
-      res.status(200).json({
-        message: "Class schedule uploaded successfully",
-        data: updatedClass,
-      });
+  async getClassSchedule(req, res, next) {
+    try {
+      const schedule = await classesService.getClassSchedule(parseInt(req.params.id, 10), req.user);
+      res.status(200).json({ data: schedule });
     } catch (error) {
       if (error.status) {
         return res.status(error.status).json({ message: error.message });

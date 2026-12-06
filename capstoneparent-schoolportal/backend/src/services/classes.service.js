@@ -4,11 +4,16 @@ const { toUpperCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { withNameLock } = require("../utils/nameLock");
 const {
+  toDbTime,
+  parseSchedule,
+  schedulesOverlap,
+  withSchedule,
+} = require("../utils/subjectSchedule");
+const {
   normalizeSubjectTitle,
   describeIdentityMismatch,
   describeLrnProblem,
 } = require("../utils/importValidation");
-const { applyFileReplacement, refreshSignedUrl } = require("../utils/supabaseStorage");
 const {
   createZipBuffer,
   sanitizeFileName,
@@ -34,7 +39,6 @@ const UPDATABLE_CLASS_FIELDS = [
   "curriculum",
   "syear_start",
   "syear_end",
-  "class_sched",
 ];
 
 const SECTION_NAME_MAX_LENGTH = 50;
@@ -72,6 +76,7 @@ const validateSectionInput = async (data = {}) => {
 
 // Section names are unique across all grade levels, ignoring letter case.
 const SECTION_NAME_LOCK = 7002;
+const SCHEDULE_LOCK = 7003;
 
 const ensureSectionNameAvailable = async (db, sectionName, excludeSectionId) => {
   const duplicate = await db.section.findFirst({
@@ -127,12 +132,6 @@ const ensureStudentMatchesClassGrade = (student, classData) => {
   }
 };
 
-
-const DEFAULT_SUBJECT_TIME_START = "07:00";
-const DEFAULT_SUBJECT_TIME_END = "08:00";
-
-const createSubjectRecordTime = (time, fallback) =>
-  new Date(`1970-01-01T${time || fallback}:00`);
 
 const assertActiveUser = async (db, userId, label) => {
   const user = await findOrThrow(
@@ -263,8 +262,6 @@ const seedPredefinedSubjectsForClass = async (db, classId, gradeLevelId, curricu
       data: {
         subject_name: predefinedSubject.subject.name,
         subject_id: predefinedSubject.subject.subject_id,
-        time_start: createSubjectRecordTime(null, DEFAULT_SUBJECT_TIME_START),
-        time_end: createSubjectRecordTime(null, DEFAULT_SUBJECT_TIME_END),
       },
     });
 
@@ -1338,18 +1335,13 @@ const classesService = {
     });
     const gradedClassIds = new Set(gradedLinks.map((l) => l.clist_id));
 
-    const classesWithRefreshedSched = await Promise.all(
-      classes.map(async (c) => {
-        c.has_grades = gradedClassIds.has(c.clist_id);
-        if (c.class_sched) {
-          c.class_sched = await refreshSignedUrl(c.class_sched);
-        }
-        return c;
-      })
-    );
+    const classesWithGradeFlag = classes.map((c) => ({
+      ...c,
+      has_grades: gradedClassIds.has(c.clist_id),
+    }));
 
     return {
-      classes: classesWithRefreshedSched,
+      classes: classesWithGradeFlag,
       pagination: {
         total,
         page: parseInt(page),
@@ -1379,14 +1371,7 @@ const classesService = {
       ],
     });
 
-    return Promise.all(
-      classes.map(async (c) => {
-        if (c.class_sched) {
-          c.class_sched = await refreshSignedUrl(c.class_sched);
-        }
-        return c;
-      })
-    );
+    return classes;
   },
 
   async getTeacherSubjects(teacherId) {
@@ -1487,6 +1472,7 @@ const classesService = {
           include: {
             subject_record: {
               include: {
+                days: true,
                 teacher: {
                   select: { user_id: true, fname: true, lname: true },
                 },
@@ -1512,19 +1498,17 @@ const classesService = {
       throw forbidden();
     }
 
-    if (classData.class_sched) {
-      try {
-        classData.class_sched = await refreshSignedUrl(classData.class_sched);
-      } catch (error) {
-        console.error(`Error refreshing signed URL for class ${classId}:`, error);
-      }
-    }
-
-    return classData;
+    return {
+      ...classData,
+      subject_records: classData.subject_records.map((entry) => ({
+        ...entry,
+        subject_record: withSchedule(entry.subject_record),
+      })),
+    };
   },
 
   async createClass(classData) {
-    const { created_by, class_sched } = classData;
+    const { created_by } = classData;
     // Route validators accept numeric strings; Prisma needs real integers.
     const gl_id = Number(classData.gl_id);
     const section_id = Number(classData.section_id);
@@ -1584,7 +1568,6 @@ const classesService = {
             created_by,
             syear_start,
             syear_end,
-            class_sched,
             curriculum,
           },
           include: {
@@ -1627,8 +1610,7 @@ const classesService = {
     for (const field of UPDATABLE_CLASS_FIELDS) {
       if (updateData[field] !== undefined) {
         // Route validators accept numeric strings; Prisma needs real integers.
-        data[field] =
-          field === "class_sched" ? updateData[field] : Number(updateData[field]);
+        data[field] = Number(updateData[field]);
       }
     }
 
@@ -1740,35 +1722,6 @@ const classesService = {
     });
   },
 
-  async uploadClassSchedule(classId, file) {
-    const existingClass = await findOrThrow(
-      () => prisma.classList.findUnique({ where: { clist_id: classId } }),
-      "Class not found",
-    );
-
-    return applyFileReplacement({
-      file,
-      previousFileUrl: existingClass.class_sched,
-      targetKey: "teacher_files",
-      logContext: "classes.service",
-      persist: (scheduleUrl) =>
-        prisma.classList.update({
-          where: { clist_id: classId },
-          data: {
-            class_sched: scheduleUrl,
-          },
-          include: {
-            grade_level: true,
-            section: true,
-            adviser: { select: { user_id: true, fname: true, lname: true } },
-            _count: {
-              select: { students: true },
-            },
-          },
-        }),
-    });
-  },
-
   async deleteClass(classId) {
     const classData = await findOrThrow(
       () =>
@@ -1818,7 +1771,7 @@ const classesService = {
   },
 
   async addSubjectToClass(classId, subjectData) {
-    const { time_start, time_end, subject_teacher } = subjectData;
+    const { subject_teacher } = subjectData;
     const subject_id = parseInt(subjectData.subject_id, 10);
 
     const classData = await findOrThrow(
@@ -1873,8 +1826,6 @@ const classesService = {
         data: {
           subject_name,
           subject_id,
-          time_start: createSubjectRecordTime(time_start, DEFAULT_SUBJECT_TIME_START),
-          time_end: createSubjectRecordTime(time_end, DEFAULT_SUBJECT_TIME_END),
           subject_teacher: subject_teacher ?? defaultTeacher,
         },
       });
@@ -1924,6 +1875,7 @@ const classesService = {
       include: {
         subject_record: {
           include: {
+            days: true,
             teacher: { select: { user_id: true, fname: true, lname: true } },
             students: {
               include: { student: true },
@@ -1939,7 +1891,94 @@ const classesService = {
       },
     });
 
-    return subjects.map((s) => s.subject_record);
+    return subjects.map((s) => withSchedule(s.subject_record));
+  },
+
+  // Schedule-only view of a class (no student data) for the people who may open the class.
+  async getClassSchedule(classId, user) {
+    const classData = await findOrThrow(
+      () =>
+        prisma.classList.findUnique({
+          where: { clist_id: classId },
+          include: {
+            grade_level: true,
+            section: true,
+            subject_records: {
+              include: {
+                subject_record: {
+                  include: {
+                    days: true,
+                    teacher: { select: { user_id: true, fname: true, lname: true } },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      "Class not found",
+    );
+
+    if (!isPrivilegedImporter(user) && !canAccessClassRecord(classData, user)) {
+      throw forbidden();
+    }
+
+    return {
+      clist_id: classData.clist_id,
+      grade_level: classData.grade_level.grade_level,
+      section_name: classData.section.section_name,
+      subjects: classData.subject_records.map((entry) => withSchedule(entry.subject_record)),
+    };
+  },
+
+  // Sets when a subject meets. Replaces any earlier schedule; refuses clashes inside the same class.
+  async setSubjectSchedule(srecordId, input) {
+    const schedule = parseSchedule(input);
+
+    // Locked so two simultaneous saves in one class cannot both pass the overlap check.
+    const updated = await withNameLock(prisma, SCHEDULE_LOCK, async (tx) => {
+      const record = await findOrThrow(
+        () =>
+          tx.subjectRecord.findUnique({
+            where: { srecord_id: srecordId },
+            include: {
+              class_lists: {
+                include: {
+                  class_list: {
+                    include: {
+                      subject_records: { include: { subject_record: { include: { days: true } } } },
+                    },
+                  },
+                },
+              },
+            },
+          }),
+        "Subject not found",
+      );
+
+      for (const link of record.class_lists) {
+        for (const sibling of link.class_list.subject_records) {
+          const other = withSchedule(sibling.subject_record);
+          if (other.srecord_id === srecordId || !other.time_start || other.days.length === 0) continue;
+          if (schedulesOverlap(schedule, other)) {
+            throw httpError(
+              409,
+              `This schedule overlaps with ${other.subject_name} (${other.time_start}-${other.time_end} ${other.days.join("")})`,
+            );
+          }
+        }
+      }
+
+      await tx.subjectDay.deleteMany({ where: { srecord_id: srecordId } });
+      await tx.subjectDay.createMany({
+        data: schedule.days.map((days_of_week) => ({ srecord_id: srecordId, days_of_week })),
+      });
+      return tx.subjectRecord.update({
+        where: { srecord_id: srecordId },
+        data: { time_start: toDbTime(schedule.time_start), time_end: toDbTime(schedule.time_end) },
+        include: { days: true, teacher: { select: { user_id: true, fname: true, lname: true } } },
+      });
+    });
+    return withSchedule(updated);
   },
 
   async assignTeacherToSubject(subjectId, teacherId) {
@@ -2218,6 +2257,7 @@ const classesService = {
         skip,
         take,
         include: {
+          days: true,
           teacher: { select: { user_id: true, fname: true, lname: true } },
           class_lists: {
             include: {
@@ -2236,7 +2276,7 @@ const classesService = {
     ]);
 
     return {
-      subjects,
+      subjects: subjects.map(withSchedule),
       pagination: {
         total,
         page: parseInt(page),
