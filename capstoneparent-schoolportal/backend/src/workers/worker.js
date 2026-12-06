@@ -1,5 +1,12 @@
 // Standalone background worker: `npm run worker`. Reads durable jobs from pgmq and runs them.
 // Email and file queues have their own runner, so slow file jobs never delay emails.
+const path = require("path");
+const dotenv = require("dotenv");
+
+// Match server.js (backend/.env) and fall back to root .env for local runs; platform env vars win.
+dotenv.config({ path: path.resolve(__dirname, "../../.env") });
+dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
+
 const prisma = require("../config/database");
 const queue = require("../services/queue.service");
 const { createQueueRunner } = require("./runner");
