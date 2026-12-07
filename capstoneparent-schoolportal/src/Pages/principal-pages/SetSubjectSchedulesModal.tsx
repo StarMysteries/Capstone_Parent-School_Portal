@@ -407,7 +407,7 @@ const Body = ({ onClose, subjects, breaks, onSave }: Omit<Props, "isOpen">) => {
               aria-live="polite"
               className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-gray-800 px-3 py-1 text-xs font-semibold text-white"
             >
-              Scroll down to see the rest of the modal &darr;
+              Scroll down to see the rest &darr;
             </span>
           </>
         ) : null}
