@@ -190,8 +190,7 @@ const Body = ({ onClose, subjects, breaks, onSave }: Omit<Props, 'isOpen'>) => {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
-        <div className="flex min-h-0 flex-col gap-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
           <section
             aria-label="Breaks"
             className="space-y-2 rounded-lg border-2 border-amber-300 bg-amber-50 p-3"
@@ -199,6 +198,7 @@ const Body = ({ onClose, subjects, breaks, onSave }: Omit<Props, 'isOpen'>) => {
             <h3 className="font-bold text-gray-900">
               Breaks <span className="text-sm font-normal text-gray-600">(Monday to Friday, leave blank for none)</span>
             </h3>
+            <div className="grid gap-2 md:grid-cols-2">
             {BREAK_KINDS.map((kind) => {
               const d = breakDrafts[kind];
               const msg = breakError(kind);
@@ -231,17 +231,17 @@ const Body = ({ onClose, subjects, breaks, onSave }: Omit<Props, 'isOpen'>) => {
                 </div>
               );
             })}
+            </div>
           </section>
 
-          <section aria-label="Schedule preview" className="flex min-h-0 flex-col gap-2">
+          <section aria-label="Schedule preview" className="flex min-h-48 flex-1 basis-0 flex-col gap-2">
             <h3 className="font-bold text-gray-900">Preview</h3>
-            <div className="min-h-0 overflow-auto lg:max-h-[calc(90vh-26rem)]">
+            <div className="min-h-0 flex-1 overflow-auto">
               <ClassScheduleTable subjects={preview} breaks={previewBreaks} />
             </div>
           </section>
-        </div>
 
-        <section aria-label="Subject schedules" className="flex min-h-0 flex-col gap-2">
+        <section aria-label="Subject schedules" className="flex min-h-48 flex-1 basis-0 flex-col gap-2">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="font-bold text-gray-900">Subjects</h3>
             {moreBelow ? (
@@ -250,13 +250,13 @@ const Body = ({ onClose, subjects, breaks, onSave }: Omit<Props, 'isOpen'>) => {
               </span>
             ) : null}
           </div>
-          <div className="relative">
+          <div className="relative min-h-0 flex-1">
             <div
               ref={listRef}
               onScroll={measure}
               tabIndex={0}
               aria-label="Subjects list"
-              className="max-h-[calc(90vh-17rem)] overflow-y-scroll rounded-lg pr-2 [scrollbar-color:#6b7280_#e5e7eb] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-500 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-track]:bg-gray-200"
+              className="h-full overflow-y-scroll rounded-lg pr-2 [scrollbar-color:#6b7280_#e5e7eb] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-500 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-track]:bg-gray-200"
             >
               <div ref={listContentRef} className="space-y-2">
             {rows.map((s) => {
@@ -365,7 +365,7 @@ export const SetSubjectSchedulesModal = ({ isOpen, onClose, ...rest }: Props) =>
       isOpen={isOpen}
       onClose={onClose}
       title="Set Subject Schedules"
-      contentClassName="max-w-6xl flex flex-col lg:overflow-hidden"
+      contentClassName="flex h-[92dvh] max-w-6xl flex-col overflow-hidden"
       bodyClassName="flex min-h-0 flex-1 flex-col pb-4"
       isLoading={busy}
     >

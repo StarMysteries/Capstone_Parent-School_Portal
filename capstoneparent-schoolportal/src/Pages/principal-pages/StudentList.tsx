@@ -38,7 +38,7 @@ export const StudentList = ({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
+    <div className="flex-1 p-4 md:p-6 space-y-4 overflow-y-auto h-full">
       <div className="flex flex-col gap-4">
         {/* Back Button & Search */}
         <div className="flex gap-3 items-center flex-wrap">
@@ -107,8 +107,8 @@ export const StudentList = ({
       </div>
 
       {/* Students Table */}
-      <div className="flex min-h-40 flex-1 flex-col bg-white rounded-lg overflow-hidden border border-gray-200">
-        <div className="min-h-0 flex-1 overflow-auto">
+      <div className="bg-white rounded-lg overflow-y-auto border border-gray-200">
+        <div className="max-h-[calc(100vh-250px)] overflow-x-auto overflow-y-auto">
           <table className="w-full min-w-[600px]">
             <thead className="bg-gray-100">
               <tr>
