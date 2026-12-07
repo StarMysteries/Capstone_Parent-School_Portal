@@ -24,7 +24,7 @@ const TEMPLATES = {
     expect: { "Grades Template": "LRN Number", Attendance: "LRN Number" },
   },
   attendance: {
-    envPath: "SUPABASE_ATTENDANCE_TEMPLATE_PATH",
+    envPath: "SUPABASE_ADVISER_ATTENDANCE_TEMPLATE_PATH",
     defaultPath: "class-adviser/ClassAdviser_Attendance_Template.xlsx",
     file: "ClassAdviser_Attendance_Template.xlsx",
     expect: { Attendance: "LRN Number" },
