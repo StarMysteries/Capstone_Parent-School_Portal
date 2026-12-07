@@ -9,7 +9,7 @@ import type {
   PaginatedResponse,
 } from '@/Pages/principal-pages/types';
 import { apiFetch, bearerHeaders } from '@/lib/api/base';
-import type { DayCode } from '@/lib/subjectSchedule';
+import type { ClassBreak, DayCode } from '@/lib/subjectSchedule';
 
 const API_BASE_URL = '';
 
@@ -328,6 +328,34 @@ export const setSubjectSchedule = async (
     ...(quiet ? { skipErrorFeedback: true, skipSuccessFeedback: true } : { successMessage: 'Schedule saved successfully.' }),
     body: JSON.stringify(schedule),
   });
+};
+
+/** Replaces all breaks of a class (empty array clears them). */
+export const setClassBreaks = async (classId: number, breaks: ClassBreak[]): Promise<void> => {
+  await apiFetch<void>(`/classes/${classId}/breaks`, {
+    method: 'PUT',
+    headers: { ...bearerHeaders(), 'Content-Type': 'application/json' },
+    skipErrorFeedback: true,
+    skipSuccessFeedback: true,
+    body: JSON.stringify({ breaks }),
+  });
+};
+
+export interface TeacherConflict {
+  class_label: string;
+  subject_name: string;
+  time_start: string;
+  time_end: string;
+  days: DayCode[];
+}
+
+/** Teachers (by user_id) whose schedule overlaps this subject's, same school year only. */
+export const getTeacherConflicts = async (subjectId: number): Promise<Record<string, TeacherConflict>> => {
+  const res = await apiFetch<{ data: Record<string, TeacherConflict> }>(
+    `/classes/subjects/${subjectId}/teacher-conflicts`,
+    { headers: bearerHeaders(), skipErrorFeedback: true },
+  );
+  return res.data;
 };
 
 export const deleteClass = async (classId: number): Promise<void> => {

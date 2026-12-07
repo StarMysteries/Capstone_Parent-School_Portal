@@ -997,6 +997,33 @@ const classesController = {
     }
   },
 
+  async setClassBreaks(req, res, next) {
+    try {
+      const breaks = await classesService.setClassBreaks(parseInt(req.params.id, 10), req.body);
+      res.status(200).json({ message: "Breaks saved successfully", data: breaks });
+    } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
+      if (error.message === "Class not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
+  async getTeacherConflicts(req, res, next) {
+    try {
+      const data = await classesService.getTeacherConflicts(parseInt(req.params.subjectId, 10));
+      res.status(200).json({ data });
+    } catch (error) {
+      if (error.message === "Subject not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
   async getClassSchedule(req, res, next) {
     try {
       const schedule = await classesService.getClassSchedule(parseInt(req.params.id, 10), req.user);

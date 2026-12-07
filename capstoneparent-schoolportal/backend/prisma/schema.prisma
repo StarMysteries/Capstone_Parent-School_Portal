@@ -310,6 +310,7 @@ model ClassList {
   syear_end       Int
   students        ClassListStudent[]
   subject_records ClassListSubjectRecord[]
+  breaks          ClassBreak[]
   adviser         User                     @relation("adviser", fields: [class_adviser], references: [user_id])
   creator         User?                    @relation("ClassCreator", fields: [created_by], references: [user_id])
   grade_level     GradeLevel               @relation(fields: [gl_id], references: [gl_id])
@@ -323,6 +324,23 @@ model ClassList {
   @@index([created_by])
   @@index([syear_start])
   @@map("class_lists")
+}
+
+enum BreakKind {
+  RECESS
+  LUNCH
+}
+
+model ClassBreak {
+  break_id   Int       @id @default(autoincrement())
+  clist_id   Int
+  kind       BreakKind
+  time_start DateTime  @db.Time(6)
+  time_end   DateTime  @db.Time(6)
+  class_list ClassList @relation(fields: [clist_id], references: [clist_id], onDelete: Cascade)
+
+  @@unique([clist_id, kind])
+  @@map("class_breaks")
 }
 
 model ClassListStudent {

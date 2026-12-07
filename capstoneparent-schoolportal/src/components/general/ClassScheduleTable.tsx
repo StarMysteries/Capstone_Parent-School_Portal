@@ -1,10 +1,11 @@
 import {
+  BREAK_LABELS,
   DAYS,
   DAY_NAMES,
-  compareBySchedule,
   formatSchedule,
   formatTime,
   hasSchedule,
+  type ClassBreak,
   type SubjectSchedule,
 } from "@/lib/subjectSchedule";
 
@@ -18,15 +19,28 @@ export interface ScheduledSubject extends SubjectSchedule {
  * Weekly timetable: one row per time slot, one column per weekday, subjects in the cells
  * they meet. Subjects without a complete schedule are listed underneath.
  */
-export const ClassScheduleTable = ({ subjects }: { subjects: ScheduledSubject[] }) => {
+export const ClassScheduleTable = ({
+  subjects,
+  breaks = [],
+}: {
+  subjects: ScheduledSubject[];
+  /** Recess/lunch, shown as shaded rows across Monday to Friday. */
+  breaks?: ClassBreak[];
+}) => {
   const scheduled = subjects.filter(hasSchedule);
   const unscheduled = subjects
     .filter((s) => !hasSchedule(s))
     .sort((a, b) => a.subject_name.localeCompare(b.subject_name));
 
-  const slots = [...new Map(scheduled.map((s) => [`${s.time_start}-${s.time_end}`, s])).values()]
-    .sort((a, b) => compareBySchedule({ ...a, name: "" }, { ...b, name: "" }))
-    .map((s) => ({ start: s.time_start!, end: s.time_end! }));
+  const subjectSlots = [...new Map(scheduled.map((s) => [`${s.time_start}-${s.time_end}`, s])).values()].map((s) => ({
+    start: s.time_start!,
+    end: s.time_end!,
+    kind: null as ClassBreak["kind"] | null,
+  }));
+  const slots = [
+    ...subjectSlots,
+    ...breaks.map((b) => ({ start: b.time_start, end: b.time_end, kind: b.kind as ClassBreak["kind"] | null })),
+  ].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 
   if (subjects.length === 0) {
     return <p className="py-10 text-center italic text-gray-500">This class has no subjects yet.</p>;
@@ -34,7 +48,7 @@ export const ClassScheduleTable = ({ subjects }: { subjects: ScheduledSubject[] 
 
   return (
     <div className="space-y-4">
-      {scheduled.length > 0 ? (
+      {slots.length > 0 ? (
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
           <table className="w-full table-fixed text-sm">
             <thead className="bg-gray-100">
@@ -53,11 +67,22 @@ export const ClassScheduleTable = ({ subjects }: { subjects: ScheduledSubject[] 
             </thead>
             <tbody>
               {slots.map((slot) => (
-                <tr key={`${slot.start}-${slot.end}`} className="border-t border-gray-200">
+                <tr key={`${slot.kind ?? "subject"}-${slot.start}-${slot.end}`} className="border-t border-gray-200">
                   <td className="whitespace-nowrap px-3 py-2 font-semibold text-gray-900">
                     {formatTime(slot.start)}-{formatTime(slot.end)}
                   </td>
-                  {DAYS.map((day) => {
+                  {slot.kind ? (
+                    <>
+                      <td
+                        colSpan={5}
+                        className="bg-amber-100 px-2 py-2 text-center font-bold uppercase tracking-wider text-amber-900"
+                      >
+                        {BREAK_LABELS[slot.kind]}
+                      </td>
+                      <td className="bg-amber-50" />
+                    </>
+                  ) : (
+                    DAYS.map((day) => {
                     const here = scheduled.filter(
                       (s) => s.time_start === slot.start && s.time_end === slot.end && s.days.includes(day),
                     );
@@ -79,7 +104,7 @@ export const ClassScheduleTable = ({ subjects }: { subjects: ScheduledSubject[] 
                         ))}
                       </td>
                     );
-                  })}
+                  }))}
                 </tr>
               ))}
             </tbody>

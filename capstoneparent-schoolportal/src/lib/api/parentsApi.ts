@@ -102,6 +102,7 @@ export interface ChildAttendanceRow {
 }
 
 export interface ChildSchedule {
+  breaks?: { kind: "RECESS" | "LUNCH"; time_start: string; time_end: string }[];
   section?: { section_name?: string };
   subject_records?: { subject_record: ScheduledSubject }[];
 }

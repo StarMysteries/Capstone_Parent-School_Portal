@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Search, UserPlus, X, ArrowLeft, Trash2, CalendarClock } from 'lucide-react';
@@ -14,11 +14,23 @@ import {
   type ScheduleSaver,
 } from '@/Pages/principal-pages/SetSubjectSchedulesModal';
 import type { ClassItem, SubjectItem, TeacherItem } from '@/Pages/principal-pages/types';
+import { getTeacherConflicts, type TeacherConflict } from '@/Pages/principal-pages/services/api';
 import {
+  DAYS,
   compareBySchedule,
   formatSchedule,
+  formatTime,
   hasSchedule,
+  type ClassBreak,
 } from '@/lib/subjectSchedule';
+
+const SET_SCHEDULE_FIRST = 'Set the subject schedule before assigning a teacher.';
+
+/** Server exempts classes whose adviser teaches every subject (Kindergarten to Grade 2). */
+const isSelfContained = (grade: string) => /^(kindergarten|grade\s*[12])$/i.test(grade.trim());
+
+const conflictLabel = (c: TeacherConflict) =>
+  `Conflict: ${c.class_label} - ${c.subject_name} (${formatTime(c.time_start)}-${formatTime(c.time_end)} ${DAYS.filter((d) => c.days.includes(d)).join('')})`;
 
 interface SubjectsProps {
   selectedClass: ClassItem;
@@ -30,6 +42,7 @@ interface SubjectsProps {
   onAssignTeacher: (subject: SubjectItem, teacherId: number) => Promise<boolean>;
   onAssignAdviser: (teacherId: number) => Promise<boolean>;
   onDeleteClass: () => void;
+  breaks: ClassBreak[];
   onSaveSchedules: ScheduleSaver;
 }
 
@@ -43,6 +56,7 @@ export const Subjects = ({
   onAssignTeacher,
   onAssignAdviser,
   onDeleteClass,
+  breaks,
   onSaveSchedules,
 }: SubjectsProps) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,6 +76,28 @@ export const Subjects = ({
   const [teacherSearchQuery, setTeacherSearchQuery] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherItem | null>(null);
 
+
+  // Teachers (by user id) who already teach at this subject's time; set while the picker is open.
+  const [conflicts, setConflicts] = useState<Record<string, TeacherConflict>>({});
+  const subjectIdForConflicts = isAssignTeacherModalOpen ? selectedSubjectForTeacher?.id : undefined;
+  useEffect(() => {
+    if (subjectIdForConflicts === undefined) return;
+    let cancelled = false;
+    getTeacherConflicts(subjectIdForConflicts)
+      .then((data) => {
+        if (!cancelled) setConflicts(data);
+      })
+      .catch(() => {
+        if (!cancelled) setConflicts({});
+      });
+    return () => {
+      cancelled = true;
+      setConflicts({});
+    };
+  }, [subjectIdForConflicts]);
+
+  const needsScheduleFirst = (subject: SubjectItem) =>
+    !hasSchedule(subject) && !isSelfContained(subject.grade);
 
   const filteredSubjects = subjects
     .filter((subject) => subject.name.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -226,11 +262,21 @@ export const Subjects = ({
                       </td>
                       <td className="px-6 py-2 text-center">{subject.teacher_name || '-'}</td>
                       <td className="px-6 py-2">
-                        <div className="flex justify-center gap-2">
+                        <div className="flex items-center justify-center gap-2">
+                          {needsScheduleFirst(subject) ? (
+                            <span
+                              title={SET_SCHEDULE_FIRST}
+                              className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
+                            >
+                              Set schedule first
+                            </span>
+                          ) : null}
                           <button
                             onClick={() => handleOpenAssignTeacher(subject)}
-                            className="rounded-full p-2 transition-colors hover:bg-gray-100"
-                            title="Assign Teacher"
+                            disabled={needsScheduleFirst(subject)}
+                            className="rounded-full p-2 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                            title={needsScheduleFirst(subject) ? SET_SCHEDULE_FIRST : 'Assign Teacher'}
+                            aria-label={needsScheduleFirst(subject) ? SET_SCHEDULE_FIRST : `Assign teacher to ${subject.name}`}
                           >
                             <UserPlus className="h-5 w-5 text-gray-600" />
                           </button>
@@ -340,6 +386,7 @@ export const Subjects = ({
         isOpen={isScheduleModalOpen}
         onClose={() => setIsScheduleModalOpen(false)}
         subjects={subjects}
+        breaks={breaks}
         onSave={onSaveSchedules}
       />
 
@@ -409,15 +456,23 @@ export const Subjects = ({
                   <div className="p-4 text-center text-gray-500">Loading teachers...</div>
                 ) : filteredSubjectTeachers.length > 0 ? (
                   <div className="divide-y divide-gray-200">
-                    {filteredSubjectTeachers.map((teacher, index) => (
-                      <button
-                        key={buildTeacherListKey(teacher.id, index)}
-                        onClick={() => setSelectedTeacher(teacher)}
-                        className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50"
-                      >
-                        <span className="text-gray-900">{teacher.name}</span>
-                      </button>
-                    ))}
+                    {filteredSubjectTeachers.map((teacher, index) => {
+                      const conflict = conflicts[String(teacher.id)];
+                      return (
+                        <button
+                          key={buildTeacherListKey(teacher.id, index)}
+                          onClick={() => setSelectedTeacher(teacher)}
+                          disabled={!!conflict}
+                          title={conflict ? conflictLabel(conflict) : undefined}
+                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:hover:bg-gray-100"
+                        >
+                          <span className={conflict ? 'text-gray-500' : 'text-gray-900'}>{teacher.name}</span>
+                          {conflict ? (
+                            <span className="block text-sm font-semibold text-red-600">{conflictLabel(conflict)}</span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="p-4 text-center text-gray-500">No teachers found</div>

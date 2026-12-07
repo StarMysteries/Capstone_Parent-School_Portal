@@ -1,5 +1,6 @@
 import { curriculumsApi, type Curriculum } from '@/lib/api/curriculumsApi';
-import type { DayCode } from '@/lib/subjectSchedule';
+import type { ClassBreak, DayCode } from '@/lib/subjectSchedule';
+import { getClassBreaks } from '@/lib/api/classBreaks';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { REFERENCE_STALE_MS } from '@/lib/queryClient';
@@ -34,6 +35,7 @@ import {
   fetchClasses,
   removeStudentFromClass,
   setSubjectSchedule,
+  setClassBreaks,
   updateClass,
 } from '@/Pages/principal-pages/services/api';
 import type { ClassItem, SubjectItem, Student } from '@/Pages/principal-pages/types';
@@ -49,6 +51,7 @@ import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 
 const MAX_SCHOOL_YEAR = 9998;
 const EMPTY_CLASSES: ClassItem[] = [];
+const EMPTY_BREAKS: ClassBreak[] = [];
 const EMPTY_CURRICULUMS: Curriculum[] = [];
 
 /** Start-year combobox: dropdown of current..current+10, manual typing allowed. */
@@ -229,6 +232,14 @@ export const ManageClassLists = () => {
     reloadSubjects,
     reloadSections,
   } = useClassData();
+
+  const selectedClassId = selectedClass?.id;
+  const { data: classBreaks = EMPTY_BREAKS, error: breaksError } = useQuery({
+    queryKey: schoolKeys.principal.classBreaks(selectedClassId ?? 0),
+    queryFn: () => getClassBreaks(selectedClassId!),
+    enabled: selectedClassId !== undefined,
+  });
+  useQueryErrorFeedback(breaksError, 'Failed to load recess and lunch');
 
   // The class list is paginated, so load every class to know which advisers are taken.
   const { data: allClasses = EMPTY_CLASSES, error: allClassesError } = useQuery({
@@ -722,26 +733,35 @@ export const ManageClassLists = () => {
     }
   };
 
-  // Saves every changed subject; throws so the schedule modal stays open and shows the message.
-  // A save can clash with a subject that is about to move, so failed ones retry while others make progress.
+  // Saves every changed subject and the breaks; throws so the schedule modal stays open and shows the message.
+  // A save can clash with an item that is about to move (a subject or a break), so failed ones retry
+  // while others make progress; only a full pass with no progress is reported as an error.
   const handleSaveSchedules = async (
     changes: { subject: SubjectItem; schedule: { time_start: string; time_end: string; days: DayCode[] } }[],
+    breaks: ClassBreak[] | null,
   ) => {
-    let pending = changes;
+    type Task = { label: string; run: () => Promise<void> };
+    let pending: Task[] = changes.map((c) => ({
+      label: c.subject.name,
+      run: () => setSubjectSchedule(c.subject.id, c.schedule, true),
+    }));
+    if (breaks && selectedClass) {
+      pending.push({ label: 'Recess/Lunch', run: () => setClassBreaks(selectedClass.id, breaks) });
+    }
     try {
       while (pending.length > 0) {
-        const failed: typeof changes = [];
+        const failed: Task[] = [];
         let lastError: unknown;
-        for (const change of pending) {
+        for (const task of pending) {
           try {
-            await setSubjectSchedule(change.subject.id, change.schedule, true);
+            await task.run();
           } catch (error) {
             lastError = error;
-            failed.push(change);
+            failed.push(task);
           }
         }
         if (failed.length === pending.length) {
-          const names = failed.map((c) => c.subject.name).join(', ');
+          const names = failed.map((t) => t.label).join(', ');
           const reason = lastError instanceof Error ? lastError.message : 'Request failed.';
           throw new Error(`Could not save: ${names}. ${reason}`);
         }
@@ -749,7 +769,10 @@ export const ManageClassLists = () => {
       }
       showSuccess('Schedules saved successfully.');
     } finally {
-      await reloadSubjects();
+      await Promise.all([
+        reloadSubjects(),
+        queryClient.invalidateQueries({ queryKey: schoolKeys.principal.classBreaks(selectedClass?.id ?? 0) }),
+      ]);
     }
   };
 
@@ -1000,6 +1023,7 @@ export const ManageClassLists = () => {
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
                     onDeleteClass={() => setIsDeleteClassConfirmOpen(true)}
+                    breaks={classBreaks}
                     onSaveSchedules={handleSaveSchedules}
                   />
                 </TabsContent>

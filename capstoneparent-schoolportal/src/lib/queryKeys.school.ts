@@ -29,6 +29,7 @@ export const schoolKeys = {
   principal: {
     classes: (p: { page: number; limit: number }) => ["classes", "principal", p] as const,
     allClasses: () => ["classes", "principal-all"] as const,
+    classBreaks: (classId: number) => ["classes", "principal", "breaks", classId] as const,
     subjects: (p: { page: number; limit: number }) => ["subjects", "principal", p] as const,
     students: (p: { page: number; limit: number; classId?: number }) =>
       ["students", "principal", p] as const,

@@ -112,6 +112,7 @@ export const ClassSchedule = () => {
               subjects={(schedule?.subject_records ?? []).map(
                 (entry: { subject_record: ScheduledSubject }) => entry.subject_record,
               )}
+              breaks={schedule?.breaks}
             />
           )}
         </section>

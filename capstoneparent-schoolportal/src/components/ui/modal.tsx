@@ -8,11 +8,13 @@ interface ModalProps {
 	title: string;
 	children: React.ReactNode;
 	contentClassName?: string;
+	/** Extra classes for the body wrapper (the area below the title). */
+	bodyClassName?: string;
 	/** While true (async action running) backdrop click, Escape and the X button do not close the modal. */
 	isLoading?: boolean;
 }
 
-export const Modal = ({ isOpen, onClose, title, children, contentClassName, isLoading = false }: ModalProps) => {
+export const Modal = ({ isOpen, onClose, title, children, contentClassName, bodyClassName, isLoading = false }: ModalProps) => {
 	const titleId = useId();
 
 	useEffect(() => {
@@ -66,7 +68,7 @@ export const Modal = ({ isOpen, onClose, title, children, contentClassName, isLo
 					</div>
 				)}
 
-				<div className={cn(title ? "px-6 pb-6" : "")}>{children}</div>
+				<div className={cn(title ? "px-6 pb-6" : "", bodyClassName)}>{children}</div>
 			</div>
 		</div>
 	);

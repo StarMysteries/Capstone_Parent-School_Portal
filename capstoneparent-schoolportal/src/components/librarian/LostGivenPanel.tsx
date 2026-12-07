@@ -75,7 +75,7 @@ export const LostGivenPanel = () => {
     : "";
   const messages: Partial<Record<MaterialStatus, string>> = {
     LOST: `Mark ${label} as lost? It can no longer be borrowed.`,
-    GIVEN: `Mark ${label} as given away (donated)? It can no longer be borrowed.`,
+    GIVEN: `Mark ${label} as given away (donated)? It cannot be put back into circulation.`,
     AVAILABLE: `Mark ${label} as found? It becomes available and can be borrowed again.`,
   };
 

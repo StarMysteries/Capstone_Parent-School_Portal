@@ -199,6 +199,25 @@ router.put('/subjects/:subjectId/schedule',
   classesController.setSubjectSchedule
 );
 
+// Teachers who would clash with this subject's schedule, keyed by user_id
+router.get('/subjects/:subjectId/teacher-conflicts',
+  authorize('Teacher', 'Admin', 'Principal'),
+  param('subjectId').isInt({ min: 1, max: 2147483647 }),
+  validate,
+  classesController.getTeacherConflicts
+);
+
+// Replace a class's recess/lunch breaks
+router.put('/:id/breaks',
+  authorize('Admin', 'Principal'),
+  [
+    param('id').isInt({ min: 1, max: 2147483647 }),
+    body('breaks').isArray({ max: 2 })
+  ],
+  validate,
+  classesController.setClassBreaks
+);
+
 // Schedule of a class (subjects with time and days)
 router.get('/:id/schedule',
   authorize('Teacher', 'Admin', 'Principal'),

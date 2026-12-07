@@ -9,22 +9,30 @@ import {
 } from "@/components/ui/dialog";
 import { apiFetch, bearerHeaders } from "@/lib/api/base";
 import { ClassScheduleTable, type ScheduledSubject } from "@/components/general/ClassScheduleTable";
+import { getClassBreaks } from "@/lib/api/classBreaks";
+import type { ClassBreak } from "@/lib/subjectSchedule";
 
 // Mounted only while the dialog is open, so every opening starts with a fresh load.
 const ScheduleBody = ({ classId }: { classId?: number }) => {
   const [subjects, setSubjects] = useState<ScheduledSubject[]>([]);
+  const [breaks, setBreaks] = useState<ClassBreak[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(classId));
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!classId) return;
     let cancelled = false;
-    apiFetch<{ data: { subjects: ScheduledSubject[] } }>(`/classes/${classId}/schedule`, {
-      headers: bearerHeaders(),
-      skipErrorFeedback: true,
-    })
-      .then((res) => {
-        if (!cancelled) setSubjects(res.data.subjects);
+    Promise.all([
+      apiFetch<{ data: { subjects: ScheduledSubject[] } }>(`/classes/${classId}/schedule`, {
+        headers: bearerHeaders(),
+        skipErrorFeedback: true,
+      }),
+      getClassBreaks(classId).catch(() => [] as ClassBreak[]),
+    ])
+      .then(([res, classBreaks]) => {
+        if (cancelled) return;
+        setSubjects(res.data.subjects);
+        setBreaks(classBreaks);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load the class schedule");
@@ -51,7 +59,7 @@ const ScheduleBody = ({ classId }: { classId?: number }) => {
       </p>
     );
   }
-  return <ClassScheduleTable subjects={subjects} />;
+  return <ClassScheduleTable subjects={subjects} breaks={breaks} />;
 };
 
 interface ViewScheduleModalProps {
