@@ -80,7 +80,7 @@ export const Navbar = () => {
             <Link to="/homepage" className="relative h-14 w-14 sm:h-16 sm:w-16 cursor-pointer hover:opacity-80 transition-opacity">
               <img
                 src="/Logo.png"
-                alt="Bayog Elementary National School Logo"
+                alt="Pagsabungan Elementary School"
                 className="object-contain"
               />
             </Link>
@@ -147,7 +147,7 @@ export const Navbar = () => {
               <Link to="/homepage" className="relative h-12 w-12 cursor-pointer hover:opacity-80 transition-opacity">
                 <img
                   src="/Logo.png"
-                  alt="Bayog Elementary National School Logo"
+                  alt="Pagsabungan Elementary School"
                   className="object-contain"
                 />
               </Link>

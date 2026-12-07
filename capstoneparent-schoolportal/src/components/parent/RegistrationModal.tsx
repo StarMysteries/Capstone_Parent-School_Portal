@@ -179,16 +179,16 @@ export const ApplyRegistrationModal = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
-      <div className="w-full max-w-3xl max-h-[90vh] rounded-xl p-6 sm:p-10 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
-        <div className="flex items-start justify-between mb-8">
-          <h2 className="text-3xl sm:text-4xl font-bold text-black font-sans leading-tight">Apply for child records</h2>
+      <div className="w-full max-w-3xl max-h-[92dvh] rounded-xl p-4 sm:p-10 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
+        <div className="flex items-start justify-between gap-2 mb-8">
+          <h2 className="text-2xl sm:text-4xl font-bold text-black font-sans leading-tight">Apply for child records</h2>
           <button
             type="button"
             onClick={() => {
               resetSearch();
               onClose();
             }}
-            className="text-red-600 transition-colors hover:text-red-700 shrink-0 pt-1"
+            className="inline-flex h-11 w-11 items-center justify-center text-red-600 transition-colors hover:text-red-700 shrink-0 sm:pt-1"
             aria-label="Close registration modal"
           >
             <X className="h-8 w-8 sm:h-10 sm:w-10" />
@@ -196,7 +196,7 @@ export const ApplyRegistrationModal = ({
         </div>
 
         {!foundStudent ? (
-          <div className="space-y-6 py-4 flex flex-col items-center min-h-[400px] justify-center">
+          <div className="space-y-6 py-4 flex flex-col items-center sm:min-h-[400px] justify-center">
             <h3 className="mb-4 text-2xl font-bold text-black">Enter Student LRN</h3>
             <div className="w-full max-w-lg relative text-left">
               <div
@@ -217,7 +217,7 @@ export const ApplyRegistrationModal = ({
                   onFocus={() => {
                     if (results.length > 0) setShowDropdown(true);
                   }}
-                  className="w-full rounded-2xl border-2 border-gray-300 hover:border-gray-400 bg-white pl-14 pr-6 py-4 text-xl focus:border-gray-900 focus:outline-none placeholder:text-gray-400 transition-colors"
+                  className="w-full rounded-2xl border-2 border-gray-300 hover:border-gray-400 bg-white pl-12 sm:pl-14 pr-6 py-3 sm:py-4 text-base sm:text-xl focus:border-gray-900 focus:outline-none placeholder:text-gray-400 transition-colors"
                 />
                 {isSearching && (
                   <span className="absolute right-5 top-1/2 -translate-y-1/2 text-sm text-gray-400 animate-pulse select-none">
@@ -282,13 +282,13 @@ export const ApplyRegistrationModal = ({
           <>
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 mb-8">
               <span className="text-xl sm:text-2xl text-black">Student name:</span>
-              <div className="bg-white px-4 py-1 font-bold text-lg sm:text-xl min-w-[200px] text-left text-black shadow-sm">
+              <div className="bg-white px-4 py-1 font-bold text-lg sm:text-xl w-full sm:w-auto sm:min-w-[200px] break-words text-left text-black shadow-sm">
                 {foundStudent.fname} {foundStudent.lname}
               </div>
               <button
                 type="button"
                 onClick={resetSearch}
-                className="px-4 py-2 text-sm font-bold text-white rounded shadow-sm transition-colors bg-blue-600 hover:bg-blue-700 ml-0 sm:ml-2"
+                className="min-h-11 px-4 py-2 text-sm font-bold text-white rounded shadow-sm transition-colors bg-blue-600 hover:bg-blue-700 ml-0 sm:ml-2"
               >
                 Change Student
               </button>
@@ -333,7 +333,7 @@ export const ApplyRegistrationModal = ({
                     }
                     onSetUploadTarget(target);
                   }}
-                  className="flex items-center justify-between cursor-pointer px-4 py-2 font-bold mb-2 text-black shadow-sm"
+                  className="flex items-center justify-between cursor-pointer min-h-11 px-4 py-2 font-bold mb-2 text-black shadow-sm"
                   style={{ backgroundColor: "var(--navbar-bg)" }}
                 >
                   <span className="text-lg">File Upload</span>
@@ -349,25 +349,25 @@ export const ApplyRegistrationModal = ({
 
                 <div className="space-y-1">
                   {pendingUploads.parentBirthCertificate && (
-                    <div className="flex justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
-                      <span className="text-sm text-black truncate pr-2">{pendingUploads.parentBirthCertificate.name}</span>
-                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("parentBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
+                    <div className="flex min-w-0 justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
+                      <span className="text-sm text-black truncate min-w-0 pr-2">{pendingUploads.parentBirthCertificate.name}</span>
+                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("parentBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0 p-2">
                         <Trash2 className="w-5 h-5" />
                       </button>
                     </div>
                   )}
                   {pendingUploads.governmentId && (
-                    <div className="flex justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
-                      <span className="text-sm text-black truncate pr-2">{pendingUploads.governmentId.name}</span>
-                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("governmentId")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
+                    <div className="flex min-w-0 justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
+                      <span className="text-sm text-black truncate min-w-0 pr-2">{pendingUploads.governmentId.name}</span>
+                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("governmentId")} className="text-[#F87171] hover:text-[#EF4444] shrink-0 p-2">
                         <Trash2 className="w-5 h-5" />
                       </button>
                     </div>
                   )}
                   {pendingUploads.childBirthCertificate && (
-                    <div className="flex justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
-                      <span className="text-sm text-black truncate pr-2">{pendingUploads.childBirthCertificate.name}</span>
-                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("childBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0">
+                    <div className="flex min-w-0 justify-between items-center bg-white/70 px-2 py-1 shadow-sm">
+                      <span className="text-sm text-black truncate min-w-0 pr-2">{pendingUploads.childBirthCertificate.name}</span>
+                      <button aria-label="Remove" type="button" onClick={() => onRemovePendingFile("childBirthCertificate")} className="text-[#F87171] hover:text-[#EF4444] shrink-0 p-2">
                         <Trash2 className="w-5 h-5" />
                       </button>
                     </div>
@@ -376,7 +376,7 @@ export const ApplyRegistrationModal = ({
               </div>
             </div>
 
-            <div className="flex flex-col items-center mt-12 mb-4">
+            <div className="flex flex-col items-center mt-8 sm:mt-12 mb-4">
               {validationError && (
                 <div className="mb-4">
                   <FormInputError message={validationError} />
@@ -386,7 +386,7 @@ export const ApplyRegistrationModal = ({
                 type="button"
                 onClick={handleSubmitClick}
                 disabled={isSubmitting}
-                className="px-12 py-3 text-xl font-bold text-white rounded-full disabled:opacity-50 disabled:cursor-not-allowed shadow-md flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-6 sm:px-12 py-3 text-lg sm:text-xl font-bold text-white rounded-full disabled:opacity-50 disabled:cursor-not-allowed shadow-md flex items-center justify-center gap-2"
                 style={{ backgroundColor: "var(--button-green)" }}
               >
                 {isSubmitting ? (

@@ -37,7 +37,7 @@ export const PrivacyPolicyModal = () => {
             <div className="relative h-14 w-14 shrink-0">
                <img
                  src="/Logo.png"
-                 alt="Bayog Elementary National School Logo"
+                 alt="Pagsabungan Elementary School"
                  className="object-contain h-full w-full"
                />
             </div>

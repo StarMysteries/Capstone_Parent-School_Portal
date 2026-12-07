@@ -42,7 +42,7 @@ const formatCurrentDateTime = (date: Date) => {
   return `${valueByType.weekday}, ${valueByType.month} ${valueByType.day}, ${valueByType.year}, ${valueByType.hour}:${valueByType.minute}:${valueByType.second} ${valueByType.dayPeriod}`;
 };
 
-const CurrentDateTimeBadge = memo(() => {
+const CurrentDateTimeBadge = memo(({ hideOnMobile }: { hideOnMobile?: boolean }) => {
   const [currentDateTime, setCurrentDateTime] = useState(() => new Date());
 
   useEffect(() => {
@@ -54,7 +54,7 @@ const CurrentDateTimeBadge = memo(() => {
   }, []);
 
   return (
-    <div className="absolute bottom-full right-0 mb-2 px-1 text-sm font-medium whitespace-nowrap text-gray-900">
+    <div className={`absolute bottom-full right-0 mb-2 px-1 text-sm font-medium whitespace-nowrap text-gray-900${hideOnMobile ? " max-lg:hidden" : ""}`}>
       {formatCurrentDateTime(currentDateTime)}
     </div>
   );
@@ -62,7 +62,8 @@ const CurrentDateTimeBadge = memo(() => {
 
 CurrentDateTimeBadge.displayName = "CurrentDateTimeBadge";
 
-export const ProfileDropdown = () => {
+/** `mobileFriendly`: phone layout (bigger menu rows, no clipped date line). Opt-in; other roles are unchanged. */
+export const ProfileDropdown = ({ mobileFriendly = false }: { mobileFriendly?: boolean }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveProfileModal>(null);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
@@ -73,6 +74,7 @@ export const ProfileDropdown = () => {
   const navigate = useNavigate();
 
   const { user, logout: storeLogout } = useAuthStore();
+  const menuRowPad = mobileFriendly ? "py-3 md:py-2" : "py-2";
 
   const [profileData, setProfileData] = useState<ProfileModalData>(() =>
     loadProfileModalData(user),
@@ -222,7 +224,7 @@ export const ProfileDropdown = () => {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      <CurrentDateTimeBadge />
+      <CurrentDateTimeBadge hideOnMobile={mobileFriendly} />
 
       <button
         type="button"
@@ -248,21 +250,21 @@ export const ProfileDropdown = () => {
             <button
               type="button"
               onClick={() => openModal("my-profile")}
-              className="block w-full px-4 py-2 text-left text-base font-medium text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide"
+              className={`block w-full px-4 ${menuRowPad} text-left text-base font-medium text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide`}
             >
               My Profile
             </button>
             <button
               type="button"
               onClick={() => openModal("manage-account")}
-              className="block w-full px-4 py-2 text-left text-base font-medium text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide"
+              className={`block w-full px-4 ${menuRowPad} text-left text-base font-medium text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide`}
             >
               Manage Account
             </button>
             <button
               type="button"
               onClick={() => openModal("change-password")}
-              className="block w-full px-4 py-2 text-left text-base font-medium text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide"
+              className={`block w-full px-4 ${menuRowPad} text-left text-base font-medium text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide`}
             >
               Change Password
             </button>
@@ -270,7 +272,7 @@ export const ProfileDropdown = () => {
             <button
               type="button"
               onClick={openLogoutConfirmation}
-              className="block w-full px-4 py-2 text-left text-base font-semibold text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide"
+              className={`block w-full px-4 ${menuRowPad} text-left text-base font-semibold text-white transition-all duration-200 hover:bg-(--button-hover-green) hover:pl-5 hover:tracking-wide`}
             >
               Logout
             </button>
