@@ -49,8 +49,8 @@ export const ClassScheduleTable = ({
   return (
     <div className="space-y-4">
       {slots.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-          <table className="w-full table-fixed text-sm">
+        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+          <table className="w-full min-w-[640px] table-fixed text-sm md:min-w-0">
             <thead className="bg-gray-100">
               <tr>
                 <th className="w-28 px-3 py-2 text-left font-bold uppercase tracking-wider text-gray-900">Time</th>

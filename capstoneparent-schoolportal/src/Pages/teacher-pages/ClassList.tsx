@@ -24,9 +24,11 @@ import { TablePager } from './TablePager';
 import { usePagination } from './hooks/usePagination';
 import { ViewScheduleModal } from '@/components/general/ViewScheduleModal';
 import {
+  downloadAttendanceTemplate,
   downloadGradeSheetTemplate,
   downloadSubjectGradeSheetTemplate,
   exportAllQuartersGradeSheet,
+  uploadAttendanceSheet,
   uploadGradeAttendanceWorkbook,
   uploadSubjectGradeSheet,
 } from './services/fileService';
@@ -67,6 +69,7 @@ export const ClassList = () => {
 
   // Modal states for file uploads
   const [isImportWorkbookModalOpen, setIsImportWorkbookModalOpen] = useState(false);
+  const [isImportAttendanceModalOpen, setIsImportAttendanceModalOpen] = useState(false);
   const [isViewScheduleModalOpen, setIsViewScheduleModalOpen] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportSummaryData | null>(null);
   const [isDownloadingClassTemplate, setIsDownloadingClassTemplate] = useState(false);
@@ -253,6 +256,24 @@ export const ClassList = () => {
     } finally {
       setIsDownloadingClassTemplate(false);
     }
+  };
+
+  const handleDownloadAttendanceTemplate = async () => {
+    setIsDownloadingClassTemplate(true);
+    try {
+      await downloadAttendanceTemplate(selectedClass?.clist_id);
+    } catch {
+      showError('Failed to download template. Please try again.');
+    } finally {
+      setIsDownloadingClassTemplate(false);
+    }
+  };
+
+  const handleImportAttendance = async (file: File) => {
+    if (!selectedClass) return;
+    const response = await uploadAttendanceSheet(selectedClass.clist_id, file);
+    await invalidateSchoolData(queryClient);
+    setImportSummary(resolveImportSummary(response));
   };
 
   const handleExportAllQuartersGrades = async () => {
@@ -671,6 +692,10 @@ export const ClassList = () => {
                             Clear Filters
                           </Button>
                         ) : null}
+
+                        <span className="ml-auto rounded-md bg-white px-3 py-2 text-sm font-semibold">
+                          Curriculum: {selectedClass.curriculum_name || 'Not Assigned'}
+                        </span>
                       </div>
 
                       <div className="flex gap-3 flex-wrap justify-center md:justify-start">
@@ -702,6 +727,29 @@ export const ClassList = () => {
                           )}
                           {isExportingClassGrades ? 'Exporting Grade Sheet...' : 'Export Quarterly Grade Sheet (.zip)'}
                         </Button>
+                        {isViewOnlyAdviserClass && (
+                          <>
+                            <Button
+                              className="bg-(--button-green) hover:bg-green-700 text-white"
+                              onClick={() => setIsImportAttendanceModalOpen(true)}
+                            >
+                              <Upload className="mr-2 h-4 w-4" />
+                              Upload Attendance Sheet (.xlsx)
+                            </Button>
+                            <Button
+                              className="bg-(--navbar-bg) hover:bg-yellow-300 text-black"
+                              onClick={() => void handleDownloadAttendanceTemplate()}
+                              disabled={isDownloadingClassTemplate}
+                            >
+                              {isDownloadingClassTemplate ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <Download className="mr-2 h-4 w-4" />
+                              )}
+                              {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Attendance Template (.xlsx)'}
+                            </Button>
+                          </>
+                        )}
                         {!isViewOnlyAdviserClass && (
                           <>
                             <Button 
@@ -1029,6 +1077,15 @@ export const ClassList = () => {
         onClose={() => setIsImportWorkbookModalOpen(false)}
         onUpload={handleImportWorkbook}
         title={`Import ${activeTab === 'subject' ? 'Subject Grades' : 'Grades and Attendance'}`}
+        acceptedFileTypes={['.xlsx']}
+        maxSizeMB={5}
+      />
+
+      <FileUploadModal
+        isOpen={isImportAttendanceModalOpen}
+        onClose={() => setIsImportAttendanceModalOpen(false)}
+        onUpload={handleImportAttendance}
+        title="Upload Attendance Sheet"
         acceptedFileTypes={['.xlsx']}
         maxSizeMB={5}
       />

@@ -23,6 +23,12 @@ const TEMPLATES = {
     file: "ClassAdviser_Grades-Attendance_Template.xlsx",
     expect: { "Grades Template": "LRN Number", Attendance: "LRN Number" },
   },
+  attendance: {
+    envPath: "SUPABASE_ATTENDANCE_TEMPLATE_PATH",
+    defaultPath: "class-adviser/ClassAdviser_Attendance_Template.xlsx",
+    file: "ClassAdviser_Attendance_Template.xlsx",
+    expect: { Attendance: "LRN Number" },
+  },
   subject: {
     envPath: "SUPABASE_SUBJECT_TEACHER_TEMPLATE_PATH",
     defaultPath: "subject-teacher/SubjectTeacher_Grades_Template.xlsx",
@@ -137,18 +143,8 @@ const buildSubjectTemplate = async ({ subjectName, students = [] } = {}) => {
 const ATTENDANCE_DATA_ROW = 4;
 const TOTAL_COL = 12;
 
-/** Class adviser workbook (Grades + Attendance), pre-filled with subjects and students. */
-const buildAdviserTemplate = async ({ subjects = [], students = [] } = {}) => {
-  const workbook = await openTemplate("adviser");
-  const grades = workbook.getWorksheet("Grades Template");
-  const rows = studentRows(students);
-  // A3 in the source template lost its border/font from an edit; match A4 before copying row 3 styles.
-  if (grades.getCell("A4").style?.border && !grades.getCell("A3").style?.border?.top) {
-    grades.getCell("A3").style = clone(grades.getCell("A4").style);
-  }
-  fitSubjectBlocks(grades, subjects);
-  fillRows(grades, GRADE_DATA_ROW, rows);
-
+// Fills the Attendance sheet with the class's LRNs, extending the TOTAL formula past the template's rows.
+const fillAttendanceSheet = (workbook, rows) => {
   const attendance = workbook.getWorksheet("Attendance");
   fillRows(
     attendance,
@@ -161,6 +157,28 @@ const buildAdviserTemplate = async ({ subjects = [], students = [] } = {}) => {
       return values;
     }),
   );
+};
+
+/** Attendance-only workbook (Grade 3-6 advisers), pre-filled with the class's LRNs. */
+const buildAttendanceTemplate = async ({ students = [] } = {}) => {
+  const workbook = await openTemplate("attendance");
+  fillAttendanceSheet(workbook, studentRows(students));
+  return writeTemplate(workbook);
+};
+
+/** Class adviser workbook (Grades + Attendance), pre-filled with subjects and students. */
+const buildAdviserTemplate = async ({ subjects = [], students = [] } = {}) => {
+  const workbook = await openTemplate("adviser");
+  const grades = workbook.getWorksheet("Grades Template");
+  const rows = studentRows(students);
+  // A3 in the source template lost its border/font from an edit; match A4 before copying row 3 styles.
+  if (grades.getCell("A4").style?.border && !grades.getCell("A3").style?.border?.top) {
+    grades.getCell("A3").style = clone(grades.getCell("A4").style);
+  }
+  fitSubjectBlocks(grades, subjects);
+  fillRows(grades, GRADE_DATA_ROW, rows);
+
+  fillAttendanceSheet(workbook, rows);
   return writeTemplate(workbook);
 };
 
@@ -218,16 +236,21 @@ const classPart = ({ gradeLevel, section }) =>
 const adviserTemplateFileName = (info) =>
   [classPart(info), "GRADES&ATTENDANCE"].filter(Boolean).join("_") + ".xlsx";
 
+const attendanceTemplateFileName = (info) =>
+  [classPart(info), "ATTENDANCE"].filter(Boolean).join("_") + ".xlsx";
+
 const subjectTemplateFileName = (info) =>
   [classPart(info), fileNamePart(info.subject), "GRADES"].filter(Boolean).join("_") + ".xlsx";
 
 module.exports = {
   adviserTemplateFileName,
+  attendanceTemplateFileName,
   subjectTemplateFileName,
   readBundledTemplate,
   readTemplateBuffer,
   buildSubjectTemplate,
   buildAdviserTemplate,
+  buildAttendanceTemplate,
   buildStudentList,
   studentListRow,
 };

@@ -44,6 +44,7 @@ interface RawClassList {
 }
 
 interface RawClass extends ClassItem {
+  curriculum_ref?: { curr_name?: string } | null;
   _count?: { students?: number };
 }
 
@@ -117,6 +118,7 @@ export const fetchClasses = async (): Promise<ClassItem[]> => {
       ...item,
       grade: item.grade_level?.grade_level,
       section_name: item.section?.section_name,
+      curriculum_name: item.curriculum_ref?.curr_name,
       student_count: item._count?.students || 0
     }));
   } catch (error) {

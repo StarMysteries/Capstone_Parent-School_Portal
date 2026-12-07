@@ -251,7 +251,7 @@ export const ParentsVerificationModal = ({
                 className="rounded-full px-6 py-3 text-[18px] font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
                 style={{ backgroundColor: "#4ea85d" }}
               >
-                {submittingState === "approving" ? "Approving..." : "Approve Registration"}
+                {submittingState === "approving" ? "Approving..." : "Approve Application"}
               </button>
               <button
                 type="button"

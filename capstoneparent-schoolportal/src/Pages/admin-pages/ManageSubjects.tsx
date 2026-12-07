@@ -5,6 +5,7 @@ import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
 import { CurriculumsPanel } from "@/components/admin/CurriculumsPanel";
 import { subjectsApi, type ManagedSubject } from "@/lib/api/subjectsApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
@@ -23,8 +24,9 @@ export const ManageSubjects = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [subjectToArchive, setSubjectToArchive] = useState<ManagedSubject | null>(null);
+  const [subjectToUnarchive, setSubjectToUnarchive] = useState<ManagedSubject | null>(null);
   const [activeTab, setActiveTab] = useState<"active" | "archived">("active");
-  const [pageTab, setPageTab] = useState<"subjects" | "curriculums">("subjects");
+  const [pageTab, setPageTab] = useState<"subjects" | "curriculums">("curriculums");
   const [showAddSubjectConfirm, setShowAddSubjectConfirm] = useState(false);
 
   const subjectsQuery = useQuery({
@@ -112,11 +114,14 @@ export const ManageSubjects = () => {
     }
   };
 
-  const handleUnarchiveSubject = async (subject: ManagedSubject) => {
+  const confirmUnarchive = async () => {
+    if (!subjectToUnarchive) return;
+
     setIsSaving(true);
     try {
-      await subjectsApi.unarchiveSubject(subject.subject_id);
-      showSuccess(`${subject.name} has been unarchived.`);
+      await subjectsApi.unarchiveSubject(subjectToUnarchive.subject_id);
+      showSuccess(`${subjectToUnarchive.name} has been unarchived.`);
+      setSubjectToUnarchive(null);
       await loadData();
     } catch (error) {
       showError(error instanceof Error ? error.message : "Failed to unarchive subject");
@@ -294,7 +299,7 @@ export const ManageSubjects = () => {
                           <Button
                             type="button"
                             variant="outline"
-                            onClick={() => handleUnarchiveSubject(subject)}
+                            onClick={() => setSubjectToUnarchive(subject)}
                             disabled={isSaving}
                             className="border-green-200 text-green-600 hover:bg-green-50 hover:text-green-700"
                           >
@@ -409,6 +414,15 @@ export const ManageSubjects = () => {
         </div>
       </Modal>
 
+      <ActionConfirmationModal
+        isOpen={!!subjectToUnarchive}
+        onClose={() => setSubjectToUnarchive(null)}
+        onConfirm={confirmUnarchive}
+        isLoading={isSaving}
+        title="Unarchive Subject"
+        message={`Unarchive ${subjectToUnarchive?.name ?? "this subject"}? It will return to the active subject library.`}
+        confirmLabel="Confirm Unarchive"
+      />
     </div>
   );
 };

@@ -654,7 +654,6 @@ export const ManageClassLists = () => {
   const selectedAddTeacher = teachers.find(
     (teacher) => teacher.id.toString() === addFormData.teacherId
   );
-  const isDetailView = selectedClass !== null;
 
   // A class needs at least one subject from the chosen curriculum for its grade level.
   const addGradeLevelId = gradeLevels.find((item) => item.name === addFormData.gradeLevel)?.id;
@@ -818,15 +817,10 @@ export const ManageClassLists = () => {
       <NavbarPrincipal />
 
       {/* Main Container */}
-      <div className="flex-1 flex overflow-hidden p-5 gap-5">
+      <div className="flex-1 min-h-0 flex flex-col overflow-y-auto p-5 gap-5">
         
         {/* LEFT PANEL */}
-        <div className={`
-          bg-(--div-bg) flex flex-col
-          w-full md:w-125 
-          h-full rounded-xl border border-gray-200 shadow-sm
-          ${isDetailView ? 'hidden md:flex' : 'flex'}
-        `}>
+        <div className="bg-(--div-bg) flex flex-col w-full flex-1 basis-0 min-h-70 rounded-xl border border-gray-200 shadow-sm">
           {/* Header with Add Class Button */}
           <div className="p-4 border-b border-gray-200 rounded-t-xl">
             <Button 
@@ -990,12 +984,7 @@ export const ManageClassLists = () => {
         </div>
 
         {/* RIGHT PANEL */}
-        <div className={`
-          bg-(--div-bg) h-full overflow-hidden flex flex-col
-          w-full md:flex-1
-          rounded-xl border border-gray-200 shadow-sm
-          ${isDetailView ? 'flex' : 'hidden md:flex'}
-        `}>
+        <div className="bg-(--div-bg) overflow-hidden flex flex-col w-full flex-1 basis-0 min-h-70 rounded-xl border border-gray-200 shadow-sm">
           {selectedClass ? (
             <div className="h-full flex flex-col w-full">
               <Tabs 
@@ -1047,7 +1036,7 @@ export const ManageClassLists = () => {
           ) : (
             <div className="flex items-center justify-center h-full">
               <p className="text-gray-500 text-lg text-center px-4">
-                Please select a class from the left panel to view subjects and students
+                Please select a class from the list above to view subjects and students
               </p>
             </div>
           )}

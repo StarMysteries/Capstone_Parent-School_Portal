@@ -64,17 +64,16 @@ const errorFromResponse = async (response: Response, fallback: string): Promise<
 };
 
 // Download functions
-// When clist_id is given the server pre-fills the template with the class's students and subjects.
-export const downloadGradeSheetTemplate = async (clist_id?: number) => {
+const downloadClassTemplate = async (path: string, clist_id: number | undefined, fallbackName: string) => {
   try {
     const params = new URLSearchParams();
     if (clist_id) params.set('clist_id', String(clist_id));
     const query = params.size ? `?${params}` : '';
-    const response = await apiFetch<TemplateDownloadResponse>(`/classes/grade-sheet-template${query}`, {
+    const response = await apiFetch<TemplateDownloadResponse>(`${path}${query}`, {
       method: 'GET',
     });
 
-    const fileName = upperCaseFileName(response.data.fileName || 'CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx');
+    const fileName = upperCaseFileName(response.data.fileName || fallbackName);
     const { downloadUrl } = response.data;
 
     if (downloadUrl.startsWith('data:')) {
@@ -95,6 +94,14 @@ export const downloadGradeSheetTemplate = async (clist_id?: number) => {
     throw error;
   }
 };
+
+// When clist_id is given the server pre-fills the template with the class's students and subjects.
+export const downloadGradeSheetTemplate = (clist_id?: number) =>
+  downloadClassTemplate('/classes/grade-sheet-template', clist_id, 'CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx');
+
+// Attendance-only template (Grade 3-6 advisers), pre-filled with the class's LRNs.
+export const downloadAttendanceTemplate = (clist_id?: number) =>
+  downloadClassTemplate('/classes/attendance-template', clist_id, 'CLASSADVISER_ATTENDANCE_TEMPLATE.xlsx');
 
 export const exportAllQuartersGradeSheet = async (clist_id: number) => {
   try {
@@ -170,6 +177,18 @@ export const uploadGradeAttendanceWorkbook = async (clist_id: number, file: File
   return apiFetch<ImportSummaryResponse>(`/classes/${clist_id}/import-grade-attendance`, {
     method: 'POST',
     successMessage: 'Grade sheet and attendance uploaded successfully.',
+    skipErrorFeedback: true,
+    body: formData,
+  });
+};
+
+export const uploadAttendanceSheet = async (clist_id: number, file: File) => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  return apiFetch<ImportSummaryResponse>(`/classes/${clist_id}/import-attendance`, {
+    method: 'POST',
+    successMessage: 'Attendance uploaded successfully.',
     skipErrorFeedback: true,
     body: formData,
   });

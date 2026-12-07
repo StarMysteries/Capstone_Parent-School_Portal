@@ -31,11 +31,11 @@ export const AboutChildNavbar = ({
 	};
 
 	return (
-		<div className="w-full bg-white px-10 py-6">
-			<nav className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 md:flex-row md:gap-12">
+		<div className="w-full bg-white px-3 py-3 md:px-10 md:py-6">
+			<nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2 md:flex-nowrap md:justify-between md:gap-12">
 				{tabs.map((tab) => {
 					const isActive = tab.key === activeTab;
-					const tabClassName = `rounded-2xl px-6 py-3 text-center text-3xl font-medium transition-colors ${
+					const tabClassName = `min-h-11 rounded-2xl px-3 py-2 text-center text-base sm:px-4 sm:text-xl md:px-6 md:py-3 md:text-3xl font-medium transition-colors ${
 						isActive ? "font-semibold" : "hover:opacity-80"
 					}`;
 					const tabStyle = {

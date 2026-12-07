@@ -17,7 +17,9 @@ const {
   readTemplateBuffer,
   buildSubjectTemplate,
   buildAdviserTemplate,
+  buildAttendanceTemplate,
   adviserTemplateFileName,
+  attendanceTemplateFileName,
   subjectTemplateFileName,
 } = require("../utils/xlsxTemplates");
 const {
@@ -1529,13 +1531,20 @@ const classesController = {
 
   async downloadAttendanceTemplate(req, res, next) {
     try {
-      if (await sendBuiltAdviserTemplate(req, res)) return;
-      return res.status(200).json({
-        data: {
-          downloadUrl: toDataUrl(await readTemplateBuffer("adviser")),
-          fileName: "CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx",
-        },
-      });
+      const classId = parseInt(req.query.clist_id, 10);
+      if (Number.isInteger(classId)) {
+        const data = await classesService.getClassTemplateData(classId, req.user, { attendanceOnly: true });
+        return sendPrefilledTemplate(
+          res,
+          toDataUrl(await buildAttendanceTemplate(data)),
+          attendanceTemplateFileName(data),
+        );
+      }
+      return sendPrefilledTemplate(
+        res,
+        toDataUrl(await readTemplateBuffer("attendance")),
+        "CLASSADVISER_ATTENDANCE_TEMPLATE.xlsx",
+      );
     } catch (error) {
       if (sendImportError(error, res)) return;
       next(error);

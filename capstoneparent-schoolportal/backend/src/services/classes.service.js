@@ -1421,6 +1421,7 @@ const classesService = {
       include: {
         grade_level: true,
         section: true,
+        curriculum_ref: true,
         adviser: {
           select: { user_id: true, fname: true, lname: true },
         },
@@ -2662,8 +2663,10 @@ const classesService = {
   },
 
   // Data that pre-fills the downloadable grade templates (same access rules as importing).
-  async getClassTemplateData(classId, user) {
-    await this.authorizeClassGradeImport(classId, user);
+  async getClassTemplateData(classId, user, { attendanceOnly = false } = {}) {
+    // Grade 3-6 advisers cannot import grades but own the attendance sheet.
+    if (attendanceOnly) await this.authorizeClassImport(classId, user);
+    else await this.authorizeClassGradeImport(classId, user);
     const [students, classSubjects, classList] = await Promise.all([
       loadClassStudentsForImport(classId),
       prisma.classListSubjectRecord.findMany({

@@ -84,29 +84,25 @@ export const StudentFormModal = ({
     <Modal isOpen={isOpen} onClose={onClose} title={title} isLoading={isSubmitting}>
       <fieldset disabled={isSubmitting} className="space-y-4 border-0 p-0 m-0 min-w-0">
         {records.length > 1 && onSelectRecord && (
-          <div role="tablist" aria-label="School year record to edit" className="space-y-2">
-            <p className="text-sm font-semibold text-gray-800">
-              This student has {records.length} school-year records. Pick the one to edit:
+          <div className="space-y-2 border-b-2 border-gray-300 pb-4">
+            <label htmlFor="student-record-select" className="block text-sm font-semibold text-gray-800">
+              Editing record for school year
+            </label>
+            <select
+              id="student-record-select"
+              value={selectedRecordId ?? ""}
+              onChange={(e) => onSelectRecord(Number(e.target.value))}
+              className="w-full rounded-md border-2 border-black px-4 py-3 text-lg focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+            >
+              {records.map((record) => (
+                <option key={record.student_id} value={record.student_id}>
+                  {record.syear_start}–{record.syear_end}
+                </option>
+              ))}
+            </select>
+            <p className="text-sm text-gray-600">
+              This student has {records.length} records, one per school year. Changes below only apply to the selected school year.
             </p>
-            <div className="flex flex-wrap gap-2">
-              {records.map((record) => {
-                const active = record.student_id === selectedRecordId;
-                return (
-                  <button
-                    key={record.student_id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => !active && onSelectRecord(record.student_id)}
-                    className={`rounded-full border-2 border-black px-4 py-1.5 font-semibold transition-colors disabled:cursor-not-allowed ${
-                      active ? "bg-(--button-green) text-white" : "bg-white text-black hover:bg-gray-100"
-                    }`}
-                  >
-                    {record.syear_start}-{record.syear_end}
-                  </button>
-                );
-              })}
-            </div>
           </div>
         )}
         <div>

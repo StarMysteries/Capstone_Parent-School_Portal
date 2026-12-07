@@ -151,7 +151,7 @@ export const Subjects = ({
 
   return (
     <>
-      <div className="flex-1 space-y-4 overflow-y-auto p-4 md:p-6">
+      <div className="flex h-full min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
         <div className="flex flex-col gap-4">
           <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
             <div className="flex w-full flex-1 items-center gap-3">
@@ -223,8 +223,8 @@ export const Subjects = ({
           </div>
         </div>
 
-        <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
-          <div className="max-h-[60vh] overflow-auto">
+        <div className="flex min-h-40 flex-1 flex-col rounded-lg border border-gray-200 bg-white overflow-hidden">
+          <div className="min-h-0 flex-1 overflow-auto">
             <table className="w-full min-w-[600px]">
               <thead className="sticky top-0 z-10 bg-gray-100">
                 <tr>

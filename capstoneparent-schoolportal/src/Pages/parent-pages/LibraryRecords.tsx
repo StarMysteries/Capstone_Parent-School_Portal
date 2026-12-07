@@ -89,48 +89,48 @@ export const LibraryRecords = () => {
       <NavbarParent />
       <AboutChildNavbar activeTab="library-records" />
 
-      <main className="mx-auto max-w-7xl px-6 pb-12 pt-6">
+      <main className="mx-auto max-w-7xl px-3 pb-12 pt-4 md:px-6 md:pt-6">
         {/* Student Information */}
-        <section className="mb-6 rounded-xl border-2 border-gray-300 bg-white p-6 shadow-sm">
-          <h2 className="mb-4 text-2xl font-bold">Student Information</h2>
+        <section className="mb-6 rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6">
+          <h2 className="mb-4 text-xl font-bold md:text-2xl">Student Information</h2>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-[2fr_1fr]">
-            <div className="space-y-2">
-              <p className="text-lg">
+            <div className="space-y-2 break-words">
+              <p className="text-base md:text-lg">
                 <span className="font-semibold">Student Name:</span> {activeChild.fname} {activeChild.lname}
               </p>
-              <p className="text-lg">
+              <p className="text-base md:text-lg">
                 <span className="font-semibold">LRN:</span> {activeChild.lrn_number}
               </p>
             </div>
-            <div className="space-y-2">
-              <p className="text-lg">
+            <div className="space-y-2 break-words">
+              <p className="text-base md:text-lg">
                 <span className="font-semibold">Grade Level & Section:</span>{" "}
                 {activeChild.grade_level?.grade_level} - {activeChild.section?.section_name || "N/A"}
               </p>
-              <p className="text-lg">
+              <p className="text-base md:text-lg">
                 <span className="font-semibold">School Year:</span> {activeChild.syear_start} - {activeChild.syear_end}
               </p>
             </div>
           </div>
           {otherChildren.length > 0 && (
-            <div className="mt-4 flex justify-end">
-              <div className="relative">
+            <div className="mt-4 flex md:justify-end">
+              <div className="relative w-full md:w-auto">
                 <button
                   type="button"
                   onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                  className="flex items-center gap-2 rounded-lg border border-gray-400 bg-white px-4 py-2 text-lg font-medium transition-colors hover:bg-gray-50"
+                  className="flex items-center min-h-11 w-full justify-between gap-2 rounded-lg border border-gray-400 bg-white px-4 py-2 text-base md:w-auto md:justify-start md:text-lg font-medium transition-colors hover:bg-gray-50"
                 >
                   Switch to another child
                   <ChevronDown className={`h-5 w-5 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {isDropdownOpen && (
-                  <div className="absolute right-0 mt-2 w-64 rounded-lg border border-gray-300 bg-white shadow-lg z-10">
+                  <div className="absolute right-0 mt-2 w-full md:w-64 rounded-lg border border-gray-300 bg-white shadow-lg z-10">
                     {otherChildren.map((child: ParentChild) => (
                       <button
                         key={child.student_id}
                         type="button"
                         onClick={() => handleSelectChild(child)}
-                        className="block w-full px-4 py-3 text-left text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
+                        className="block min-h-11 w-full px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
                       >
                         {child.fname} {child.lname}
                       </button>
@@ -143,8 +143,8 @@ export const LibraryRecords = () => {
         </section>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
-          <section className="rounded-xl border-2 border-gray-300 bg-white p-6 shadow-sm">
-            <h2 className="mb-4 text-2xl font-bold">Library Transactions</h2>
+          <section className="rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6">
+            <h2 className="mb-4 text-xl font-bold md:text-2xl">Library Transactions</h2>
 
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="relative flex-1">
@@ -157,7 +157,7 @@ export const LibraryRecords = () => {
                   className="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-4 focus:border-green-600 focus:outline-none"
                 />
               </div>
-              <div className="flex gap-3">
+              <div className="flex flex-wrap gap-3">
                 <select 
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
@@ -191,7 +191,7 @@ export const LibraryRecords = () => {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-sm">
+                <table className="w-full min-w-[560px] border-collapse text-left text-sm">
                   <thead>
                     <tr className="bg-gray-100">
                       <th className="border border-gray-400 px-3 py-3 font-semibold">Book Title</th>
@@ -233,7 +233,7 @@ export const LibraryRecords = () => {
             <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </section>
 
-          <aside className="rounded-xl border-2 border-gray-300 bg-white p-6 shadow-sm self-start">
+          <aside className="rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6 self-start">
             <h2 className="mb-4 text-xl font-bold">Account Summary</h2>
             <div className="space-y-4">
               <div className="flex justify-between border-b pb-2">
