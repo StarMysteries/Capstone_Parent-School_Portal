@@ -85,7 +85,7 @@ export const ClassSchedule = () => {
                         key={child.student_id}
                         type="button"
                         onClick={() => handleSelectChild(child)}
-                        className="block min-h-11 w-full whitespace-normal break-words px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
+                        className="block min-h-11 w-full px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
                       >
                         {child.fname} {child.lname}{child.syear_start && child.syear_end ? ` (${child.syear_start}-${child.syear_end})` : ""}
                       </button>
@@ -113,7 +113,6 @@ export const ClassSchedule = () => {
                 (entry: { subject_record: ScheduledSubject }) => entry.subject_record,
               )}
               breaks={schedule?.breaks}
-              mobileAgenda
             />
           )}
         </section>

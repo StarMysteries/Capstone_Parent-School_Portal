@@ -117,7 +117,6 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
       ],
     },
     logoAlt: LOGO_ALT,
-    mobileFriendly: true,
   },
 };
 

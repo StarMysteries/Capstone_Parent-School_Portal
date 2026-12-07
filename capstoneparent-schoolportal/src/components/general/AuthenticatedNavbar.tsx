@@ -28,8 +28,6 @@ interface AuthenticatedNavbarProps {
   customNavLink?: CustomNavLink;
   sticky?: boolean;
   logoAlt?: string;
-  /** Phone layout fixes (hamburger menu up to lg, inline About Us list, larger tap targets, no clipped date). Opt-in per role. */
-  mobileFriendly?: boolean;
 }
 
 export const AuthenticatedNavbar = ({
@@ -42,7 +40,6 @@ export const AuthenticatedNavbar = ({
   customNavLink,
   sticky = false,
   logoAlt = "Pagsabungan Elementary School Logo",
-  mobileFriendly = false,
 }: AuthenticatedNavbarProps) => {
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null);
@@ -81,8 +78,6 @@ export const AuthenticatedNavbar = ({
 
   const getMobileLinkClasses = (isActive: boolean) =>
     `text-gray-900 transition-colors hover:text-gray-700 text-base py-2 ${
-      mobileFriendly ? "flex min-h-11 items-center " : ""
-    }${
       isActive ? "font-bold" : "font-medium"
     }`;
 
@@ -103,7 +98,7 @@ export const AuthenticatedNavbar = ({
           {/* Desktop Navigation */}
           <nav
             ref={navRef}
-            className={`hidden items-center ${mobileFriendly ? "lg:flex gap-10 whitespace-nowrap xl:gap-20" : "md:flex gap-20"}`}
+            className="hidden md:flex gap-20 items-center"
           >
             {/* About Us */}
             <div className="relative">
@@ -181,7 +176,7 @@ export const AuthenticatedNavbar = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className={`${mobileFriendly ? "lg:hidden" : "md:hidden"} text-gray-900 hover:text-gray-700 transition-colors p-2`}
+            className="md:hidden text-gray-900 hover:text-gray-700 transition-colors p-2"
             aria-label="Toggle mobile menu"
           >
             {mobileMenuOpen ? (
@@ -195,13 +190,13 @@ export const AuthenticatedNavbar = ({
         {/* Right: role switcher + profile */}
         <div className="flex items-center gap-2 sm:gap-3">
           <RoleSwitcherDropdown />
-          <ProfileDropdown mobileFriendly={mobileFriendly} />
+          <ProfileDropdown />
         </div>
       </div>
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <nav className={`${mobileFriendly ? "lg:hidden" : "md:hidden"} mt-4 pt-4 border-t border-gray-300 flex flex-col gap-2`}>
+        <nav className="md:hidden mt-4 pt-4 border-t border-gray-300 flex flex-col gap-2">
           {/* About Us */}
           <div className="relative w-full">
             <button
@@ -216,7 +211,7 @@ export const AuthenticatedNavbar = ({
             </button>
             {openDropdown === "about" && (
               <div className="mt-2 ml-4">
-                <AboutUsDropdown isMobile={mobileFriendly} />
+                <AboutUsDropdown />
               </div>
             )}
           </div>

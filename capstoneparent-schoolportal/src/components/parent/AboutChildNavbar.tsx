@@ -32,10 +32,10 @@ export const AboutChildNavbar = ({
 
 	return (
 		<div className="w-full bg-white px-3 py-3 md:px-10 md:py-6">
-			<nav aria-label="About your child" className="mx-auto grid max-w-6xl grid-cols-3 gap-1.5 sm:gap-2 md:flex md:items-center md:justify-between md:gap-12">
+			<nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2 md:flex-nowrap md:justify-between md:gap-12">
 				{tabs.map((tab) => {
 					const isActive = tab.key === activeTab;
-					const tabClassName = `flex min-h-12 items-center justify-center break-words rounded-xl px-1.5 py-2 text-center text-sm leading-tight sm:rounded-2xl sm:px-4 sm:text-xl md:block md:min-h-11 md:px-6 md:py-3 md:text-3xl font-medium transition-colors ${
+					const tabClassName = `min-h-11 rounded-2xl px-3 py-2 text-center text-base sm:px-4 sm:text-xl md:px-6 md:py-3 md:text-3xl font-medium transition-colors ${
 						isActive ? "font-semibold" : "hover:opacity-80"
 					}`;
 					const tabStyle = {

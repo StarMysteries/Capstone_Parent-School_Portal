@@ -51,26 +51,26 @@ export const PendingDetailsModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
       <div
-        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-xl shadow-2xl p-4 sm:p-6 relative"
+        className="w-full max-w-lg rounded-xl shadow-2xl p-6 relative"
         style={{ backgroundColor: "#FCF5CA" }}
       >
         {/* Close button */}
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-2 right-2 sm:top-4 sm:right-4 inline-flex h-11 w-11 items-center justify-center text-red-600 hover:text-red-700 transition-colors"
+          className="absolute top-4 right-4 text-red-600 hover:text-red-700 transition-colors"
           aria-label="Close details modal"
         >
           <X className="h-8 w-8" strokeWidth={3} />
         </button>
 
         {/* Title */}
-        <h2 className="text-2xl sm:text-3xl font-bold text-black mb-5 pr-12">Details</h2>
+        <h2 className="text-3xl font-bold text-black mb-5">Details</h2>
 
         {/* Info */}
-        <div className="space-y-1.5 text-base text-black mb-7 break-words">
+        <div className="space-y-1.5 text-base text-black mb-7">
           <p>
             Student name:{" "}
             <span className="font-bold">{child.name}</span>
@@ -100,7 +100,7 @@ export const PendingDetailsModal = ({
           <p className="text-xl font-bold text-black mb-4">Uploaded Files:</p>
 
           {files.length > 0 ? (
-            <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
+            <div className="flex flex-wrap gap-4">
               {files.map((doc) => (
                 <button
                   key={doc.name}
@@ -108,7 +108,7 @@ export const PendingDetailsModal = ({
                   onClick={() => handleFileClick(doc)}
                   disabled={!doc.url && !doc.file}
                   title={doc.url || doc.file ? "Click to open in new tab" : "No file available"}
-                  className="flex flex-col items-center gap-2 p-3 rounded-xl bg-gray-400/30 hover:bg-gray-400/50 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed w-full min-w-0 sm:w-28"
+                  className="flex flex-col items-center gap-2 p-3 rounded-xl bg-gray-400/30 hover:bg-gray-400/50 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed w-28"
                 >
                   <FileIcon name={doc.name} />
                   <span className="text-xs text-black font-medium text-center w-full truncate leading-tight">
