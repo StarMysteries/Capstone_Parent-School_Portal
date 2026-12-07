@@ -101,6 +101,10 @@ const predefinedSubjectsService = {
       throw new Error("Subject not found");
     }
 
+    if (await prisma.gradeLevelSubject.count({ where: { subject_id: subjectId } })) {
+      throw new Error("Subject is assigned to a curriculum and cannot be archived");
+    }
+
     // Always perform soft delete (archive)
     await prisma.subject.update({
       where: { subject_id: subjectId },

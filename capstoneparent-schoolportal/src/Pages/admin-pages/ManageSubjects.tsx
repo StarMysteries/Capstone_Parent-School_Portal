@@ -252,7 +252,11 @@ export const ManageSubjects = () => {
                 ) : activeTab === "active" ? (
                   libraryFilteredSubjects.length > 0 ? (
                     <div className="divide-y divide-gray-200">
-                      {libraryFilteredSubjects.map((subject) => (
+                      {libraryFilteredSubjects.map((subject) => {
+                        const gradeLevelCount = new Set(subject.grade_levels.map((g) => g.gl_id)).size;
+                        // Subjects in a curriculum cannot be archived (the backend enforces this too).
+                        const locked = subject.grade_levels.length > 0;
+                        return (
                         <div
                           key={subject.subject_id}
                           className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3"
@@ -260,11 +264,17 @@ export const ManageSubjects = () => {
                           <div>
                             <p className="font-semibold text-gray-900">{subject.name}</p>
                             <p className="text-sm text-gray-500">
-                              Assigned to {new Set(subject.grade_levels.map((g) => g.gl_id)).size} grade level
-                              {new Set(subject.grade_levels.map((g) => g.gl_id)).size === 1 ? "" : "s"}
+                              Assigned to {gradeLevelCount} grade level
+                              {gradeLevelCount === 1 ? "" : "s"}
+                              {locked && (
+                                <span className="ml-2 font-semibold text-amber-600">
+                                  · Assigned to a curriculum (Locked)
+                                </span>
+                              )}
                             </p>
                           </div>
 
+                          {!locked && (
                           <Button
                             type="button"
                             variant="outline"
@@ -275,8 +285,10 @@ export const ManageSubjects = () => {
                             <Archive className="mr-2 h-4 w-4" />
                             Archive
                           </Button>
+                          )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="px-4 py-12 text-center text-gray-500">

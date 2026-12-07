@@ -2667,7 +2667,7 @@ const classesService = {
     // Grade 3-6 advisers cannot import grades but own the attendance sheet.
     if (attendanceOnly) await this.authorizeClassImport(classId, user);
     else await this.authorizeClassGradeImport(classId, user);
-    const [students, classSubjects, classList] = await Promise.all([
+    const [classStudents, classSubjects, classList] = await Promise.all([
       loadClassStudentsForImport(classId),
       prisma.classListSubjectRecord.findMany({
         where: { clist_id: classId },
@@ -2678,6 +2678,19 @@ const classesService = {
         select: { grade_level: { select: { grade_level: true } }, section: { select: { section_name: true } } },
       }),
     ]);
+    // Recorded absences pre-fill the attendance sheet.
+    const records = classStudents.length
+      ? await prisma.attendanceRecord.findMany({
+          where: { student_id: { in: classStudents.map((s) => s.student_id) }, month: { in: ATTENDANCE_MONTHS } },
+          select: { student_id: true, month: true, days_absent: true },
+        })
+      : [];
+    const absencesById = new Map();
+    records.forEach((r) => {
+      if (!absencesById.has(r.student_id)) absencesById.set(r.student_id, {});
+      absencesById.get(r.student_id)[r.month] = r.days_absent;
+    });
+    const students = classStudents.map((s) => ({ ...s, absences: absencesById.get(s.student_id) }));
     return {
       gradeLevel: classList?.grade_level?.grade_level,
       section: classList?.section?.section_name,
