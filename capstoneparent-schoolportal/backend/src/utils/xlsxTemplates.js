@@ -18,7 +18,7 @@ const templateBucket = () =>
 
 const TEMPLATES = {
   adviser: {
-    envPath: "SUPABASE_ADVISER_TEMPLATE_PATH",
+    envPath: "SUPABASE_ADVISER_GRADES_ATTENDANCE_TEMPLATE_PATH",
     defaultPath: "class-adviser/ClassAdviser_Grades-Attendance_Template.xlsx",
     file: "ClassAdviser_Grades-Attendance_Template.xlsx",
     expect: { "Grades Template": "LRN Number", Attendance: "LRN Number" },
