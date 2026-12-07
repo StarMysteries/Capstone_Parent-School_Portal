@@ -6,7 +6,7 @@ import type { PendingUploads, UploadedDoc } from "@/components/parent/parentModa
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Info } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
 import { useParentStore } from "@/lib/store/parentStore";
 import { useAuthStore } from "@/lib/store/authStore";
@@ -74,6 +74,8 @@ export const ParentView = () => {
   });
 
   const [schoolYearFilter, setSchoolYearFilter] = useState("");
+  // The notes are long; on phones they start collapsed (always open from md up).
+  const [notesOpen, setNotesOpen] = useState(false);
   const [selectedPreviewName, setSelectedPreviewName] = useState("");
   const [selectedPreviewUrl, setSelectedPreviewUrl] = useState("");
 
@@ -359,11 +361,11 @@ export const ParentView = () => {
       <NavbarParent />
 
       {/* Main Content */}
-      <main className="px-6 py-12">
+      <main className="px-4 py-6 sm:px-6 md:py-12">
         {/* Apply For Child Records Button */}
-        <div className="flex justify-center mb-12 mt-4">
+        <div className="mb-8 mt-2 flex justify-center md:mb-12 md:mt-4">
           <Button
-            className="text-white px-8 py-6 rounded-md text-lg font-bold shadow hover:bg-green-600 flex flex-col items-center justify-center leading-tight tracking-wider"
+            className="h-auto min-h-14 w-full max-w-sm rounded-md px-8 py-4 text-lg font-bold leading-tight tracking-wider text-white shadow hover:bg-green-600 flex flex-col items-center justify-center md:w-auto md:max-w-none md:py-6"
             style={{ backgroundColor: "#4eb862" }}
             onClick={openApplyModal}
           >
@@ -374,15 +376,28 @@ export const ParentView = () => {
 
         {/* Select a Child Section */}
         <div className="max-w-6xl mx-auto">
-          <h1 className="text-4xl font-extrabold mb-8 text-center text-black tracking-wide">Select a Child</h1>
+          <h1 className="mb-6 text-center text-3xl font-extrabold tracking-wide text-black md:mb-8 md:text-4xl">Select a Child</h1>
 
           {/* Important Notes */}
-          <div className="mb-8 rounded-lg border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 sm:p-5 text-gray-800">
-            <div className="mb-3 flex items-center gap-2">
+          <div className="mb-6 rounded-lg border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 sm:p-5 text-gray-800 md:mb-8">
+            <button
+              type="button"
+              onClick={() => setNotesOpen((open) => !open)}
+              aria-expanded={notesOpen}
+              aria-controls="important-notes-list"
+              className="flex min-h-11 w-full items-center gap-2 text-left md:pointer-events-none md:min-h-0"
+            >
               <Info className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
-              <h2 className="text-base sm:text-lg font-bold not-italic text-amber-950">Important Notes</h2>
-            </div>
-            <ul className="space-y-2 text-sm sm:text-base list-disc pl-5 sm:pl-6 leading-relaxed text-amber-950">
+              <span className="flex-1 text-base sm:text-lg font-bold not-italic text-amber-950">Important Notes</span>
+              <ChevronDown
+                className={`h-5 w-5 shrink-0 text-amber-700 transition-transform md:hidden ${notesOpen ? "rotate-180" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+            <ul
+              id="important-notes-list"
+              className={`mt-3 space-y-2 text-sm sm:text-base list-disc pl-5 sm:pl-6 leading-relaxed text-amber-950 md:block ${notesOpen ? "" : "hidden"}`}
+            >
               <li><strong>Verification required:</strong> Parents need to register their child first and wait for verification before accessing class schedules, grades, and library records.</li>
               <li><strong>Pending:</strong> You can select a child with a <strong>Pending</strong> registration status to view further details of your application.</li>
               <li><strong>Needs Revision:</strong> Select that child to see which documents to re-upload and resubmit.</li>
@@ -391,7 +406,7 @@ export const ParentView = () => {
             </ul>
           </div>
 
-          <div className="mb-6 flex items-center gap-3">
+          <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
             <label htmlFor="school-year-filter" className="font-semibold text-black">
               School Year:
             </label>
@@ -399,7 +414,7 @@ export const ParentView = () => {
               id="school-year-filter"
               value={schoolYearFilter}
               onChange={(e) => setSchoolYearFilter(e.target.value)}
-              className="border border-black bg-white px-3 py-2 text-black"
+              className="min-h-11 w-full border border-black bg-white px-3 py-2 text-base text-black sm:w-auto"
             >
               <option value="">All school years</option>
               {schoolYearOptions.map((sy) => (
@@ -411,7 +426,7 @@ export const ParentView = () => {
           </div>
 
           {/* Child Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
             {loading ? (
               <div className="col-span-full flex flex-col items-center justify-center py-12">
                 <div className="animate-spin rounded-full h-12 w-12 border-4 border-gray-200 border-t-[#4eb862]"></div>
@@ -428,15 +443,23 @@ export const ParentView = () => {
               return (
                 <div
                   key={`${card.status}-${card.pr_id ?? card.student_id}`}
-                  className="p-5 cursor-pointer transition-transform hover:-translate-y-1 hover:shadow-lg"
+                  role="button"
+                  tabIndex={0}
+                  className="cursor-pointer break-words p-4 transition-transform hover:-translate-y-1 hover:shadow-lg active:bg-yellow-100 md:p-5"
                   style={{ border: "1px solid #000000", backgroundColor: "#ffffe0" }}
                   onClick={() => handleChildCardClick(card)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleChildCardClick(card);
+                    }
+                  }}
                 >
                   {/* Child Name and Status Badge */}
-                  <div className="flex justify-between items-start mb-4">
-                    <h2 className="text-xl font-bold text-black">{fullName}</h2>
+                  <div className="mb-3 flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-3 md:mb-4">
+                    <h2 className="min-w-0 text-lg font-bold text-black sm:text-xl">{fullName}</h2>
                     <span
-                      className={`text-sm tracking-wide uppercase ${getStatusBadgeColor(status)}`}
+                      className={`shrink-0 text-sm tracking-wide uppercase ${getStatusBadgeColor(status)}`}
                     >
                       {statusLabel(status)}
                     </span>

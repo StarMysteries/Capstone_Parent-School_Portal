@@ -130,7 +130,7 @@ export const LibraryRecords = () => {
                         key={child.student_id}
                         type="button"
                         onClick={() => handleSelectChild(child)}
-                        className="block min-h-11 w-full px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
+                        className="block min-h-11 w-full whitespace-normal break-words px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
                       >
                         {child.fname} {child.lname}{child.syear_start && child.syear_end ? ` (${child.syear_start}-${child.syear_end})` : ""}
                       </button>
@@ -154,14 +154,14 @@ export const LibraryRecords = () => {
                   placeholder="Search book title..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-4 focus:border-green-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-lg border border-gray-300 py-2 pl-10 pr-4 text-base focus:border-green-600 focus:outline-none"
                 />
               </div>
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <select 
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="rounded-lg border border-gray-300 bg-white px-4 py-2 focus:border-green-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-base sm:w-auto focus:border-green-600 focus:outline-none"
                 >
                   <option value="all">All Status</option>
                   <option value="BORROWED">Borrowed</option>
@@ -177,7 +177,7 @@ export const LibraryRecords = () => {
                       setSearchQuery("");
                       setStatusFilter("all");
                     }}
-                    className="rounded-lg bg-red-500 px-4 py-2 font-medium text-white transition-colors hover:bg-red-600"
+                    className="min-h-11 w-full rounded-lg bg-red-500 px-4 py-2 font-medium sm:w-auto text-white transition-colors hover:bg-red-600"
                   >
                     Clear Filters
                   </button>
@@ -190,7 +190,50 @@ export const LibraryRecords = () => {
                 <Loader2 className="h-10 w-10 animate-spin text-green-600" />
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {paged.rows.length === 0 ? (
+                  <div className="rounded-lg border border-gray-300 px-2 py-8 text-center text-gray-500 md:hidden">
+                    {hasActiveFilters ? "No records match your filters." : "No library records found."}
+                  </div>
+                ) : (
+                  <ul className="space-y-3 md:hidden">
+                    {paged.rows.map((rec) => {
+                      const status = displayStatus(rec);
+                      const fine = Number(rec.fine ?? rec.penalty_cost);
+                      return (
+                        <li key={rec.mbr_id} className="rounded-lg border border-gray-300 p-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <p className="min-w-0 flex-[1_1_9rem] break-words font-bold">{rec.copy?.item?.item_name}</p>
+                            <span className={`inline-block shrink-0 rounded-full px-3 py-1 text-xs font-bold ${getStatusColor(status)}`}>
+                              {status}
+                            </span>
+                          </div>
+                          <p className="mt-1 break-words text-xs text-gray-500">
+                            Copy: {rec.copy?.copy_code}
+                            {rec.copy?.item ? ` (ID: ${formatCopyCode(rec.copy.item.item_type, rec.copy.item_id, rec.copy.copy_code)})` : ""}
+                          </p>
+                          <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                            <div>
+                              <dt className="text-xs text-gray-500">Borrowed</dt>
+                              <dd>{formatDate(rec.borrowed_at)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-gray-500">Due Date</dt>
+                              <dd>{formatDate(rec.due_at)}</dd>
+                            </div>
+                          </dl>
+                          {fine > 0 && (
+                            <p className="mt-2 flex justify-between border-t border-gray-200 pt-2 text-sm">
+                              <span>Fine</span>
+                              <span className="font-semibold">{`₱ ${fine.toFixed(2)}`}</span>
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[560px] border-collapse text-left text-sm">
                   <thead>
                     <tr className="bg-gray-100">
@@ -202,6 +245,13 @@ export const LibraryRecords = () => {
                     </tr>
                   </thead>
                   <tbody>
+                    {paged.rows.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="border border-gray-400 px-3 py-8 text-center text-gray-500">
+                          {hasActiveFilters ? "No records match your filters." : "No library records found."}
+                        </td>
+                      </tr>
+                    )}
                     {paged.rows.map((rec) => {
                       const status = displayStatus(rec);
                       return (
@@ -229,11 +279,12 @@ export const LibraryRecords = () => {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
             <Pager page={paged.page} total={paged.total} onPage={setPage} />
           </section>
 
-          <aside className="rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6 self-start">
+          <aside className="order-first lg:order-none rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6 self-start">
             <h2 className="mb-4 text-xl font-bold">Account Summary</h2>
             <div className="space-y-4">
               <div className="flex justify-between border-b pb-2">

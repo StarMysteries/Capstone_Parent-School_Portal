@@ -994,7 +994,7 @@ export const RegisterCard = () => {
             <div className="mb-8 flex items-center gap-3">
               <img
                 src="/Logo.png"
-                alt="Bayog Elementary National School Logo"
+                alt="Pagsabungan Elementary School"
                 className="h-16 w-16 object-contain"
               />
               <h1 className="text-4xl font-bold text-gray-900">Verify Email</h1>
@@ -1064,7 +1064,7 @@ export const RegisterCard = () => {
             <div className="mb-8 flex items-center gap-3">
               <img
                 src="/Logo.png"
-                alt="Bayog Elementary National School Logo"
+                alt="Pagsabungan Elementary School"
                 className="h-16 w-16 shrink-0 object-contain"
               />
               <h1 className="text-4xl font-bold leading-tight text-gray-900">

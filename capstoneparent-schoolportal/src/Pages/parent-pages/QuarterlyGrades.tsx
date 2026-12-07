@@ -121,7 +121,7 @@ export const QuarterlyGrades = () => {
                         key={child.student_id}
                         type="button"
                         onClick={() => handleSelectChild(child)}
-                        className="block min-h-11 w-full px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
+                        className="block min-h-11 w-full whitespace-normal break-words px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
                       >
                         {child.fname} {child.lname}{child.syear_start && child.syear_end ? ` (${child.syear_start}-${child.syear_end})` : ""}
                       </button>
@@ -134,7 +134,7 @@ export const QuarterlyGrades = () => {
         </section>
 
         {loading ? (
-          <div className="flex justify-center items-center h-96">
+          <div className="flex justify-center items-center h-48 md:h-96">
             <Loader2 className="h-16 w-16 animate-spin text-green-600" />
           </div>
         ) : (
@@ -142,7 +142,49 @@ export const QuarterlyGrades = () => {
             {/* Quarterly Grades */}
             <section className="rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6">
               <h2 className="mb-4 text-xl font-bold md:text-2xl">Quarterly Grades</h2>
-              <div className="overflow-x-auto">
+              <div className="md:hidden">
+                {grades.length > 0 ? (
+                  <>
+                    <ul className="space-y-3">
+                      {grades.map((row, index) => (
+                        <li key={index} className="rounded-lg border border-gray-300 p-3">
+                          <p className="break-words font-bold">{row.subject_record?.subject?.name || row.subject_record?.subject_name}</p>
+                          <dl className="mt-2 grid grid-cols-4 gap-2 text-center text-sm">
+                            {([["Q1", row.q1_grade], ["Q2", row.q2_grade], ["Q3", row.q3_grade], ["Q4", row.q4_grade]] as const).map(([label, val]) => (
+                              <div key={label}>
+                                <dt className="text-xs text-gray-500">{label}</dt>
+                                <dd>{val || "-"}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          <dl className="mt-2 space-y-1 border-t border-gray-200 pt-2 text-sm">
+                            <div className="flex justify-between gap-2">
+                              <dt>Final Grade</dt>
+                              <dd className="font-semibold">{row.avg_grade || "-"}</dd>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <dt>Remarks</dt>
+                              <dd className="font-semibold">{row.remarks || "-"}</dd>
+                            </div>
+                          </dl>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-3 rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm font-bold">
+                      <p className="mb-1">General Average</p>
+                      <div className="flex justify-between gap-2">
+                        <span>{generalAverage}</span>
+                        <span>{Number(generalAverage) >= 75 ? "PASSED" : Number(generalAverage) > 0 ? "FAILED" : "-"}</span>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-lg border border-gray-300 px-2 py-8 text-center text-gray-500">
+                    No grade records found.
+                  </div>
+                )}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[420px] border-collapse text-center text-sm">
                   <thead>
                     <tr className="bg-gray-100">
@@ -193,7 +235,33 @@ export const QuarterlyGrades = () => {
             {/* Attendance Records */}
             <section className="rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6">
               <h2 className="mb-4 text-xl font-bold md:text-2xl">Attendance Records</h2>
-              <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-center text-sm md:hidden">
+                <thead>
+                  <tr className="bg-gray-100">
+                    <th className="border border-gray-400 px-2 py-2 font-semibold">Month</th>
+                    <th className="border border-gray-400 px-2 py-2 font-semibold">School Days</th>
+                    <th className="border border-gray-400 px-2 py-2 font-semibold">Present</th>
+                    <th className="border border-gray-400 px-2 py-2 font-semibold">Absent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attendanceMonths.map(m => (
+                    <tr key={m}>
+                      <td className="border border-gray-400 px-2 py-2 text-left font-semibold">{m}</td>
+                      <td className="border border-gray-400 px-2 py-2">{getAttendanceForMonth(m, "school_days")}</td>
+                      <td className="border border-gray-400 px-2 py-2">{getAttendanceForMonth(m, "days_present")}</td>
+                      <td className="border border-gray-400 px-2 py-2">{getAttendanceForMonth(m, "days_absent")}</td>
+                    </tr>
+                  ))}
+                  <tr className="bg-gray-100 font-bold">
+                    <td className="border border-gray-400 px-2 py-2 text-left">Total</td>
+                    <td className="border border-gray-400 px-2 py-2">{calculateTotalAttendance("school_days")}</td>
+                    <td className="border border-gray-400 px-2 py-2">{calculateTotalAttendance("days_present")}</td>
+                    <td className="border border-gray-400 px-2 py-2">{calculateTotalAttendance("days_absent")}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[420px] border-collapse text-center text-xs sm:text-sm">
                   <thead>
                     <tr className="bg-gray-100">
@@ -237,7 +305,25 @@ export const QuarterlyGrades = () => {
         {/* Grading Scale & Remarks */}
         <section className="mt-6 rounded-xl border-2 border-gray-300 bg-white p-4 shadow-sm md:p-6">
           <h2 className="mb-4 text-xl font-bold md:text-2xl">Grading Scale & Remarks</h2>
-          <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-center text-sm md:hidden">
+            <thead>
+              <tr className="bg-gray-100">
+                <th className="border border-gray-400 px-2 py-2 font-semibold">Description</th>
+                <th className="border border-gray-400 px-2 py-2 font-semibold">Grading Scale</th>
+                <th className="border border-gray-400 px-2 py-2 font-semibold">Remarks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {gradingScale.map((row, index) => (
+                <tr key={index}>
+                  <td className="border border-gray-400 px-2 py-2 text-left">{row.description}</td>
+                  <td className="border border-gray-400 px-2 py-2">{row.scale}</td>
+                  <td className="border border-gray-400 px-2 py-2 font-semibold">{row.remarks}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[560px] border-collapse text-center">
               <thead>
                 <tr className="bg-gray-100">

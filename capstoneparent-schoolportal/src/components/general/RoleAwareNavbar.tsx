@@ -15,7 +15,7 @@ import { Navbar } from "@/components/general/Navbar";
 
 type NavConfig = React.ComponentProps<typeof AuthenticatedNavbar>;
 
-const LOGO_ALT = "Bayog Elementary National School Logo";
+const LOGO_ALT = "Pagsabungan Elementary School";
 
 const ANNOUNCEMENT_PATHS = ["/announcements"];
 
@@ -117,6 +117,7 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
       ],
     },
     logoAlt: LOGO_ALT,
+    mobileFriendly: true,
   },
 };
 
