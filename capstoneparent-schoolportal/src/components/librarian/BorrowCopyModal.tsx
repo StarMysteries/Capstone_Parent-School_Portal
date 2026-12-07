@@ -10,6 +10,7 @@ import { libraryApi } from "@/lib/api/libraryApi";
 import { invalidateLibrary } from "@/lib/queryKeys.library";
 import type { LearningMaterial } from "@/lib/api/types";
 
+import { formatDate } from "./loanDisplay";
 import { BTN_PRIMARY } from "@/components/librarian/styles";
 interface BorrowCopyModalProps {
   onClose: () => void;
@@ -102,6 +103,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
           onClose={() => setSelectedCopyId(null)}
           onConfirm={handleBorrow}
           lookupBorrowers={async (query) => (await libraryApi.lookupBorrowers(query)).data}
+          returnDate={formatDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString())}
           confirmLabel={loading ? "Saving..." : "Confirm"}
         />
       )}
