@@ -124,7 +124,7 @@ export const LibraryRecords = () => {
                   <ChevronDown className={`h-5 w-5 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {isDropdownOpen && (
-                  <div className="absolute right-0 mt-2 w-full md:w-64 rounded-lg border border-gray-300 bg-white shadow-lg z-10">
+                  <div className="absolute right-0 mt-2 w-full md:w-80 rounded-lg border border-gray-300 bg-white shadow-lg z-10">
                     {otherChildren.map((child: ParentChild) => (
                       <button
                         key={child.student_id}
@@ -132,7 +132,7 @@ export const LibraryRecords = () => {
                         onClick={() => handleSelectChild(child)}
                         className="block min-h-11 w-full px-4 py-3 text-left text-base md:text-lg hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg"
                       >
-                        {child.fname} {child.lname}
+                        {child.fname} {child.lname}{child.syear_start && child.syear_end ? ` (${child.syear_start}-${child.syear_end})` : ""}
                       </button>
                     ))}
                   </div>
