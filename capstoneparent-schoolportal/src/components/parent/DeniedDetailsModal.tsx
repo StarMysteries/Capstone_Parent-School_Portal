@@ -46,14 +46,14 @@ export const DeniedDetailsModal = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-3 sm:px-4">
-      <div className="w-full max-w-5xl max-h-[92dvh] rounded-xl p-4 sm:p-8 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
+      <div className="w-full max-w-5xl max-h-[90vh] rounded-xl p-6 sm:p-8 shadow-2xl overflow-y-auto" style={{ backgroundColor: "#FCF5CA" }}>
         {/* Header */}
-        <div className="flex items-start justify-between gap-2 mb-6">
-          <h2 className="text-2xl sm:text-4xl font-bold text-black font-sans">Details</h2>
+        <div className="flex items-start justify-between mb-6">
+          <h2 className="text-4xl font-bold text-black font-sans">Details</h2>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-11 w-11 items-center justify-center text-red-500 transition-colors hover:text-red-600 shrink-0"
+            className="text-red-500 transition-colors hover:text-red-600 shrink-0"
             aria-label="Close denied details modal"
           >
             <X className="h-10 w-10 font-bold" strokeWidth={3} />
@@ -61,7 +61,7 @@ export const DeniedDetailsModal = ({
         </div>
 
         {/* Info Section */}
-        <div className="space-y-2 mb-10 text-black text-lg sm:text-2xl font-normal break-words">
+        <div className="space-y-2 mb-10 text-black text-2xl font-normal">
           <p>
             Student name: <span className="font-bold">{child.name}</span>
           </p>
@@ -99,7 +99,7 @@ export const DeniedDetailsModal = ({
 
         {canResubmit && (
           <>
-        <div className="text-lg sm:text-2xl font-normal mb-4 text-black">Your Information:</div>
+        <div className="text-2xl font-normal mb-4 text-black">Your Information:</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
           {([
             ["fname", "First Name", stripNonLetters],
@@ -113,13 +113,13 @@ export const DeniedDetailsModal = ({
                 type="text"
                 value={profile[field]}
                 onChange={(e) => onProfileChange({ ...profile, [field]: clean(e.target.value) })}
-                className="h-12 sm:h-11 min-w-0 bg-white px-3 text-base sm:text-lg font-normal border border-gray-300 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+                className="h-11 bg-white px-3 text-lg font-normal border border-gray-300 focus:outline-none focus:ring-2 focus:ring-(--button-green)"
               />
             </label>
           ))}
         </div>
 
-        <div className="text-lg sm:text-2xl font-normal mb-6 text-black">
+        <div className="text-2xl font-normal mb-6 text-black">
           {(child.missingDocuments?.length ?? 0) > 0
             ? `Upload Files (${child.missingDocuments!.length} required, one for each document listed above):`
             : "Upload Files (optional, no documents were marked missing or invalid):"}
@@ -130,7 +130,7 @@ export const DeniedDetailsModal = ({
           <div className="flex flex-col gap-3">
             <label
               htmlFor="denied-files-upload"
-              className="flex w-full sm:max-w-xs items-center justify-between cursor-pointer px-4 py-3 font-bold text-black shadow-sm transition-all select-none hover:opacity-90"
+              className="flex w-full max-w-xs items-center justify-between cursor-pointer px-4 py-3 font-bold text-black shadow-sm transition-all select-none hover:opacity-90"
               style={{ backgroundColor: "#C0D53B" }}
             >
               <span className="text-xl">File Upload</span>
@@ -147,9 +147,9 @@ export const DeniedDetailsModal = ({
 
             <div className="space-y-2">
               {deniedUploads.map((file, index) => (
-                <div key={`${file.name}-${index}`} className="flex min-w-0 justify-between items-center bg-white px-3 py-1 shadow-sm border border-gray-100">
-                  <span className="text-sm font-medium text-gray-800 truncate min-w-0 pr-2">{file.name}</span>
-                  <button aria-label="Remove" type="button" onClick={() => onRemoveDeniedFile(index)} className="text-red-400 hover:text-red-600 transition-colors shrink-0 p-2">
+                <div key={`${file.name}-${index}`} className="flex justify-between items-center bg-white px-3 py-1 shadow-sm border border-gray-100">
+                  <span className="text-sm font-medium text-gray-800 truncate pr-2">{file.name}</span>
+                  <button aria-label="Remove" type="button" onClick={() => onRemoveDeniedFile(index)} className="text-red-400 hover:text-red-600 transition-colors">
                     <Trash2 className="w-5 h-5" />
                   </button>
                 </div>
@@ -158,12 +158,12 @@ export const DeniedDetailsModal = ({
           </div>
         </div>
 
-        <div className="flex justify-center mt-8 sm:mt-12 mb-4">
+        <div className="flex justify-center mt-12 mb-4">
           <button
             type="button"
             onClick={onResubmit}
             disabled={!isFormValid || isSubmitting}
-            className="w-full sm:w-auto px-6 sm:px-12 py-3 text-xl sm:text-2xl font-bold text-white rounded-3xl transition-all flex items-center justify-center gap-3 shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-12 py-3 text-2xl font-bold text-white rounded-3xl transition-all flex items-center justify-center gap-3 shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ backgroundColor: "#4eb872" }}
           >
             {isSubmitting ? (
