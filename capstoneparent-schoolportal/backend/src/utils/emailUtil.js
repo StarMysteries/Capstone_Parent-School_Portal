@@ -224,15 +224,14 @@ const sendParentVerifiedEmail = async (
       from: FROM_ADDRESS,
       to: email,
       subject: wasAlreadyActive
-        ? "Application Approved: Access Granted"
-        : "Application Approved: Your Parent Account Has Been Verified",
+        ? "Access Granted"
+        : "Your Parent Account Has Been Verified",
       html: `
         <div style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; color: #374151;">
-          <h2 style="color: #111827; margin-top: 0;">Application Approved</h2>
+          <h2 style="color: #111827; margin-top: 0;">${wasAlreadyActive ? "Access Granted" : "Account Verified"}</h2>
           <p>Hello ${safeName},</p>
-          <p>Your application has been approved.</p>
           ${wasAlreadyActive ? "" : "<p>Your parent account has been verified and is now active.</p>"}
-          <p>You now have access to the <strong>class schedule, grades, and library records</strong> of ${studentsList}${wasAlreadyActive ? "" : ", the student(s) you applied for"}.</p>
+          <p>You now have access to the <strong>class schedule, grades, and library records</strong> of ${studentsList}${wasAlreadyActive ? "" : ", the student(s) you applied registration for"}.</p>
           <div style="margin: 24px 0;">
             <a href="${LOGIN_URL}" style="display: inline-block; padding: 12px 24px; background-color: #10b981; color: white; text-decoration: none; border-radius: 5px; font-weight: bold;">Login to Portal</a>
           </div>
