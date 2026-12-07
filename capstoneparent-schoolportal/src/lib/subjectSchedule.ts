@@ -54,3 +54,32 @@ export const compareBySchedule = (
   }
   return a.name.localeCompare(b.name);
 };
+
+/** True when two schedules share a weekday and their time ranges intersect (touching ends do not clash). */
+export const schedulesOverlap = (
+  a: { time_start: string; time_end: string; days: DayCode[] },
+  b: { time_start: string; time_end: string; days: DayCode[] },
+) =>
+  a.days.some((d) => b.days.includes(d)) &&
+  toMinutes(a.time_start) < toMinutes(b.time_end) &&
+  toMinutes(b.time_start) < toMinutes(a.time_end);
+
+export type BreakKind = "RECESS" | "LUNCH";
+
+export interface ClassBreak {
+  kind: BreakKind;
+  time_start: string;
+  time_end: string;
+}
+
+export const BREAK_KINDS: BreakKind[] = ["RECESS", "LUNCH"];
+export const BREAK_LABELS: Record<BreakKind, string> = { RECESS: "Recess", LUNCH: "Lunch" };
+/** Breaks apply to every school day. */
+export const BREAK_DAYS: DayCode[] = ["M", "T", "W", "TH", "F"];
+
+/** A break as a schedule, so it can be compared with subjects through schedulesOverlap. */
+export const breakAsSchedule = (b: { time_start: string; time_end: string }) => ({
+  time_start: b.time_start,
+  time_end: b.time_end,
+  days: BREAK_DAYS,
+});

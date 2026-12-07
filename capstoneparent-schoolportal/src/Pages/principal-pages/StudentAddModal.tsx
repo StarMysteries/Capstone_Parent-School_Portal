@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Search, Upload, UserPlus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FormInputError } from '@/components/ui/FormInputError';
@@ -67,7 +67,7 @@ export const StudentAddModal = ({
   const selectedStudent =
     lookupResults.find((student) => student.id === selectedStudentId) ?? null;
 
-  const resetState = () => {
+  const resetState = useCallback(() => {
     setActiveTab('single');
     setSingleQuery('');
     setLookupResults([]);
@@ -82,13 +82,13 @@ export const StudentAddModal = ({
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  };
+  }, [clearFeedback]);
 
   useEffect(() => {
     if (!isOpen) {
       resetState();
     }
-  }, [isOpen]);
+  }, [isOpen, resetState]);
 
   const handleClose = () => {
     resetState();
@@ -238,12 +238,12 @@ export const StudentAddModal = ({
 
   return (
     <>
-    <Dialog open={isOpen && !summary && !batchError} onOpenChange={(open) => !open && handleClose()}>
+    <Dialog open={isOpen && !summary && !batchError} onOpenChange={(open) => !open && !isSearching && !isSubmitting && handleClose()}>
       <DialogContent className="max-w-2xl border-none bg-[#FFFACD] p-0 gap-0" showCloseButton={false}>
         <DialogHeader className="p-6 pb-4">
           <div className="flex items-center justify-between">
             <DialogTitle className="text-2xl font-bold text-gray-900">Add Students</DialogTitle>
-            <button
+            <button aria-label="Close"
               onClick={handleClose}
               className="text-red-600 transition-colors hover:text-red-700"
               disabled={isSearching || isSubmitting}

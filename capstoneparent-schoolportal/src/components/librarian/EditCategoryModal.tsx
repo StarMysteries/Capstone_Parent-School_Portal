@@ -44,12 +44,13 @@ const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
 	};
 
 	return (
-		<Modal isOpen={true} onClose={onClose} title="Edit Category">
+		<Modal isOpen={true} onClose={onClose} title="Edit Category" isLoading={isSubmitting}>
 			<div className="space-y-4">
 				<input
 					type="text"
 					value={categoryName}
 					onChange={(event) => setCategoryName(event.target.value)}
+					disabled={isSubmitting}
 					placeholder="Category name"
 					className="w-full px-4 py-3 text-lg border-2 border-black rounded-md focus:outline-none focus:ring-2 focus:ring-(--button-green) transition-colors hover:border-gray-600 disabled:cursor-not-allowed disabled:opacity-60 placeholder-gray-400"
 				/>

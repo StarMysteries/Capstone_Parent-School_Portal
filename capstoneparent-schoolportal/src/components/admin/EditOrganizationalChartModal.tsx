@@ -106,7 +106,7 @@ export const EditOrganizationalChartModal = ({
       setFileName(getReadableFileName(c));
       setSelectedFile(null);
     }
-  }, [isOpen, mode, editYear, charts]);
+  }, [isOpen, mode, editYear, charts, clearFeedback]);
 
   const handleUploadClick = () => {
     inputRef.current?.click();
@@ -197,7 +197,7 @@ export const EditOrganizationalChartModal = ({
   const title = mode === "add" ? "Add organizational chart" : "Edit organizational chart";
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} contentClassName="max-w-3xl">
+    <Modal isOpen={isOpen} onClose={onClose} isLoading={isSaving} title={title} contentClassName="max-w-3xl">
       <div className="space-y-6">
         {mode === "add" ? (
           <p className="text-lg text-black/80">

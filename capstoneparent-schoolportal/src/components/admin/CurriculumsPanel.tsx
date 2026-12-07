@@ -427,11 +427,11 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
         </div>
       )}
 
-      <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} title="Create Curriculum">
+      <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} isLoading={isSaving} title="Create Curriculum">
         <div className="flex flex-col gap-4">
           <div>
             <FieldLabel title="Curriculum Name" hint="The name shown when choosing a curriculum for a class." />
-            <Input value={createName} onChange={(e) => setCreateName(e.target.value.toUpperCase())} className="h-12 bg-white uppercase" />
+            <Input value={createName} disabled={isSaving} onChange={(e) => setCreateName(e.target.value.toUpperCase())} className="h-12 bg-white uppercase" />
           </div>
           <div>
             <FieldLabel title="Starting Year" hint="This field refers to what year the curriculum will start" />
@@ -440,12 +440,13 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               min={2000}
               max={2100}
               value={createStartYear}
+              disabled={isSaving}
               onChange={(e) => setCreateStartYear(e.target.value)}
               className="h-12 bg-white"
             />
           </div>
           <div className="flex gap-3">
-            <Button variant="outline" onClick={() => setIsCreateOpen(false)} className="h-12 flex-1 border-gray-300">
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)} disabled={isSaving} className="h-12 flex-1 border-gray-300">
               Cancel
             </Button>
             <Button
@@ -453,13 +454,13 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               disabled={isSaving || !createName.trim() || !createStartYear}
               className="h-12 flex-1 bg-(--button-green) text-white hover:bg-green-700"
             >
-              {isSaving ? <Loader2 className="h-5 w-5 animate-spin" /> : "Create"}
+              {isSaving ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" />Creating...</> : "Create"}
             </Button>
           </div>
         </div>
       </Modal>
 
-      <Modal isOpen={editing !== null} onClose={() => setEditing(null)} title="Edit Curriculum">
+      <Modal isOpen={editing !== null} onClose={() => setEditing(null)} isLoading={isSaving} title="Edit Curriculum">
         <div className="flex flex-col gap-4">
           {editing && editing.classes_using > 0 && (
             <p className="rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-800">
@@ -470,7 +471,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
             <FieldLabel title="Curriculum Name" hint="The name shown when choosing a curriculum for a class." />
             <Input
               value={editName}
-              disabled={(editing?.classes_using ?? 0) > 0}
+              disabled={isSaving || (editing?.classes_using ?? 0) > 0}
               onChange={(e) => setEditName(e.target.value)}
               className="h-12 bg-white"
             />
@@ -482,7 +483,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               min={2000}
               max={2100}
               value={editStartYear}
-              disabled={(editing?.classes_using ?? 0) > 0}
+              disabled={isSaving || (editing?.classes_using ?? 0) > 0}
               onChange={(e) => setEditStartYear(e.target.value)}
               className="h-12 bg-white"
             />
@@ -493,7 +494,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               hint="This field refers to what month the curriculum will end"
               optional
             />
-            <select value={editEndMonth} onChange={(e) => setEditEndMonth(e.target.value)} className={FIELD}>
+            <select value={editEndMonth} disabled={isSaving} onChange={(e) => setEditEndMonth(e.target.value)} className={FIELD}>
               <option value="">No end month</option>
               {MONTHS.map((month, index) => (
                 <option key={month} value={index + 1}>
@@ -509,6 +510,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               min={2000}
               max={2100}
               value={editEndYear}
+              disabled={isSaving}
               onChange={(e) => setEditEndYear(e.target.value)}
               className="h-12 bg-white"
             />
@@ -520,6 +522,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
             <FieldLabel title="Status" hint="Only Active curriculums can be chosen for new classes." />
             <select
               value={editStatus}
+              disabled={isSaving}
               onChange={(e) => setEditStatus(e.target.value as CurriculumStatus)}
               className={FIELD}
             >
@@ -543,7 +546,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
             </p>
           )}
           <div className="flex gap-3">
-            <Button variant="outline" onClick={() => setEditing(null)} className="h-12 flex-1 border-gray-300">
+            <Button variant="outline" onClick={() => setEditing(null)} disabled={isSaving} className="h-12 flex-1 border-gray-300">
               Cancel
             </Button>
             <Button
@@ -551,7 +554,7 @@ export const CurriculumsPanel = ({ subjects, gradeLevels }: Props) => {
               disabled={isSaving || editInvalid}
               className="h-12 flex-1 bg-(--button-green) text-white hover:bg-green-700"
             >
-              {isSaving ? <Loader2 className="h-5 w-5 animate-spin" /> : "Save Changes"}
+              {isSaving ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" />Saving...</> : "Save Changes"}
             </Button>
           </div>
         </div>

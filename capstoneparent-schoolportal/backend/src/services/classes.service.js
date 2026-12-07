@@ -7,6 +7,10 @@ const { withNameLock } = require("../utils/nameLock");
 const {
   toDbTime,
   parseSchedule,
+  fromDbTime,
+  parseBreaks,
+  breakSchedule,
+  teacherConflictMap,
   schedulesOverlap,
   withSchedule,
 } = require("../utils/subjectSchedule");
@@ -172,6 +176,65 @@ const conflict = (message) => Object.assign(new Error(message), { status: 409 })
 
 const describeClass = (c) =>
   `${c.grade_level.grade_level} - ${c.section.section_name} for SY ${c.syear_start}-${c.syear_end}`;
+
+const NEEDS_SCHEDULE_MESSAGE = "Set the subject schedule before assigning a teacher";
+
+const presentBreak = (b) => ({
+  kind: b.kind,
+  time_start: fromDbTime(b.time_start),
+  time_end: fromDbTime(b.time_end),
+});
+
+const breakLabel = (kind) => (kind === "RECESS" ? "Recess" : "Lunch");
+
+// Teachers whose other subjects (same school year) clash with a subject's schedule, keyed by user_id.
+// `scheduleOverride` tests a not-yet-saved schedule. Empty when the subject is unscheduled or self-contained.
+const loadTeacherConflicts = async (db, srecordId, scheduleOverride) => {
+  const record = await db.subjectRecord.findUnique({
+    where: { srecord_id: srecordId },
+    include: {
+      days: true,
+      class_lists: { include: { class_list: { include: { grade_level: true } } } },
+    },
+  });
+  if (!record) return {};
+  const own = withSchedule(record);
+  const schedule = scheduleOverride ?? (own.time_start && own.days.length ? own : null);
+  if (!schedule) return {};
+  const classes = record.class_lists.map((l) => l.class_list);
+  if (classes.some((c) => isSelfContainedGrade(c.grade_level.grade_level))) return {};
+
+  const result = {};
+  for (const year of classes) {
+    const others = await db.subjectRecord.findMany({
+      where: {
+        srecord_id: { not: srecordId },
+        subject_teacher: { not: null },
+        time_start: { not: null },
+        class_lists: { some: { class_list: { syear_start: year.syear_start, syear_end: year.syear_end } } },
+      },
+      include: {
+        days: true,
+        class_lists: { include: { class_list: { include: { grade_level: true, section: true } } } },
+      },
+    });
+    const entries = others.flatMap((o) => {
+      const sched = withSchedule(o);
+      return o.class_lists.map((l) => ({
+        ...sched,
+        teacher_id: o.subject_teacher,
+        class_label: describeClass(l.class_list),
+        syear_start: l.class_list.syear_start,
+        syear_end: l.class_list.syear_end,
+      }));
+    });
+    Object.assign(result, teacherConflictMap(schedule, year, entries, srecordId));
+  }
+  return result;
+};
+
+const describeTeacherConflict = (c) =>
+  `${c.subject_name} in ${c.class_label} (${c.time_start}-${c.time_end} ${c.days.join("")})`;
 
 // An adviser of a self-contained grade (K-2) teaches every subject of that class,
 // so they cannot teach in any other class during the same school year.
@@ -1358,6 +1421,7 @@ const classesService = {
       include: {
         grade_level: true,
         section: true,
+        curriculum_ref: true,
         adviser: {
           select: { user_id: true, fname: true, lname: true },
         },
@@ -1813,6 +1877,8 @@ const classesService = {
           `Subjects of ${classGrade.grade_level} are taught by the class adviser and cannot be assigned to another teacher`,
         );
       }
+      // A new subject has no schedule yet; self-contained classes are exempt.
+      if (!selfContained) throw badRequest(NEEDS_SCHEDULE_MESSAGE);
       await assertActiveUser(prisma, subject_teacher, "Teacher");
       await assertNotSelfContainedAdviserElsewhere(
         prisma,
@@ -1904,6 +1970,7 @@ const classesService = {
           include: {
             grade_level: true,
             section: true,
+            breaks: { orderBy: { time_start: "asc" } },
             subject_records: {
               include: {
                 subject_record: {
@@ -1928,7 +1995,55 @@ const classesService = {
       grade_level: classData.grade_level.grade_level,
       section_name: classData.section.section_name,
       subjects: classData.subject_records.map((entry) => withSchedule(entry.subject_record)),
+      breaks: classData.breaks.map(presentBreak),
     };
+  },
+
+  // Replaces the class's recess/lunch breaks (empty list clears). Breaks run Mon-Fri.
+  async setClassBreaks(classId, input) {
+    const breaks = parseBreaks(input?.breaks);
+    return withNameLock(prisma, SCHEDULE_LOCK, async (tx) => {
+      const classData = await findOrThrow(
+        () =>
+          tx.classList.findUnique({
+            where: { clist_id: classId },
+            include: { subject_records: { include: { subject_record: { include: { days: true } } } } },
+          }),
+        "Class not found",
+      );
+      for (const b of breaks) {
+        for (const entry of classData.subject_records) {
+          const other = withSchedule(entry.subject_record);
+          if (!other.time_start || other.days.length === 0) continue;
+          if (schedulesOverlap(breakSchedule(b), other)) {
+            throw conflict(
+              `${breakLabel(b.kind)} overlaps with ${other.subject_name} (${other.time_start}-${other.time_end} ${other.days.join("")})`,
+            );
+          }
+        }
+      }
+      await tx.classBreak.deleteMany({ where: { clist_id: classId } });
+      if (breaks.length > 0) {
+        await tx.classBreak.createMany({
+          data: breaks.map((b) => ({
+            clist_id: classId,
+            kind: b.kind,
+            time_start: toDbTime(b.time_start),
+            time_end: toDbTime(b.time_end),
+          })),
+        });
+      }
+      return breaks;
+    });
+  },
+
+  // Teachers who would clash with this subject's schedule if assigned to it, keyed by user_id.
+  async getTeacherConflicts(srecordId) {
+    await findOrThrow(
+      () => prisma.subjectRecord.findUnique({ where: { srecord_id: srecordId } }),
+      "Subject not found",
+    );
+    return loadTeacherConflicts(prisma, srecordId);
   },
 
   // Sets when a subject meets. Replaces any earlier schedule; refuses clashes inside the same class.
@@ -1946,6 +2061,7 @@ const classesService = {
                 include: {
                   class_list: {
                     include: {
+                      breaks: true,
                       subject_records: { include: { subject_record: { include: { days: true } } } },
                     },
                   },
@@ -1955,6 +2071,26 @@ const classesService = {
           }),
         "Subject not found",
       );
+
+      for (const link of record.class_lists) {
+        for (const b of link.class_list.breaks) {
+          const brk = presentBreak(b);
+          if (schedulesOverlap(schedule, breakSchedule(brk))) {
+            throw conflict(
+              `This schedule overlaps with ${breakLabel(brk.kind)} (${brk.time_start}-${brk.time_end} M-F)`,
+            );
+          }
+        }
+      }
+
+      if (record.subject_teacher) {
+        const clash = (await loadTeacherConflicts(tx, srecordId, schedule))[record.subject_teacher];
+        if (clash) {
+          throw conflict(
+            `This schedule conflicts with the assigned teacher's other subject ${describeTeacherConflict(clash)}`,
+          );
+        }
+      }
 
       for (const link of record.class_lists) {
         for (const sibling of link.class_list.subject_records) {
@@ -1983,47 +2119,64 @@ const classesService = {
   },
 
   async assignTeacherToSubject(subjectId, teacherId) {
-    const subject = await findOrThrow(
-      () =>
-        prisma.subjectRecord.findUnique({
-          where: { srecord_id: subjectId },
-          include: {
-            class_lists: {
-              include: { class_list: { include: { grade_level: true } } },
+    // Locked with schedule saves so a clash cannot slip in between the check and the update.
+    return withNameLock(prisma, SCHEDULE_LOCK, async (tx) => {
+      const subject = await findOrThrow(
+        () =>
+          tx.subjectRecord.findUnique({
+            where: { srecord_id: subjectId },
+            include: {
+              days: true,
+              class_lists: {
+                include: { class_list: { include: { grade_level: true } } },
+              },
             },
-          },
-        }),
-      "Subject record not found",
-    );
+          }),
+        "Subject record not found",
+      );
 
-    await assertActiveUser(prisma, teacherId, "Teacher");
+      await assertActiveUser(tx, teacherId, "Teacher");
 
-    for (const link of subject.class_lists) {
-      const cls = link.class_list;
-      if (isSelfContainedGrade(cls.grade_level.grade_level) && cls.class_adviser !== teacherId) {
-        throw conflict(
-          `Subjects of ${cls.grade_level.grade_level} are taught by the class adviser and cannot be assigned to another teacher`,
-        );
+      let selfContained = false;
+      for (const link of subject.class_lists) {
+        const cls = link.class_list;
+        if (isSelfContainedGrade(cls.grade_level.grade_level)) {
+          selfContained = true;
+          if (cls.class_adviser !== teacherId) {
+            throw conflict(
+              `Subjects of ${cls.grade_level.grade_level} are taught by the class adviser and cannot be assigned to another teacher`,
+            );
+          }
+        }
+        await assertNotSelfContainedAdviserElsewhere(tx, teacherId, cls.syear_start, cls.clist_id);
       }
-      await assertNotSelfContainedAdviserElsewhere(prisma, teacherId, cls.syear_start, cls.clist_id);
-    }
 
-    return prisma.subjectRecord.update({
-      where: { srecord_id: subjectId },
-      data: { subject_teacher: teacherId },
-      include: {
-        teacher: { select: { user_id: true, fname: true, lname: true } },
-        class_lists: {
-          include: {
-            class_list: {
-              include: {
-                grade_level: true,
-                section: true,
+      if (!selfContained) {
+        const sched = withSchedule(subject);
+        if (!sched.time_start || sched.days.length === 0) throw badRequest(NEEDS_SCHEDULE_MESSAGE);
+        const clash = (await loadTeacherConflicts(tx, subjectId))[teacherId];
+        if (clash) {
+          throw conflict(`This teacher already teaches ${describeTeacherConflict(clash)} at an overlapping time`);
+        }
+      }
+
+      return tx.subjectRecord.update({
+        where: { srecord_id: subjectId },
+        data: { subject_teacher: teacherId },
+        include: {
+          teacher: { select: { user_id: true, fname: true, lname: true } },
+          class_lists: {
+            include: {
+              class_list: {
+                include: {
+                  grade_level: true,
+                  section: true,
+                },
               },
             },
           },
         },
-      },
+      });
     });
   },
 
@@ -2510,9 +2663,11 @@ const classesService = {
   },
 
   // Data that pre-fills the downloadable grade templates (same access rules as importing).
-  async getClassTemplateData(classId, user) {
-    await this.authorizeClassGradeImport(classId, user);
-    const [students, classSubjects, classList] = await Promise.all([
+  async getClassTemplateData(classId, user, { attendanceOnly = false } = {}) {
+    // Grade 3-6 advisers cannot import grades but own the attendance sheet.
+    if (attendanceOnly) await this.authorizeClassImport(classId, user);
+    else await this.authorizeClassGradeImport(classId, user);
+    const [classStudents, classSubjects, classList] = await Promise.all([
       loadClassStudentsForImport(classId),
       prisma.classListSubjectRecord.findMany({
         where: { clist_id: classId },
@@ -2523,6 +2678,19 @@ const classesService = {
         select: { grade_level: { select: { grade_level: true } }, section: { select: { section_name: true } } },
       }),
     ]);
+    // Recorded absences pre-fill the attendance sheet.
+    const records = classStudents.length
+      ? await prisma.attendanceRecord.findMany({
+          where: { student_id: { in: classStudents.map((s) => s.student_id) }, month: { in: ATTENDANCE_MONTHS } },
+          select: { student_id: true, month: true, days_absent: true },
+        })
+      : [];
+    const absencesById = new Map();
+    records.forEach((r) => {
+      if (!absencesById.has(r.student_id)) absencesById.set(r.student_id, {});
+      absencesById.get(r.student_id)[r.month] = r.days_absent;
+    });
+    const students = classStudents.map((s) => ({ ...s, absences: absencesById.get(s.student_id) }));
     return {
       gradeLevel: classList?.grade_level?.grade_level,
       section: classList?.section?.section_name,
@@ -3032,6 +3200,6 @@ const { wrapService } = require("../utils/cache");
 // Reads are cached (args incl. user/roles are in the key); every other method clears the cache.
 module.exports = wrapService(classesService, {
   ns: "classes",
-  reads: {"getAllClasses":30000,"getTeacherClasses":30000,"getTeacherSubjects":30000,"getAllSections":300000,"getAllGradeLevels":600000,"getClassById":30000,"getAvailableSubjectsForClass":30000,"getClassSubjects":30000,"getClassSchedule":30000,"getAllSubjects":30000,"getGradeHistory":30000,"getQuarterlyAverages":30000},
+  reads: {"getAllClasses":30000,"getTeacherClasses":30000,"getTeacherSubjects":30000,"getAllSections":300000,"getAllGradeLevels":600000,"getClassById":30000,"getAvailableSubjectsForClass":30000,"getClassSubjects":30000,"getClassSchedule":30000,"getTeacherConflicts":30000,"getAllSubjects":30000,"getGradeHistory":30000,"getQuarterlyAverages":30000},
   pure: ["authorizeClassAdviser","authorizeSubjectRoster","authorizeClassImport","authorizeClassGradeImport","authorizeSubjectImport","getClassTemplateData","getSubjectTemplateData","exportAllQuartersGrades"],
 });

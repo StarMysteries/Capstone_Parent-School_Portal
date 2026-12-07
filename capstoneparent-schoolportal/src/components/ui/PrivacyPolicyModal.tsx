@@ -1,7 +1,7 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/store/authStore";
-import { Lock, Eye, FileText } from "lucide-react";
+import { Lock, Eye, FileText, ShieldCheck, Clock } from "lucide-react";
 import { authApi } from "@/lib/api";
 import { useNavigate } from "react-router-dom";
 import { useState } from "react";
@@ -58,7 +58,7 @@ export const PrivacyPolicyModal = () => {
                 <h3>Data Protection</h3>
               </div>
               <p className="text-base text-gray-800 leading-relaxed">
-                We safeguard your information with high-level encryption. Your personal contact details and student academic records are strictly confidential and only accessible by authorized school personnel.
+                This portal processes minors&apos; academic records and parents&apos; supporting verification documents in line with the Data Privacy Act of 2012. Authenticated users are required to review and accept this Privacy Policy before accessing portal features.
               </p>
             </section>
 
@@ -84,7 +84,35 @@ export const PrivacyPolicyModal = () => {
                   <div className="size-2 bg-(--button-green) rounded-full" />
                   Trusted Device IDs
                 </li>
+                <li className="flex items-center gap-2">
+                  <div className="size-2 bg-(--button-green) rounded-full" />
+                  Parent Verification Documents
+                </li>
+                <li className="flex items-center gap-2">
+                  <div className="size-2 bg-(--button-green) rounded-full" />
+                  Attendance, Schedules and Library Records
+                </li>
               </ul>
+            </section>
+
+            <section className="p-5 rounded-2xl bg-white border-2 border-gray-900 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] space-y-3">
+              <div className="flex items-center gap-2 text-gray-900 font-bold uppercase tracking-wider text-sm">
+                <ShieldCheck className="size-5 text-(--button-green)" />
+                <h3>Access Control</h3>
+              </div>
+              <p className="text-base text-gray-800 leading-relaxed">
+                Access to sensitive records is strictly enforced through role-based access control. Parent verification documents are viewable only by authorized reviewers (Administrators, Principals, and Teachers). Verified parents can view only their own linked children&apos;s grades, attendance, schedules, and library records.
+              </p>
+            </section>
+
+            <section className="p-5 rounded-2xl bg-white border-2 border-gray-900 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] space-y-3">
+              <div className="flex items-center gap-2 text-gray-900 font-bold uppercase tracking-wider text-sm">
+                <Clock className="size-5 text-gray-700" />
+                <h3>Document Retention</h3>
+              </div>
+              <p className="text-base text-gray-800 leading-relaxed">
+                Submitted verification documents are deleted once school administration approves or denies the application. Documents from applications that need revision stay in the database for 7 days only, then are deleted.
+              </p>
             </section>
 
             <section className="p-5 rounded-2xl bg-white border-2 border-gray-900 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] space-y-3">

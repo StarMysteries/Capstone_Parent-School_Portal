@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryApi } from "@/lib/api/libraryApi";
 import { invalidateLibrary, libraryKeys } from "@/lib/queryKeys.library";
 import { REFERENCE_STALE_MS } from "@/lib/queryClient";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 import { Pencil } from "lucide-react";
 import { Loader } from "@/components/ui/Loader";
 import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
@@ -85,6 +86,7 @@ const CategoriesPanel = () => {
     queryFn: () => libraryApi.getAllCategories(),
     staleTime: REFERENCE_STALE_MS,
   });
+  useQueryErrorFeedback(categoriesQuery.error, "Failed to load categories");
   const categories = categoriesQuery.data?.data ?? EMPTY_CATEGORIES;
   const loading = categoriesQuery.isFetching;
 
@@ -152,7 +154,7 @@ const CategoriesPanel = () => {
 
           <div className="mx-auto w-full max-w-2xl">
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
+              <Input aria-label="Search category"
                 placeholder="Search category..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

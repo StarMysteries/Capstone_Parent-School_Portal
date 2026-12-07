@@ -1,9 +1,11 @@
 import { curriculumsApi, type Curriculum } from '@/lib/api/curriculumsApi';
-import type { DayCode } from '@/lib/subjectSchedule';
+import type { ClassBreak, DayCode } from '@/lib/subjectSchedule';
+import { getClassBreaks } from '@/lib/api/classBreaks';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { REFERENCE_STALE_MS } from '@/lib/queryClient';
 import { schoolKeys } from '@/lib/queryKeys.school';
+import { useQueryErrorFeedback } from '@/lib/useQueryErrorFeedback';
 import {
   Select,
   SelectContent,
@@ -33,6 +35,7 @@ import {
   fetchClasses,
   removeStudentFromClass,
   setSubjectSchedule,
+  setClassBreaks,
   updateClass,
 } from '@/Pages/principal-pages/services/api';
 import type { ClassItem, SubjectItem, Student } from '@/Pages/principal-pages/types';
@@ -48,6 +51,7 @@ import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 
 const MAX_SCHOOL_YEAR = 9998;
 const EMPTY_CLASSES: ClassItem[] = [];
+const EMPTY_BREAKS: ClassBreak[] = [];
 const EMPTY_CURRICULUMS: Curriculum[] = [];
 
 /** Start-year combobox: dropdown of current..current+10, manual typing allowed. */
@@ -86,7 +90,7 @@ function StartYearCombobox({
 
   return (
     <div ref={ref} className="relative">
-      <Input
+      <Input aria-label="School Year Start"
         type="text"
         inputMode="numeric"
         role="combobox"
@@ -159,6 +163,7 @@ const validateStartYear = (value: string, allowPast?: number) => {
 
 export const ManageClassLists = () => {
   const showError = useApiFeedbackStore((state) => state.showError);
+  const showSuccess = useApiFeedbackStore((state) => state.showSuccess);
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
   const [isDownloadingStudentTemplate, setIsDownloadingStudentTemplate] = useState(false);
   const [isDownloadingStudentList, setIsDownloadingStudentList] = useState(false);
@@ -228,8 +233,16 @@ export const ManageClassLists = () => {
     reloadSections,
   } = useClassData();
 
+  const selectedClassId = selectedClass?.id;
+  const { data: classBreaks = EMPTY_BREAKS, error: breaksError } = useQuery({
+    queryKey: schoolKeys.principal.classBreaks(selectedClassId ?? 0),
+    queryFn: () => getClassBreaks(selectedClassId!),
+    enabled: selectedClassId !== undefined,
+  });
+  useQueryErrorFeedback(breaksError, 'Failed to load recess and lunch');
+
   // The class list is paginated, so load every class to know which advisers are taken.
-  const { data: allClasses = EMPTY_CLASSES } = useQuery({
+  const { data: allClasses = EMPTY_CLASSES, error: allClassesError } = useQuery({
     queryKey: schoolKeys.principal.allClasses(),
     queryFn: async () => {
       const all: ClassItem[] = [];
@@ -274,7 +287,7 @@ export const ManageClassLists = () => {
   // Apply filters
   const filteredClasses = useMemo(
     () => filterClasses(classes, gradeLevel, section, year),
-    [classes, gradeLevel, section, year]
+    [filterClasses, classes, gradeLevel, section, year]
   );
   const hasActiveClassFilters =
     gradeLevel !== 'allgrades' || section !== 'all' || year !== 'all';
@@ -395,11 +408,14 @@ export const ManageClassLists = () => {
   }, [selectedClass, allStudents]);
 
   // Handle opening Add Class modal
-  const { data: curriculums = EMPTY_CURRICULUMS } = useQuery({
+  const { data: curriculums = EMPTY_CURRICULUMS, error: curriculumsError } = useQuery({
     queryKey: schoolKeys.principal.curriculums(),
     queryFn: async () => (await curriculumsApi.getAll()).data,
     staleTime: REFERENCE_STALE_MS,
   });
+
+  useQueryErrorFeedback(allClassesError, 'Failed to load classes');
+  useQueryErrorFeedback(curriculumsError, 'Failed to load curriculums');
 
   const activeCurriculums = curriculums.filter((c) => c.curr_status === 'ACTIVE');
   // Editing keeps the class's current curriculum selectable even if it was made inactive since.
@@ -717,17 +733,46 @@ export const ManageClassLists = () => {
     }
   };
 
-  const handleSaveSchedule = async (
-    subject: SubjectItem,
-    schedule: { time_start: string; time_end: string; days: DayCode[] },
-  ): Promise<boolean> => {
+  // Saves every changed subject and the breaks; throws so the schedule modal stays open and shows the message.
+  // A save can clash with an item that is about to move (a subject or a break), so failed ones retry
+  // while others make progress; only a full pass with no progress is reported as an error.
+  const handleSaveSchedules = async (
+    changes: { subject: SubjectItem; schedule: { time_start: string; time_end: string; days: DayCode[] } }[],
+    breaks: ClassBreak[] | null,
+  ) => {
+    type Task = { label: string; run: () => Promise<void> };
+    let pending: Task[] = changes.map((c) => ({
+      label: c.subject.name,
+      run: () => setSubjectSchedule(c.subject.id, c.schedule, true),
+    }));
+    if (breaks && selectedClass) {
+      pending.push({ label: 'Recess/Lunch', run: () => setClassBreaks(selectedClass.id, breaks) });
+    }
     try {
-      await setSubjectSchedule(subject.id, schedule);
-      await reloadSubjects();
-      return true;
-    } catch (error) {
-      console.error('Failed to save schedule:', error);
-      return false;
+      while (pending.length > 0) {
+        const failed: Task[] = [];
+        let lastError: unknown;
+        for (const task of pending) {
+          try {
+            await task.run();
+          } catch (error) {
+            lastError = error;
+            failed.push(task);
+          }
+        }
+        if (failed.length === pending.length) {
+          const names = failed.map((t) => t.label).join(', ');
+          const reason = lastError instanceof Error ? lastError.message : 'Request failed.';
+          throw new Error(`Could not save: ${names}. ${reason}`);
+        }
+        pending = failed;
+      }
+      showSuccess('Schedules saved successfully.');
+    } finally {
+      await Promise.all([
+        reloadSubjects(),
+        queryClient.invalidateQueries({ queryKey: schoolKeys.principal.classBreaks(selectedClass?.id ?? 0) }),
+      ]);
     }
   };
 
@@ -923,7 +968,7 @@ export const ManageClassLists = () => {
                 Page {classPagination.page} of {Math.ceil(classPagination.total / classPagination.limit)}
               </span>
               <div className="flex gap-2">
-                <Button
+                <Button aria-label="Previous page"
                   variant="outline"
                   size="sm"
                   onClick={() => loadClasses(classPagination.page - 1)}
@@ -931,7 +976,7 @@ export const ManageClassLists = () => {
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <Button
+                <Button aria-label="Next page"
                   variant="outline"
                   size="sm"
                   onClick={() => loadClasses(classPagination.page + 1)}
@@ -978,7 +1023,8 @@ export const ManageClassLists = () => {
                     onAssignTeacher={handleAssignTeacher}
                     onAssignAdviser={handleAssignAdviser}
                     onDeleteClass={() => setIsDeleteClassConfirmOpen(true)}
-                    onSaveSchedule={handleSaveSchedule}
+                    breaks={classBreaks}
+                    onSaveSchedules={handleSaveSchedules}
                   />
                 </TabsContent>
 
@@ -1012,6 +1058,7 @@ export const ManageClassLists = () => {
       <Dialog
         open={isAddModalOpen}
         onOpenChange={(open) => {
+          if (isSubmitting) return;
           setIsAddModalOpen(open);
           if (!open) {
             setAddFormErrors({});
@@ -1022,7 +1069,7 @@ export const ManageClassLists = () => {
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
               <DialogTitle className="text-2xl font-bold text-gray-900">Add Class</DialogTitle>
-              <button
+              <button aria-label="Close"
                 onClick={() => {
                   setIsAddModalOpen(false);
                   setAddFormErrors({});
@@ -1123,7 +1170,7 @@ export const ManageClassLists = () => {
             <FormInputError message={addFormErrors.schoolYearStart} />
 
             {/* School Year End (auto: start + 1) */}
-            <Input
+            <Input aria-label="School Year End"
               readOnly
               disabled
               placeholder="School Year End"
@@ -1184,7 +1231,7 @@ export const ManageClassLists = () => {
                   <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                   <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                     <span className="font-medium text-gray-900">{selectedAddTeacher.name}</span>
-                    <button
+                    <button aria-label="Clear selected adviser"
                       type="button"
                       onClick={() => {
                         setAddFormData({ ...addFormData, teacherId: '' });
@@ -1247,12 +1294,12 @@ export const ManageClassLists = () => {
       </Dialog>
 
       {/* EDIT CLASS MODAL */}
-      <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
+      <Dialog open={isEditModalOpen} onOpenChange={(open) => { if (!isSubmitting) setIsEditModalOpen(open); }}>
         <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
               <DialogTitle className="text-2xl font-bold text-gray-900">Edit Class Information</DialogTitle>
-              <button
+              <button aria-label="Close"
                 onClick={() => {
                   setIsEditModalOpen(false);
                   setEditTeacherSearchQuery('');
@@ -1361,7 +1408,7 @@ export const ManageClassLists = () => {
             <FormInputError message={editStartYearError} />
 
             {/* School Year End (auto: start + 1) */}
-            <Input
+            <Input aria-label="School Year End"
               readOnly
               disabled
               placeholder="School Year End"
@@ -1412,7 +1459,7 @@ export const ManageClassLists = () => {
                   <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                   <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                     <span className="font-medium text-gray-900">{selectedEditTeacher.name}</span>
-                    <button
+                    <button aria-label="Clear selected adviser"
                       type="button"
                       onClick={() => {
                         setEditFormData({ ...editFormData, teacherId: '' });

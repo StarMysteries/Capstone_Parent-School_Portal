@@ -55,7 +55,7 @@ export const ForgotPasswordCard = () => {
         </h1>
 
         <form onSubmit={handleSubmit} className="space-y-8">
-          <Input
+          <Input aria-label="Email"
             type="email"
             placeholder="Email"
             value={email}

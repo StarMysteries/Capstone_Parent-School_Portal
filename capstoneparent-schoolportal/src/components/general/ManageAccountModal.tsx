@@ -117,7 +117,7 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Manage Account" contentClassName="max-w-5xl">
+    <Modal isOpen={isOpen} onClose={onClose} isLoading={isSavingProfile} title="Manage Account" contentClassName="max-w-5xl">
       <form className="space-y-3 px-1 pb-2 pt-1" onSubmit={handleSubmit}>
         <div className="grid grid-cols-1 gap-2 md:grid-cols-[180px_1fr] md:items-center">
           <label htmlFor="first-name" className="text-lg font-medium text-gray-900">First Name:</label>
@@ -125,6 +125,7 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
             id="first-name"
             value={formData.fname}
             onChange={(event) => handleFieldChange("fname", event.target.value)}
+            disabled={isSavingProfile}
             className="h-12 rounded-md border border-gray-300 bg-white px-4 text-lg font-semibold text-gray-900"
           />
         </div>
@@ -135,6 +136,7 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
             id="last-name"
             value={formData.lname}
             onChange={(event) => handleFieldChange("lname", event.target.value)}
+            disabled={isSavingProfile}
             className="h-12 rounded-md border border-gray-300 bg-white px-4 text-lg font-semibold text-gray-900"
           />
         </div>
@@ -146,6 +148,7 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
             type="tel"
             value={formData.contactNo}
             onChange={(event) => handleFieldChange("contactNo", event.target.value.replace(/\D/g, ""))}
+            disabled={isSavingProfile}
             className="h-12 rounded-md border border-gray-300 bg-white px-4 text-lg font-semibold text-gray-900"
           />
         </div>
@@ -158,6 +161,7 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
             value={formData.dateOfBirth}
             onChange={(event) => handleFieldChange("dateOfBirth", event.target.value)}
             max={new Date().toISOString().split("T")[0]}
+            disabled={isSavingProfile}
             className="h-12 rounded-md border border-gray-300 bg-white px-4 text-lg font-semibold text-gray-900 [color-scheme:light]"
           />
         </div>
@@ -168,6 +172,7 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
             id="address"
             value={formData.address}
             onChange={(event) => handleFieldChange("address", event.target.value)}
+            disabled={isSavingProfile}
             className="h-12 rounded-md border border-gray-300 bg-white px-4 text-lg font-semibold text-gray-900"
           />
         </div>
@@ -190,7 +195,7 @@ export const ManageAccountModal = ({ isOpen, onClose, profileData, isSavingProfi
               <label htmlFor="profile-upload" className="inline-flex cursor-pointer items-center rounded-full bg-(--button-green) px-5 py-2 text-base font-semibold text-white transition-colors hover:bg-(--button-hover-green)">
                 Upload Picture +
               </label>
-              <input id="profile-upload" type="file" accept="image/*" className="hidden" onChange={handleProfilePictureChange} />
+              <input id="profile-upload" type="file" accept="image/*" className="hidden" disabled={isSavingProfile} onChange={handleProfilePictureChange} />
               <div className="h-12 w-12 overflow-hidden rounded-full border border-gray-300 bg-gray-200">
                 <img src={formData.profilePicture} alt="Profile preview" className="h-full w-full object-cover" />
               </div>

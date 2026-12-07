@@ -50,6 +50,7 @@ export const EditHistoryModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      isLoading={isSaving}
       title="Edit History"
       contentClassName="max-w-4xl"
     >

@@ -52,7 +52,7 @@ const BorrowCopyModal: React.FC<BorrowCopyModalProps> = ({
 
   return (
     <>
-      <Modal isOpen={true} onClose={onClose} title="Borrow a Copy">
+      <Modal isOpen={true} onClose={onClose} title="Borrow a Copy" isLoading={loading}>
         <div className="space-y-4">
           <div className="rounded-md bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700">
             {material.item_name}

@@ -206,7 +206,7 @@ export const ManageSection = () => {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative w-full sm:max-w-sm">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
-              <input
+              <input aria-label="Search section"
                 type="text"
                 placeholder="Search section..."
                 value={searchQuery}

@@ -7,6 +7,7 @@ import { Loader } from "@/components/ui/Loader";
 import { Button } from "@/components/ui/button";
 import { libraryApi } from "@/lib/api/libraryApi";
 import { libraryKeys } from "@/lib/queryKeys.library";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 import type { LearningMaterial } from "@/lib/api/types";
 import { formatCopyCode, formatGradeLevel, getBadgeColorsForString, paginate } from "@/lib/libraryHelpers";
 import { BorrowingTabs } from "@/components/librarian/BorrowingTabs";
@@ -28,6 +29,7 @@ export const BorrowResources = () => {
     queryKey: libraryKeys.materials(),
     queryFn: () => libraryApi.getEveryMaterial(),
   });
+  useQueryErrorFeedback(itemsQuery.error, "Failed to load resources");
   const items = itemsQuery.data ?? EMPTY_MATERIALS;
   const loading = itemsQuery.isLoading;
   const [search, setSearch] = useState("");

@@ -9,22 +9,30 @@ import {
 } from "@/components/ui/dialog";
 import { apiFetch, bearerHeaders } from "@/lib/api/base";
 import { ClassScheduleTable, type ScheduledSubject } from "@/components/general/ClassScheduleTable";
+import { getClassBreaks } from "@/lib/api/classBreaks";
+import type { ClassBreak } from "@/lib/subjectSchedule";
 
 // Mounted only while the dialog is open, so every opening starts with a fresh load.
 const ScheduleBody = ({ classId }: { classId?: number }) => {
   const [subjects, setSubjects] = useState<ScheduledSubject[]>([]);
+  const [breaks, setBreaks] = useState<ClassBreak[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(classId));
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!classId) return;
     let cancelled = false;
-    apiFetch<{ data: { subjects: ScheduledSubject[] } }>(`/classes/${classId}/schedule`, {
-      headers: bearerHeaders(),
-      skipErrorFeedback: true,
-    })
-      .then((res) => {
-        if (!cancelled) setSubjects(res.data.subjects);
+    Promise.all([
+      apiFetch<{ data: { subjects: ScheduledSubject[] } }>(`/classes/${classId}/schedule`, {
+        headers: bearerHeaders(),
+        skipErrorFeedback: true,
+      }),
+      getClassBreaks(classId).catch(() => [] as ClassBreak[]),
+    ])
+      .then(([res, classBreaks]) => {
+        if (cancelled) return;
+        setSubjects(res.data.subjects);
+        setBreaks(classBreaks);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load the class schedule");
@@ -51,7 +59,7 @@ const ScheduleBody = ({ classId }: { classId?: number }) => {
       </p>
     );
   }
-  return <ClassScheduleTable subjects={subjects} />;
+  return <ClassScheduleTable subjects={subjects} breaks={breaks} />;
 };
 
 interface ViewScheduleModalProps {
@@ -68,8 +76,8 @@ export const ViewScheduleModal = ({
   className = "N/A",
 }: ViewScheduleModalProps) => (
   <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-    <DialogContent className="max-w-4xl border-none bg-[#FFFACD] p-0 gap-0 overflow-hidden" showCloseButton={false}>
-      <DialogHeader className="p-6 pb-4">
+    <DialogContent className="flex max-h-[95vh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden border-none bg-[#FFFACD] p-0 sm:max-w-6xl" showCloseButton={false}>
+      <DialogHeader className="px-6 pb-3 pt-5">
         <div className="flex items-center justify-between">
           <DialogTitle className="text-2xl font-bold text-gray-900">
             Class Schedule - {className}
@@ -87,7 +95,7 @@ export const ViewScheduleModal = ({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="max-h-[70vh] overflow-y-auto px-6 pb-6">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5">
         <ScheduleBody classId={classId} />
       </div>
     </DialogContent>

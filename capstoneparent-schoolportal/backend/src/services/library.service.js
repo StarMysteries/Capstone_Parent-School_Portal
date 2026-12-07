@@ -558,8 +558,9 @@ const libraryService = {
         },
       });
 
-      await tx.materialCopy.update({
-        where: { copy_id: record.copy_id },
+      // Never resurrect a copy a concurrent librarian just marked lost/given.
+      await tx.materialCopy.updateMany({
+        where: { copy_id: record.copy_id, status: { notIn: ["LOST", "GIVEN"] } },
         data: { status: "AVAILABLE" },
       });
 
@@ -581,8 +582,11 @@ const libraryService = {
     const data = { remarks };
     if (isTyped(penalty_cost)) data.penalty_cost = penalty_cost;
     return prisma.$transaction(async (tx) => {
+      // Conditional write: a concurrent return must not be overwritten by a stale "lost" mark.
+      const marked = await tx.materialBorrowRecord.updateMany({ where: { mbr_id: borrowId, returned_at: null }, data });
+      if (marked.count === 0) throw new Error("Material has already been returned");
       await tx.materialCopy.update({ where: { copy_id: record.copy_id }, data: { status: "LOST" } });
-      return tx.materialBorrowRecord.update({ where: { mbr_id: borrowId }, data, include: { copy: true } });
+      return tx.materialBorrowRecord.findUnique({ where: { mbr_id: borrowId }, include: { copy: true } });
     });
   },
 

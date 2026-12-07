@@ -17,7 +17,9 @@ const {
   readTemplateBuffer,
   buildSubjectTemplate,
   buildAdviserTemplate,
+  buildAttendanceTemplate,
   adviserTemplateFileName,
+  attendanceTemplateFileName,
   subjectTemplateFileName,
 } = require("../utils/xlsxTemplates");
 const {
@@ -997,6 +999,33 @@ const classesController = {
     }
   },
 
+  async setClassBreaks(req, res, next) {
+    try {
+      const breaks = await classesService.setClassBreaks(parseInt(req.params.id, 10), req.body);
+      res.status(200).json({ message: "Breaks saved successfully", data: breaks });
+    } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ message: error.message });
+      }
+      if (error.message === "Class not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
+  async getTeacherConflicts(req, res, next) {
+    try {
+      const data = await classesService.getTeacherConflicts(parseInt(req.params.subjectId, 10));
+      res.status(200).json({ data });
+    } catch (error) {
+      if (error.message === "Subject not found") {
+        return res.status(404).json({ message: error.message });
+      }
+      next(error);
+    }
+  },
+
   async getClassSchedule(req, res, next) {
     try {
       const schedule = await classesService.getClassSchedule(parseInt(req.params.id, 10), req.user);
@@ -1502,13 +1531,20 @@ const classesController = {
 
   async downloadAttendanceTemplate(req, res, next) {
     try {
-      if (await sendBuiltAdviserTemplate(req, res)) return;
-      return res.status(200).json({
-        data: {
-          downloadUrl: toDataUrl(await readTemplateBuffer("adviser")),
-          fileName: "CLASSADVISER_GRADES&ATTENDANCE_TEMPLATE.xlsx",
-        },
-      });
+      const classId = parseInt(req.query.clist_id, 10);
+      if (Number.isInteger(classId)) {
+        const data = await classesService.getClassTemplateData(classId, req.user, { attendanceOnly: true });
+        return sendPrefilledTemplate(
+          res,
+          toDataUrl(await buildAttendanceTemplate(data)),
+          attendanceTemplateFileName(data),
+        );
+      }
+      return sendPrefilledTemplate(
+        res,
+        toDataUrl(await readTemplateBuffer("attendance")),
+        "CLASSADVISER_ATTENDANCE_TEMPLATE.xlsx",
+      );
     } catch (error) {
       if (sendImportError(error, res)) return;
       next(error);

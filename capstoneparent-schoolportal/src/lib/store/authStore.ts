@@ -154,6 +154,7 @@ export const useAuthStore = create<AuthState>()(
           photo_path: apiUser.photo_path,
         };
 
+        queryClient.clear(); // a new login must not reuse the previous session's cache
         set({
           user: sessionUser,
           isAuthenticated: true,
@@ -201,6 +202,11 @@ export const useAuthStore = create<AuthState>()(
 // Mirror login/logout/role changes made in another tab.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
-    if (event.key === "auth-session") void useAuthStore.persist.rehydrate();
+    if (event.key !== "auth-session") return;
+    const before = useAuthStore.getState().user?.userId;
+    void Promise.resolve(useAuthStore.persist.rehydrate()).then(() => {
+      // another tab logged out or switched user: drop the cached data
+      if (useAuthStore.getState().user?.userId !== before) queryClient.clear();
+    });
   });
 }

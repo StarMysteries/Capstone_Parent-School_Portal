@@ -53,7 +53,7 @@ const AddBookCopyModal: React.FC<AddBookCopyModalProps> = ({
 
 	return (
 		<>
-			<Modal isOpen={true} onClose={onClose} title={`Add ${itemLabel} Copies`}>
+			<Modal isOpen={true} onClose={onClose} title={`Add ${itemLabel} Copies`} isLoading={isSaving}>
 				<div className="space-y-4">
 					<div className="flex flex-wrap items-center justify-between gap-3">
 						<div className="rounded-md bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700">

@@ -70,6 +70,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
       <Modal
         isOpen={true}
         onClose={onClose}
+        isLoading={loading}
         title={`${material.item_type === "Book" ? "Book" : "Resource"} Copies`}
       >
         <div className="space-y-4">
@@ -86,6 +87,7 @@ const BookCopyModal: React.FC<BookCopyModalProps> = ({
             <Button
               type="button"
               onClick={() => setIsAddCopyModalOpen(true)}
+              disabled={loading}
               className={BTN_PRIMARY}
             >
               <Plus className="h-4 w-4" />

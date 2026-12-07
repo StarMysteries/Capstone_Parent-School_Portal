@@ -38,6 +38,7 @@ export const ManageParentVerification = () => {
   const [modalRemarks, setModalRemarks] = useState("");
   const [missingDocuments, setMissingDocuments] = useState<MissingDocumentKey[]>([]);
   const [isConfirmingReject, setIsConfirmingReject] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"VERIFIED" | "NEEDS_REVISION" | "REVOKE" | null>(null);
   const [submittingState, setSubmittingState] = useState<"approving" | "revising" | "denying" | "revoking" | null>(null);
   const { showSuccess, showError } = useApiFeedbackStore();
   const queryClient = useQueryClient();
@@ -205,7 +206,7 @@ export const ManageParentVerification = () => {
       await refreshRegistrations();
       closeVerification();
       if (nextStatus === "VERIFIED") {
-        showSuccess("Registration approved. A confirmation email is being sent to the parent.");
+        showSuccess("Application approved. A confirmation email is being sent to the parent.");
       } else if (nextStatus === "DENIED") {
         showSuccess("Registration rejected. A notification email is being sent to the parent.");
       } else {
@@ -217,6 +218,7 @@ export const ManageParentVerification = () => {
       );
     } finally {
       setSubmittingState(null);
+      setPendingAction(null);
     }
   };
 
@@ -237,8 +239,44 @@ export const ManageParentVerification = () => {
       showError(error instanceof Error ? error.message : "Failed to revoke verification");
     } finally {
       setSubmittingState(null);
+      setPendingAction(null);
     }
   };
+
+  const requestAction = (action: "VERIFIED" | "NEEDS_REVISION" | "REVOKE") => {
+    if (action === "NEEDS_REVISION" && !modalRemarks.trim()) {
+      showError("Remarks are required when requesting a revision");
+      return;
+    }
+    if (action === "REVOKE" && !modalRemarks.trim()) {
+      showError("Remarks are required when revoking a verification");
+      return;
+    }
+    setPendingAction(action);
+  };
+
+  const confirmPendingAction = () => {
+    if (pendingAction === "REVOKE") void revokeVerification();
+    else if (pendingAction) void updateVerification(pendingAction);
+  };
+
+  const pendingCopy = {
+    VERIFIED: {
+      title: "Approve Application",
+      message: "Approve this application? The parent will be verified and an approval email will be sent to the parent.",
+      confirmLabel: "Approve",
+    },
+    NEEDS_REVISION: {
+      title: "Request Revision",
+      message: "Mark this application as Needs Revision? The parent will see your remarks and flagged documents and must resubmit.",
+      confirmLabel: "Needs Revision",
+    },
+    REVOKE: {
+      title: "Revoke Verification",
+      message: "Revoke this parent's verification? Their verified status will be removed and a notification email will be sent to the parent.",
+      confirmLabel: "Revoke",
+    },
+  } as const;
 
   return (
     <div className="min-h-screen">
@@ -255,7 +293,7 @@ export const ManageParentVerification = () => {
         <div className="rounded-lg bg-white p-8 shadow-md">
           <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4">
-              <input
+              <input aria-label="Search"
                 type="text"
                 placeholder="Search..."
                 value={searchQuery}
@@ -403,11 +441,22 @@ export const ManageParentVerification = () => {
         missingDocuments={missingDocuments}
         onRemarksChange={setModalRemarks}
         onMissingDocumentsChange={setMissingDocuments}
-        onApprove={() => void updateVerification("VERIFIED")}
-        onRequestRevision={() => void updateVerification("NEEDS_REVISION")}
+        onApprove={() => requestAction("VERIFIED")}
+        onRequestRevision={() => requestAction("NEEDS_REVISION")}
         onDeny={() => void updateVerification("DENIED")}
-        onRevoke={() => void revokeVerification()}
+        onRevoke={() => requestAction("REVOKE")}
         onClose={closeVerification}
+      />
+
+      <ActionConfirmationModal
+        isOpen={pendingAction !== null}
+        onClose={() => setPendingAction(null)}
+        onConfirm={confirmPendingAction}
+        isLoading={submittingState !== null}
+        title={pendingAction ? pendingCopy[pendingAction].title : ""}
+        message={pendingAction ? pendingCopy[pendingAction].message : ""}
+        confirmLabel={pendingAction ? pendingCopy[pendingAction].confirmLabel : undefined}
+        confirmVariant={pendingAction === "REVOKE" ? "destructive" : "primary"}
       />
 
       <ActionConfirmationModal

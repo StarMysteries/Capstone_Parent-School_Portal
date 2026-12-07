@@ -18,10 +18,16 @@ const templateBucket = () =>
 
 const TEMPLATES = {
   adviser: {
-    envPath: "SUPABASE_ADVISER_TEMPLATE_PATH",
+    envPath: "SUPABASE_ADVISER_GRADES_ATTENDANCE_TEMPLATE_PATH",
     defaultPath: "class-adviser/ClassAdviser_Grades-Attendance_Template.xlsx",
     file: "ClassAdviser_Grades-Attendance_Template.xlsx",
     expect: { "Grades Template": "LRN Number", Attendance: "LRN Number" },
+  },
+  attendance: {
+    envPath: "SUPABASE_ADVISER_ATTENDANCE_TEMPLATE_PATH",
+    defaultPath: "class-adviser/ClassAdviser_Attendance_Template.xlsx",
+    file: "ClassAdviser_Attendance_Template.xlsx",
+    expect: { Attendance: "LRN Number" },
   },
   subject: {
     envPath: "SUPABASE_SUBJECT_TEACHER_TEMPLATE_PATH",
@@ -67,10 +73,11 @@ const openTemplate = async (key) => loadTemplate(await readTemplateBuffer(key));
 const SEX_LABELS = { M: "Male", F: "Female" };
 
 // [LRN, "Last, First"], sorted by name; LRNs stay text so no digit is lost.
+const sortedStudents = (students = []) =>
+  [...students].sort((a, b) => `${a.lname} ${a.fname}`.localeCompare(`${b.lname} ${b.fname}`));
+
 const studentRows = (students = []) =>
-  [...students]
-    .sort((a, b) => `${a.lname} ${a.fname}`.localeCompare(`${b.lname} ${b.fname}`))
-    .map((student) => [String(student.lrn_number ?? ""), `${student.lname}, ${student.fname}`]);
+  sortedStudents(students).map((student) => [String(student.lrn_number ?? ""), `${student.lname}, ${student.fname}`]);
 
 // Grades sheets: A1:A2 LRN, B1:B2 Student Name, then one block per subject with
 // the name merged over 4 columns on row 1 and Q1-Q4 on row 2. Students from row 3.
@@ -136,6 +143,36 @@ const buildSubjectTemplate = async ({ subjectName, students = [] } = {}) => {
 // row 3 holds the number of school days, students from row 4.
 const ATTENDANCE_DATA_ROW = 4;
 const TOTAL_COL = 12;
+// Month columns B-K, in the order the import reads them.
+const ATTENDANCE_MONTHS = ["Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+
+// Fills the Attendance sheet with the class's LRNs and any recorded absences (student.absences by month),
+// extending the TOTAL formula past the template's rows.
+const fillAttendanceSheet = (workbook, students) => {
+  const attendance = workbook.getWorksheet("Attendance");
+  fillRows(
+    attendance,
+    ATTENDANCE_DATA_ROW,
+    sortedStudents(students).map((student, i) => {
+      const r = ATTENDANCE_DATA_ROW + i;
+      const values = [String(student.lrn_number ?? "")];
+      ATTENDANCE_MONTHS.forEach((month, j) => {
+        const absent = student.absences?.[month];
+        if (absent != null) values[1 + j] = absent;
+      });
+      // Rows past the template's formula range get the same TOTAL formula.
+      if (attendance.getCell(r, TOTAL_COL).value == null) values[TOTAL_COL - 1] = { formula: `SUM(B${r}:K${r})` };
+      return values;
+    }),
+  );
+};
+
+/** Attendance-only workbook (Grade 3-6 advisers), pre-filled with the class's LRNs. */
+const buildAttendanceTemplate = async ({ students = [] } = {}) => {
+  const workbook = await openTemplate("attendance");
+  fillAttendanceSheet(workbook, students);
+  return writeTemplate(workbook);
+};
 
 /** Class adviser workbook (Grades + Attendance), pre-filled with subjects and students. */
 const buildAdviserTemplate = async ({ subjects = [], students = [] } = {}) => {
@@ -149,18 +186,7 @@ const buildAdviserTemplate = async ({ subjects = [], students = [] } = {}) => {
   fitSubjectBlocks(grades, subjects);
   fillRows(grades, GRADE_DATA_ROW, rows);
 
-  const attendance = workbook.getWorksheet("Attendance");
-  fillRows(
-    attendance,
-    ATTENDANCE_DATA_ROW,
-    rows.map(([lrn], i) => {
-      const r = ATTENDANCE_DATA_ROW + i;
-      const values = [lrn];
-      // Rows past the template's formula range get the same TOTAL formula.
-      if (attendance.getCell(r, TOTAL_COL).value == null) values[TOTAL_COL - 1] = { formula: `SUM(B${r}:K${r})` };
-      return values;
-    }),
-  );
+  fillAttendanceSheet(workbook, students);
   return writeTemplate(workbook);
 };
 
@@ -218,16 +244,21 @@ const classPart = ({ gradeLevel, section }) =>
 const adviserTemplateFileName = (info) =>
   [classPart(info), "GRADES&ATTENDANCE"].filter(Boolean).join("_") + ".xlsx";
 
+const attendanceTemplateFileName = (info) =>
+  [classPart(info), "ATTENDANCE"].filter(Boolean).join("_") + ".xlsx";
+
 const subjectTemplateFileName = (info) =>
   [classPart(info), fileNamePart(info.subject), "GRADES"].filter(Boolean).join("_") + ".xlsx";
 
 module.exports = {
   adviserTemplateFileName,
+  attendanceTemplateFileName,
   subjectTemplateFileName,
   readBundledTemplate,
   readTemplateBuffer,
   buildSubjectTemplate,
   buildAdviserTemplate,
+  buildAttendanceTemplate,
   buildStudentList,
   studentListRow,
 };

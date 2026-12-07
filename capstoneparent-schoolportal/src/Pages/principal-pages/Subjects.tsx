@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Search, UserPlus, X, ArrowLeft, Trash2, CalendarClock } from 'lucide-react';
@@ -9,15 +9,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  SetSubjectSchedulesModal,
+  type ScheduleSaver,
+} from '@/Pages/principal-pages/SetSubjectSchedulesModal';
 import type { ClassItem, SubjectItem, TeacherItem } from '@/Pages/principal-pages/types';
+import { getTeacherConflicts, type TeacherConflict } from '@/Pages/principal-pages/services/api';
 import {
   DAYS,
-  DAY_NAMES,
   compareBySchedule,
   formatSchedule,
+  formatTime,
   hasSchedule,
-  type DayCode,
+  type ClassBreak,
 } from '@/lib/subjectSchedule';
+
+const SET_SCHEDULE_FIRST = 'Set the subject schedule before assigning a teacher.';
+
+/** Server exempts classes whose adviser teaches every subject (Kindergarten to Grade 2). */
+const isSelfContained = (grade: string) => /^(kindergarten|grade\s*[12])$/i.test(grade.trim());
+
+const conflictLabel = (c: TeacherConflict) =>
+  `Conflict: ${c.class_label} - ${c.subject_name} (${formatTime(c.time_start)}-${formatTime(c.time_end)} ${DAYS.filter((d) => c.days.includes(d)).join('')})`;
 
 interface SubjectsProps {
   selectedClass: ClassItem;
@@ -29,10 +42,8 @@ interface SubjectsProps {
   onAssignTeacher: (subject: SubjectItem, teacherId: number) => Promise<boolean>;
   onAssignAdviser: (teacherId: number) => Promise<boolean>;
   onDeleteClass: () => void;
-  onSaveSchedule: (
-    subject: SubjectItem,
-    schedule: { time_start: string; time_end: string; days: DayCode[] },
-  ) => Promise<boolean>;
+  breaks: ClassBreak[];
+  onSaveSchedules: ScheduleSaver;
 }
 
 export const Subjects = ({
@@ -45,7 +56,8 @@ export const Subjects = ({
   onAssignTeacher,
   onAssignAdviser,
   onDeleteClass,
-  onSaveSchedule,
+  breaks,
+  onSaveSchedules,
 }: SubjectsProps) => {
   const [searchQuery, setSearchQuery] = useState('');
   const hasActiveFilters = searchQuery.trim() !== '';
@@ -58,45 +70,38 @@ export const Subjects = ({
   const [adviserSearchQuery, setAdviserSearchQuery] = useState('');
   const [selectedAdviser, setSelectedAdviser] = useState<TeacherItem | null>(null);
 
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isAssigning, setIsAssigning] = useState(false);
 
   const [teacherSearchQuery, setTeacherSearchQuery] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherItem | null>(null);
 
-  const [scheduleSubject, setScheduleSubject] = useState<SubjectItem | null>(null);
-  const [scheduleStart, setScheduleStart] = useState('');
-  const [scheduleEnd, setScheduleEnd] = useState('');
-  const [scheduleDays, setScheduleDays] = useState<DayCode[]>([]);
+
+  // Teachers (by user id) who already teach at this subject's time; set while the picker is open.
+  const [conflicts, setConflicts] = useState<Record<string, TeacherConflict>>({});
+  const subjectIdForConflicts = isAssignTeacherModalOpen ? selectedSubjectForTeacher?.id : undefined;
+  useEffect(() => {
+    if (subjectIdForConflicts === undefined) return;
+    let cancelled = false;
+    getTeacherConflicts(subjectIdForConflicts)
+      .then((data) => {
+        if (!cancelled) setConflicts(data);
+      })
+      .catch(() => {
+        if (!cancelled) setConflicts({});
+      });
+    return () => {
+      cancelled = true;
+      setConflicts({});
+    };
+  }, [subjectIdForConflicts]);
+
+  const needsScheduleFirst = (subject: SubjectItem) =>
+    !hasSchedule(subject) && !isSelfContained(subject.grade);
 
   const filteredSubjects = subjects
     .filter((subject) => subject.name.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort(compareBySchedule);
-
-  const scheduleTimesInvalid = !!scheduleStart && !!scheduleEnd && scheduleEnd <= scheduleStart;
-  const scheduleComplete =
-    !!scheduleStart && !!scheduleEnd && scheduleDays.length > 0 && !scheduleTimesInvalid;
-
-  const handleOpenSetSchedule = (subject: SubjectItem) => {
-    setScheduleSubject(subject);
-    setScheduleStart(subject.time_start ?? '');
-    setScheduleEnd(subject.time_end ?? '');
-    setScheduleDays(subject.days);
-  };
-
-  const handleSubmitSchedule = async () => {
-    if (!scheduleSubject || !scheduleComplete || isAssigning) return;
-    setIsAssigning(true);
-    try {
-      const saved = await onSaveSchedule(scheduleSubject, {
-        time_start: scheduleStart,
-        time_end: scheduleEnd,
-        days: scheduleDays,
-      });
-      if (saved) setScheduleSubject(null);
-    } finally {
-      setIsAssigning(false);
-    }
-  };
 
   const filteredAdviserTeachers = teachers.filter((teacher) =>
     teacher.name.toLowerCase().includes(adviserSearchQuery.toLowerCase())
@@ -160,7 +165,7 @@ export const Subjects = ({
 
               <div className="relative max-w-md flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transform text-gray-400" />
-                <Input
+                <Input aria-label="Search subjects"
                   type="text"
                   placeholder="Search subjects..."
                   value={searchQuery}
@@ -197,6 +202,14 @@ export const Subjects = ({
             >
               <UserPlus className="h-5 w-5" />
               Assign Class Adviser
+            </Button>
+            <Button
+              className="bg-(--button-green) text-white hover:bg-green-700"
+              onClick={() => setIsScheduleModalOpen(true)}
+              disabled={subjects.length === 0}
+            >
+              <CalendarClock className="h-5 w-5" />
+              Set Subject Schedules
             </Button>
             {selectedClass.has_grades === false && selectedClass.curriculum_status === 'ACTIVE' ? (
               <Button
@@ -249,19 +262,21 @@ export const Subjects = ({
                       </td>
                       <td className="px-6 py-2 text-center">{subject.teacher_name || '-'}</td>
                       <td className="px-6 py-2">
-                        <div className="flex justify-center gap-2">
-                          <button
-                            onClick={() => handleOpenSetSchedule(subject)}
-                            className="rounded-full p-2 transition-colors hover:bg-gray-100"
-                            title="Set Schedule"
-                            aria-label={`Set schedule for ${subject.name}`}
-                          >
-                            <CalendarClock className="h-5 w-5 text-gray-600" />
-                          </button>
+                        <div className="flex items-center justify-center gap-2">
+                          {needsScheduleFirst(subject) ? (
+                            <span
+                              title={SET_SCHEDULE_FIRST}
+                              className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
+                            >
+                              Set schedule first
+                            </span>
+                          ) : null}
                           <button
                             onClick={() => handleOpenAssignTeacher(subject)}
-                            className="rounded-full p-2 transition-colors hover:bg-gray-100"
-                            title="Assign Teacher"
+                            disabled={needsScheduleFirst(subject)}
+                            className="rounded-full p-2 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                            title={needsScheduleFirst(subject) ? SET_SCHEDULE_FIRST : 'Assign Teacher'}
+                            aria-label={needsScheduleFirst(subject) ? SET_SCHEDULE_FIRST : `Assign teacher to ${subject.name}`}
                           >
                             <UserPlus className="h-5 w-5 text-gray-600" />
                           </button>
@@ -287,7 +302,7 @@ export const Subjects = ({
           <DialogHeader className="p-6 pb-4">
             <div className="flex items-center justify-between">
               <DialogTitle className="text-2xl font-bold text-gray-900">Assign Class Adviser</DialogTitle>
-              <button
+              <button aria-label="Close"
                 disabled={isAssigning}
                 onClick={() => {
                   setIsAssignAdviserModalOpen(false);
@@ -307,7 +322,7 @@ export const Subjects = ({
           <div className="px-6 pb-6 space-y-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 transform text-gray-400" />
-              <Input
+              <Input aria-label="Search teacher name"
                 type="text"
                 placeholder="Search teacher name..."
                 value={adviserSearchQuery}
@@ -324,7 +339,7 @@ export const Subjects = ({
                 <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                 <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                   <span className="font-medium text-gray-900">{selectedAdviser.name}</span>
-                  <button
+                  <button aria-label="Clear selected adviser"
                     onClick={() => setSelectedAdviser(null)}
                     className="text-red-600 hover:text-red-700 transition-colors"
                   >
@@ -367,101 +382,13 @@ export const Subjects = ({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={scheduleSubject !== null} onOpenChange={(open) => { if (!isAssigning && !open) setScheduleSubject(null); }}>
-        <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
-          <DialogHeader className="p-6 pb-4">
-            <div className="flex items-center justify-between">
-              <DialogTitle className="text-2xl font-bold text-gray-900">
-                Set Schedule
-                {scheduleSubject && (
-                  <span className="mt-1 block text-base font-normal text-gray-600">
-                    for {scheduleSubject.name}
-                  </span>
-                )}
-              </DialogTitle>
-              <button
-                disabled={isAssigning}
-                onClick={() => setScheduleSubject(null)}
-                className="text-red-600 hover:text-red-700 transition-colors"
-                aria-label="Close"
-              >
-                <X className="h-8 w-8 font-bold" strokeWidth={3} />
-              </button>
-            </div>
-            <DialogDescription className="sr-only">
-              Set the start time, end time and days of the week of the selected subject.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="px-6 pb-6 space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="space-y-1 text-sm font-semibold text-gray-900">
-                Start Time
-                <Input
-                  type="time"
-                  value={scheduleStart}
-                  onChange={(e) => setScheduleStart(e.target.value)}
-                  disabled={isAssigning}
-                  className="h-12 bg-white border-2 border-gray-300"
-                />
-              </label>
-              <label className="space-y-1 text-sm font-semibold text-gray-900">
-                End Time
-                <Input
-                  type="time"
-                  value={scheduleEnd}
-                  onChange={(e) => setScheduleEnd(e.target.value)}
-                  disabled={isAssigning}
-                  className={`h-12 bg-white border-2 ${scheduleTimesInvalid ? 'border-red-500' : 'border-gray-300'}`}
-                />
-              </label>
-            </div>
-            {scheduleTimesInvalid ? (
-              <p role="alert" className="text-sm font-semibold text-red-600">
-                End time must be later than start time.
-              </p>
-            ) : null}
-
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-semibold text-gray-900">Days</legend>
-              <div className="flex flex-wrap gap-2">
-                {DAYS.map((day) => {
-                  const selected = scheduleDays.includes(day);
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      title={DAY_NAMES[day]}
-                      aria-pressed={selected}
-                      disabled={isAssigning}
-                      onClick={() =>
-                        setScheduleDays((current) =>
-                          current.includes(day) ? current.filter((d) => d !== day) : [...current, day],
-                        )
-                      }
-                      className={`h-12 min-w-12 rounded-lg border-2 px-3 font-bold transition-colors ${
-                        selected
-                          ? 'border-green-600 bg-(--button-green) text-white'
-                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
-                      }`}
-                    >
-                      {day}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            <Button
-              onClick={handleSubmitSchedule}
-              disabled={!scheduleComplete || isAssigning}
-              className="h-12 w-full bg-(--button-green) text-lg font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isAssigning ? 'Saving...' : 'Save Schedule'}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SetSubjectSchedulesModal
+        isOpen={isScheduleModalOpen}
+        onClose={() => setIsScheduleModalOpen(false)}
+        subjects={subjects}
+        breaks={breaks}
+        onSave={onSaveSchedules}
+      />
 
       <Dialog open={isAssignTeacherModalOpen} onOpenChange={(open) => { if (!isAssigning) setIsAssignTeacherModalOpen(open); }}>
         <DialogContent className="bg-[#FFFACD] border-none max-w-md p-0 gap-0" showCloseButton={false}>
@@ -475,7 +402,7 @@ export const Subjects = ({
                   </span>
                 )}
               </DialogTitle>
-              <button
+              <button aria-label="Close"
                 disabled={isAssigning}
                 onClick={() => {
                   setIsAssignTeacherModalOpen(false);
@@ -496,7 +423,7 @@ export const Subjects = ({
           <div className="px-6 pb-6 space-y-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 transform text-gray-400" />
-              <Input
+              <Input aria-label="Search teacher name"
                 type="text"
                 placeholder="Search teacher name..."
                 value={teacherSearchQuery}
@@ -513,7 +440,7 @@ export const Subjects = ({
                 <p className="mb-2 text-sm font-semibold text-gray-700">Selected Teacher:</p>
                 <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2">
                   <span className="font-medium text-gray-900">{selectedTeacher.name}</span>
-                  <button
+                  <button aria-label="Clear selected teacher"
                     onClick={() => setSelectedTeacher(null)}
                     className="text-red-600 hover:text-red-700 transition-colors"
                   >
@@ -529,15 +456,23 @@ export const Subjects = ({
                   <div className="p-4 text-center text-gray-500">Loading teachers...</div>
                 ) : filteredSubjectTeachers.length > 0 ? (
                   <div className="divide-y divide-gray-200">
-                    {filteredSubjectTeachers.map((teacher, index) => (
-                      <button
-                        key={buildTeacherListKey(teacher.id, index)}
-                        onClick={() => setSelectedTeacher(teacher)}
-                        className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50"
-                      >
-                        <span className="text-gray-900">{teacher.name}</span>
-                      </button>
-                    ))}
+                    {filteredSubjectTeachers.map((teacher, index) => {
+                      const conflict = conflicts[String(teacher.id)];
+                      return (
+                        <button
+                          key={buildTeacherListKey(teacher.id, index)}
+                          onClick={() => setSelectedTeacher(teacher)}
+                          disabled={!!conflict}
+                          title={conflict ? conflictLabel(conflict) : undefined}
+                          className="w-full px-4 py-3 text-left transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:hover:bg-gray-100"
+                        >
+                          <span className={conflict ? 'text-gray-500' : 'text-gray-900'}>{teacher.name}</span>
+                          {conflict ? (
+                            <span className="block text-sm font-semibold text-red-600">{conflictLabel(conflict)}</span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="p-4 text-center text-gray-500">No teachers found</div>

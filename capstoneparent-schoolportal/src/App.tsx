@@ -70,6 +70,7 @@ const ManageCategories = lazy(() => import("./Pages/librarian-pages/ManageCatego
 }
 const ManageClassLists = lazy(() => import("./Pages/principal-pages/ManageClassLists").then((m) => ({ default: m.ManageClassLists })));
 
+import { registerTab } from "./lib/browserSession";
 import { usePageTitle } from "./hooks/usePageTitle";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { GuestRoute } from "./components/auth/GuestRoute";
@@ -80,7 +81,14 @@ import { PrivacyPolicyGuard } from "./components/auth/PrivacyPolicyGuard";
 // another account signing in). Confirm it with the server once per page load.
 const useSessionValidation = () => {
   useEffect(() => {
+    const browserWasClosed = registerTab();
     const { isAuthenticated, user } = useAuthStore.getState();
+    if (browserWasClosed && isAuthenticated) {
+      // First tab after the browser closed: end the session, including the httpOnly cookie.
+      void authApi.logout().catch(() => undefined);
+      useAuthStore.getState().logout();
+      return;
+    }
     if (!isAuthenticated || !user) return;
 
     authApi

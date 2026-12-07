@@ -3,7 +3,7 @@ const { clampLimit } = require("../utils/pagination");
 const { loanFields } = require("./libraryLoanStatus");
 const { toTitleCaseName } = require("../utils/titleCase");
 const { findOrThrow } = require("../utils/findOrThrow");
-const { withSchedule } = require("../utils/subjectSchedule");
+const { withSchedule, fromDbTime } = require("../utils/subjectSchedule");
 const {
   deleteFileQuietly,
   deleteOrphanedFiles,
@@ -621,6 +621,7 @@ const parentsService = {
           include: {
             section: true,
             grade_level: true,
+            breaks: { orderBy: { time_start: "asc" } },
             subject_records: {
               include: {
                 subject_record: {
@@ -641,6 +642,11 @@ const parentsService = {
     if (!classList) return null;
     return {
       ...classList,
+      breaks: classList.breaks.map((b) => ({
+        kind: b.kind,
+        time_start: fromDbTime(b.time_start),
+        time_end: fromDbTime(b.time_end),
+      })),
       subject_records: classList.subject_records.map((entry) => ({
         ...entry,
         subject_record: withSchedule(entry.subject_record),

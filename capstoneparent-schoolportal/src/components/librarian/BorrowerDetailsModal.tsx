@@ -62,7 +62,7 @@ const BorrowerDetailsModal: React.FC<BorrowerDetailsModalProps> = ({
   };
 
   return (
-    <Modal isOpen={true} onClose={isSaving ? () => {} : onClose} title="Borrow Details">
+    <Modal isOpen={true} onClose={onClose} title="Borrow Details" isLoading={isSaving}>
       <div className="space-y-4 text-sm text-gray-900">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
           {details.map(([label, value]) => (

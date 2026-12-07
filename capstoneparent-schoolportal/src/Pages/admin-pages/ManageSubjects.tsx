@@ -5,6 +5,7 @@ import { RoleAwareNavbar } from "@/components/general/RoleAwareNavbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { ActionConfirmationModal } from "@/components/general/ActionConfirmationModal";
 import { CurriculumsPanel } from "@/components/admin/CurriculumsPanel";
 import { subjectsApi, type ManagedSubject } from "@/lib/api/subjectsApi";
 import { useApiFeedbackStore } from "@/lib/store/apiFeedbackStore";
@@ -23,8 +24,9 @@ export const ManageSubjects = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [subjectToArchive, setSubjectToArchive] = useState<ManagedSubject | null>(null);
+  const [subjectToUnarchive, setSubjectToUnarchive] = useState<ManagedSubject | null>(null);
   const [activeTab, setActiveTab] = useState<"active" | "archived">("active");
-  const [pageTab, setPageTab] = useState<"subjects" | "curriculums">("subjects");
+  const [pageTab, setPageTab] = useState<"subjects" | "curriculums">("curriculums");
   const [showAddSubjectConfirm, setShowAddSubjectConfirm] = useState(false);
 
   const subjectsQuery = useQuery({
@@ -112,11 +114,14 @@ export const ManageSubjects = () => {
     }
   };
 
-  const handleUnarchiveSubject = async (subject: ManagedSubject) => {
+  const confirmUnarchive = async () => {
+    if (!subjectToUnarchive) return;
+
     setIsSaving(true);
     try {
-      await subjectsApi.unarchiveSubject(subject.subject_id);
-      showSuccess(`${subject.name} has been unarchived.`);
+      await subjectsApi.unarchiveSubject(subjectToUnarchive.subject_id);
+      showSuccess(`${subjectToUnarchive.name} has been unarchived.`);
+      setSubjectToUnarchive(null);
       await loadData();
     } catch (error) {
       showError(error instanceof Error ? error.message : "Failed to unarchive subject");
@@ -247,7 +252,11 @@ export const ManageSubjects = () => {
                 ) : activeTab === "active" ? (
                   libraryFilteredSubjects.length > 0 ? (
                     <div className="divide-y divide-gray-200">
-                      {libraryFilteredSubjects.map((subject) => (
+                      {libraryFilteredSubjects.map((subject) => {
+                        const gradeLevelCount = new Set(subject.grade_levels.map((g) => g.gl_id)).size;
+                        // Subjects in a curriculum cannot be archived (the backend enforces this too).
+                        const locked = subject.grade_levels.length > 0;
+                        return (
                         <div
                           key={subject.subject_id}
                           className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3"
@@ -255,11 +264,17 @@ export const ManageSubjects = () => {
                           <div>
                             <p className="font-semibold text-gray-900">{subject.name}</p>
                             <p className="text-sm text-gray-500">
-                              Assigned to {new Set(subject.grade_levels.map((g) => g.gl_id)).size} grade level
-                              {new Set(subject.grade_levels.map((g) => g.gl_id)).size === 1 ? "" : "s"}
+                              Assigned to {gradeLevelCount} grade level
+                              {gradeLevelCount === 1 ? "" : "s"}
+                              {locked && (
+                                <span className="ml-2 font-semibold text-amber-600">
+                                  · Assigned to a curriculum (Locked)
+                                </span>
+                              )}
                             </p>
                           </div>
 
+                          {!locked && (
                           <Button
                             type="button"
                             variant="outline"
@@ -270,8 +285,10 @@ export const ManageSubjects = () => {
                             <Archive className="mr-2 h-4 w-4" />
                             Archive
                           </Button>
+                          )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="px-4 py-12 text-center text-gray-500">
@@ -294,7 +311,7 @@ export const ManageSubjects = () => {
                           <Button
                             type="button"
                             variant="outline"
-                            onClick={() => handleUnarchiveSubject(subject)}
+                            onClick={() => setSubjectToUnarchive(subject)}
                             disabled={isSaving}
                             className="border-green-200 text-green-600 hover:bg-green-50 hover:text-green-700"
                           >
@@ -323,6 +340,7 @@ export const ManageSubjects = () => {
       <Modal
         isOpen={!!subjectToArchive}
         onClose={() => setSubjectToArchive(null)}
+        isLoading={isSaving}
         title="Archive Subject"
       >
         <div className="flex flex-col gap-6">
@@ -340,6 +358,7 @@ export const ManageSubjects = () => {
             <Button
               variant="outline"
               onClick={() => setSubjectToArchive(null)}
+              disabled={isSaving}
               className="flex-1 h-12 border-gray-300 text-gray-700 hover:bg-gray-100"
             >
               Cancel
@@ -350,7 +369,10 @@ export const ManageSubjects = () => {
               className="flex-1 h-12 bg-amber-600 text-white hover:bg-amber-700 shadow-lg shadow-amber-200"
             >
               {isSaving ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
+                <>
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  Archiving...
+                </>
               ) : (
                 <>
                   <Archive className="mr-2 h-5 w-5" />
@@ -365,6 +387,7 @@ export const ManageSubjects = () => {
       <Modal
         isOpen={showAddSubjectConfirm}
         onClose={() => setShowAddSubjectConfirm(false)}
+        isLoading={isSaving}
         title="Confirm New Subject"
       >
         <div className="flex flex-col gap-6">
@@ -380,6 +403,7 @@ export const ManageSubjects = () => {
             <Button
               variant="outline"
               onClick={() => setShowAddSubjectConfirm(false)}
+              disabled={isSaving}
               className="flex-1 h-12 border-gray-300 text-gray-700 hover:bg-gray-100"
             >
               Cancel
@@ -389,12 +413,28 @@ export const ManageSubjects = () => {
               disabled={isSaving}
               className="flex-1 h-12 bg-(--button-green) text-white hover:bg-green-700 shadow-lg shadow-green-200"
             >
-              {isSaving ? <Loader2 className="h-5 w-5 animate-spin" /> : "Confirm Add"}
+              {isSaving ? (
+                <>
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  Adding...
+                </>
+              ) : (
+                "Confirm Add"
+              )}
             </Button>
           </div>
         </div>
       </Modal>
 
+      <ActionConfirmationModal
+        isOpen={!!subjectToUnarchive}
+        onClose={() => setSubjectToUnarchive(null)}
+        onConfirm={confirmUnarchive}
+        isLoading={isSaving}
+        title="Unarchive Subject"
+        message={`Unarchive ${subjectToUnarchive?.name ?? "this subject"}? It will return to the active subject library.`}
+        confirmLabel="Confirm Unarchive"
+      />
     </div>
   );
 };

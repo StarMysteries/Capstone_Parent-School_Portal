@@ -5,7 +5,12 @@ const validate = require("../middlewares/validation");
 const { authenticate, authorize, requireSelfOrAdmin } = require("../middlewares/auth");
 
 const multer = require("multer");
-const upload = multer({ dest: "uploads/" });
+const { imageFileFilter } = require("../utils/uploadFilters");
+const upload = multer({
+  dest: "uploads/",
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: imageFileFilter,
+});
 
 const prisma = require("../config/database");
 

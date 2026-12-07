@@ -155,7 +155,7 @@ export const ManagePartnershipAndEvents = () => {
           <div className="flex w-full gap-3 md:w-auto md:items-center">
             <div className="relative w-full md:w-96">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-500" />
-              <input
+              <input aria-label="Search event name"
                 type="text"
                 placeholder="Search event name..."
                 value={searchQuery}

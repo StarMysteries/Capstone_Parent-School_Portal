@@ -9,7 +9,7 @@ import type {
   PaginatedResponse,
 } from '@/Pages/principal-pages/types';
 import { apiFetch, bearerHeaders } from '@/lib/api/base';
-import type { DayCode } from '@/lib/subjectSchedule';
+import type { ClassBreak, DayCode } from '@/lib/subjectSchedule';
 
 const API_BASE_URL = '';
 
@@ -86,7 +86,7 @@ export const fetchClasses = async (page = 1, limit = 10): Promise<PaginatedRespo
     };
   } catch (error) {
     console.error('Error fetching classes:', error);
-    return { data: [], pagination: { total: 0, page: 1, limit: 10, totalPages: 0 } };
+    throw error;
   }
 };
 
@@ -126,7 +126,7 @@ export const fetchSubjects = async (page = 1, limit = 100): Promise<PaginatedRes
     };
   } catch (error) {
     console.error('Error fetching subjects:', error);
-    return { data: [], pagination: { total: 0, page: 1, limit: 100, totalPages: 0 } };
+    throw error;
   }
 };
 
@@ -152,7 +152,7 @@ export const fetchStudents = async (page = 1, limit = 100, classId?: number): Pr
     };
   } catch (error) {
     console.error('Error fetching students:', error);
-    return { data: [], pagination: { total: 0, page: 1, limit: 100, totalPages: 0 } };
+    throw error;
   }
 };
 
@@ -189,7 +189,7 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching sections:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -205,7 +205,7 @@ export const fetchGradeLevels = async (): Promise<GradeLevelItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching grade levels:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -223,7 +223,7 @@ export const fetchTeachers = async (): Promise<TeacherItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching teachers:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -319,13 +319,43 @@ export const assignTeacherToSubject = async (
 export const setSubjectSchedule = async (
   subjectId: number,
   schedule: { time_start: string; time_end: string; days: DayCode[] },
+  /** Batch saves: no per-subject toast; the caller reports the outcome. */
+  quiet = false,
 ): Promise<void> => {
   await apiFetch<void>(`/classes/subjects/${subjectId}/schedule`, {
     method: 'PUT',
     headers: { ...bearerHeaders(), 'Content-Type': 'application/json' },
-    successMessage: 'Schedule saved successfully.',
+    ...(quiet ? { skipErrorFeedback: true, skipSuccessFeedback: true } : { successMessage: 'Schedule saved successfully.' }),
     body: JSON.stringify(schedule),
   });
+};
+
+/** Replaces all breaks of a class (empty array clears them). */
+export const setClassBreaks = async (classId: number, breaks: ClassBreak[]): Promise<void> => {
+  await apiFetch<void>(`/classes/${classId}/breaks`, {
+    method: 'PUT',
+    headers: { ...bearerHeaders(), 'Content-Type': 'application/json' },
+    skipErrorFeedback: true,
+    skipSuccessFeedback: true,
+    body: JSON.stringify({ breaks }),
+  });
+};
+
+export interface TeacherConflict {
+  class_label: string;
+  subject_name: string;
+  time_start: string;
+  time_end: string;
+  days: DayCode[];
+}
+
+/** Teachers (by user_id) whose schedule overlaps this subject's, same school year only. */
+export const getTeacherConflicts = async (subjectId: number): Promise<Record<string, TeacherConflict>> => {
+  const res = await apiFetch<{ data: Record<string, TeacherConflict> }>(
+    `/classes/subjects/${subjectId}/teacher-conflicts`,
+    { headers: bearerHeaders(), skipErrorFeedback: true },
+  );
+  return res.data;
 };
 
 export const deleteClass = async (classId: number): Promise<void> => {

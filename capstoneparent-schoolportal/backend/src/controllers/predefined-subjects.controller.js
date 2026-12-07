@@ -52,6 +52,9 @@ const predefinedSubjectsController = {
       if (error.message === "Subject not found") {
         return res.status(404).json({ message: error.message });
       }
+      if (error.message === "Subject is assigned to a curriculum and cannot be archived") {
+        return res.status(409).json({ message: error.message });
+      }
       if (isMissingGradeLevelSubjectsTable(error)) {
         return res.status(503).json({
           message:

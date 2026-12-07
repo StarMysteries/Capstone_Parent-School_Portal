@@ -10,6 +10,7 @@ import type { PartnershipEventItem } from "@/lib/partnershipEvents";
 import { mapBackendEventToPartnershipEvent } from "@/lib/partnershipEvents";
 import { REFERENCE_STALE_MS } from "@/lib/queryClient";
 import { schoolKeys } from "@/lib/queryKeys.school";
+import { useQueryErrorFeedback } from "@/lib/useQueryErrorFeedback";
 
 const toIsoDate = (value?: string) => {
   const candidate = value?.trim();
@@ -34,16 +35,12 @@ export const usePartnershipEvents = () => {
   const query = useQuery({
     queryKey: schoolKeys.events.list({ limit: 100 }),
     queryFn: async () => {
-      try {
-        const response = await getEvents({ limit: 100 });
-        return response.data.map(mapBackendEventToPartnershipEvent);
-      } catch (error) {
-        console.error("Failed to fetch partnership events:", error);
-        return EMPTY;
-      }
+      const response = await getEvents({ limit: 100 });
+      return response.data.map(mapBackendEventToPartnershipEvent);
     },
     staleTime: REFERENCE_STALE_MS,
   });
+  useQueryErrorFeedback(query.error, "Failed to load partnership events.");
   const events = query.data ?? EMPTY;
   const isLoading = query.isPending;
 

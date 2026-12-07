@@ -149,7 +149,7 @@ export const DeniedDetailsModal = ({
               {deniedUploads.map((file, index) => (
                 <div key={`${file.name}-${index}`} className="flex justify-between items-center bg-white px-3 py-1 shadow-sm border border-gray-100">
                   <span className="text-sm font-medium text-gray-800 truncate pr-2">{file.name}</span>
-                  <button type="button" onClick={() => onRemoveDeniedFile(index)} className="text-red-400 hover:text-red-600 transition-colors">
+                  <button aria-label="Remove" type="button" onClick={() => onRemoveDeniedFile(index)} className="text-red-400 hover:text-red-600 transition-colors">
                     <Trash2 className="w-5 h-5" />
                   </button>
                 </div>

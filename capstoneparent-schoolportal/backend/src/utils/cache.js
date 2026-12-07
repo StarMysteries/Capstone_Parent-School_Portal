@@ -20,7 +20,8 @@ const invalidatePrefix = (prefix = "") => {
 
 // Deep copy that keeps prototypes (Date, Prisma Decimal, ...), so callers can mutate results safely.
 const clone = (value) => {
-  if (value === null || typeof value !== "object" || Buffer.isBuffer(value)) return value;
+  if (value === null || typeof value !== "object") return value;
+  if (ArrayBuffer.isView(value)) return Buffer.isBuffer(value) ? Buffer.from(value) : value.slice();
   if (value instanceof Date) return new Date(value.getTime());
   if (Array.isArray(value)) return value.map(clone);
   const copy = Object.create(Object.getPrototypeOf(value));

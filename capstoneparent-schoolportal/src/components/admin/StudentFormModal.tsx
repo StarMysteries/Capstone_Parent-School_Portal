@@ -27,6 +27,10 @@ interface StudentFormModalProps {
   isSubmitting?: boolean;
   canEditStatus?: boolean;
   errors?: Partial<Record<keyof StudentFormData, string>>;
+  /** Edit mode, student has several school-year records: tabs to pick which one is edited. */
+  records?: Array<{ student_id: number; syear_start: number; syear_end: number }>;
+  selectedRecordId?: number;
+  onSelectRecord?: (studentId: number) => void;
 }
 
 // Names accept letters, spaces, hyphens, apostrophes and periods only.
@@ -44,6 +48,9 @@ export const StudentFormModal = ({
   isSubmitting = false,
   canEditStatus = true,
   errors = {},
+  records = [],
+  selectedRecordId,
+  onSelectRecord,
 }: StudentFormModalProps) => {
   const currentYear = new Date().getFullYear();
   // No past years; an existing older value stays so edits keep showing it.
@@ -74,10 +81,32 @@ export const StudentFormModal = ({
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title}>
-      <div className="space-y-4">
+    <Modal isOpen={isOpen} onClose={onClose} title={title} isLoading={isSubmitting}>
+      <fieldset disabled={isSubmitting} className="space-y-4 border-0 p-0 m-0 min-w-0">
+        {records.length > 1 && onSelectRecord && (
+          <div className="space-y-2 border-b-2 border-gray-300 pb-4">
+            <label htmlFor="student-record-select" className="block text-sm font-semibold text-gray-800">
+              Editing record for school year
+            </label>
+            <select
+              id="student-record-select"
+              value={selectedRecordId ?? ""}
+              onChange={(e) => onSelectRecord(Number(e.target.value))}
+              className="w-full rounded-md border-2 border-black px-4 py-3 text-lg focus:outline-none focus:ring-2 focus:ring-(--button-green)"
+            >
+              {records.map((record) => (
+                <option key={record.student_id} value={record.student_id}>
+                  {record.syear_start}–{record.syear_end}
+                </option>
+              ))}
+            </select>
+            <p className="text-sm text-gray-600">
+              This student has {records.length} records, one per school year. Changes below only apply to the selected school year.
+            </p>
+          </div>
+        )}
         <div>
-          <input
+          <input aria-label="First Name"
             type="text"
             placeholder="First Name"
             value={formData.firstName}
@@ -89,7 +118,7 @@ export const StudentFormModal = ({
           {renderError("firstName")}
         </div>
         <div>
-          <input
+          <input aria-label="Last Name"
             type="text"
             placeholder="Last Name"
             value={formData.lastName}
@@ -115,7 +144,7 @@ export const StudentFormModal = ({
           {renderError("sex")}
         </div>
         <div>
-          <input
+          <input aria-label="LRN Number (12 digits)"
             type="tel"
             inputMode="numeric"
             pattern="[0-9]{12}"
@@ -228,7 +257,7 @@ export const StudentFormModal = ({
             {isSubmitting ? "Saving..." : submitLabel}
           </Button>
         </div>
-      </div>
+      </fieldset>
     </Modal>
   );
 };

@@ -16,14 +16,14 @@ import { Pager } from "./CopyPager";
 import { getBorrowerName, formatDate, LOAN_STATUS_LABELS, LOAN_STATUS_STYLES } from "./loanDisplay";
 import { BTN_PRIMARY, BTN_SM, INPUT_CLS } from "./styles";
 
-type StatusFilter = "all" | "OPEN" | LoanStatus;
+// Given copies are handled under Maintenance > Manage Lost/Given Items.
+type StatusFilter = "all" | "OPEN" | Exclude<LoanStatus, "GIVEN">;
 
 const STATUS_FILTER_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
   { value: "OPEN", label: "Current Loans" },
-  ...Object.entries(LOAN_STATUS_LABELS).map(([value, label]) => ({
-    value: value as LoanStatus,
-    label,
-  })),
+  ...Object.entries(LOAN_STATUS_LABELS)
+    .filter(([value]) => value !== "GIVEN")
+    .map(([value, label]) => ({ value: value as StatusFilter, label })),
   { value: "all", label: "All Records" },
 ];
 
@@ -49,6 +49,7 @@ const BorrowedCopyModal: React.FC = () => {
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("OPEN");
   const [selected, setSelected] = React.useState<BorrowRecord | null>(null);
   const [pendingLost, setPendingLost] = React.useState<{ fine?: number } | null>(null);
+  const [pendingReturn, setPendingReturn] = React.useState(false);
   const [isSaving, setIsSaving] = React.useState(false);
   const { showError, clearFeedback } = useApiFeedbackStore();
   const queryClient = useQueryClient();
@@ -114,27 +115,32 @@ const BorrowedCopyModal: React.FC = () => {
     }
   }, [historyQuery.error, showError]);
 
-  const saveChange = async (save: () => Promise<unknown>) => {
+  const saveChange = async (save: () => Promise<unknown>): Promise<boolean> => {
     clearFeedback();
     setIsSaving(true);
     try {
       await save();
       setSelected(null);
       await invalidateLibrary(queryClient);
+      return true;
     } catch (error) {
       console.error("Failed to update borrow record", error);
       if (!wasFeedbackShown(error)) {
         showError(error instanceof Error ? error.message : "Failed to update borrow record.");
       }
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleReturn = (record: BorrowRecord) =>
-    saveChange(() =>
-      libraryApi.returnMaterial(record.mbr_id, { remarks: "Returned via Librarian Dashboard" }),
+  const confirmReturn = async () => {
+    if (!selected) return;
+    const ok = await saveChange(() =>
+      libraryApi.returnMaterial(selected.mbr_id, { remarks: "Returned via Librarian Dashboard" }),
     );
+    if (ok) setPendingReturn(false);
+  };
 
   const confirmMarkLost = async () => {
     if (!selected || !pendingLost) return;
@@ -350,10 +356,20 @@ const BorrowedCopyModal: React.FC = () => {
           record={selected}
           isSaving={isSaving}
           onClose={() => setSelected(null)}
-          onReturn={() => void handleReturn(selected)}
+          onReturn={() => setPendingReturn(true)}
           onMarkLost={(fine) => setPendingLost({ fine })}
         />
       )}
+
+      <ActionConfirmationModal
+        isOpen={pendingReturn}
+        onClose={() => setPendingReturn(false)}
+        onConfirm={() => void confirmReturn()}
+        title="Return Item"
+        message={`Return "${selected?.copy?.item?.item_name}"${selected?.copy?.item ? ` (${formatCopyCode(selected.copy.item.item_type, selected.copy.item_id, selected.copy.copy_code)})` : ""} borrowed by ${selected ? getBorrowerName(selected) : "the borrower"}?`}
+        confirmLabel={isSaving ? "Returning..." : "Return"}
+        isLoading={isSaving}
+      />
 
       <ActionConfirmationModal
         isOpen={pendingLost !== null}

@@ -44,6 +44,7 @@ interface RawClassList {
 }
 
 interface RawClass extends ClassItem {
+  curriculum_ref?: { curr_name?: string } | null;
   _count?: { students?: number };
 }
 
@@ -117,11 +118,12 @@ export const fetchClasses = async (): Promise<ClassItem[]> => {
       ...item,
       grade: item.grade_level?.grade_level,
       section_name: item.section?.section_name,
+      curriculum_name: item.curriculum_ref?.curr_name,
       student_count: item._count?.students || 0
     }));
   } catch (error) {
     console.error('Error fetching classes:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -149,7 +151,7 @@ export const fetchSubjects = async (): Promise<SubjectItem[]> => {
     });
   } catch (error) {
     console.error('Error fetching subjects:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -167,7 +169,7 @@ export const fetchStudents = async (clist_id?: number): Promise<Student[]> => {
     return response.data.map(mapStudent);
   } catch (error) {
     console.error('Error fetching students:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -209,7 +211,7 @@ export const fetchSections = async (): Promise<SectionItem[]> => {
     }));
   } catch (error) {
     console.error('Error fetching sections:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -224,6 +226,6 @@ export const fetchGradeLevels = async (): Promise<{ id: number; name: string }[]
     }));
   } catch (error) {
     console.error('Error fetching grade levels:', error);
-    return [];
+    throw error;
   }
 };

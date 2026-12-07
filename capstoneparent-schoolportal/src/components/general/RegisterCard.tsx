@@ -66,6 +66,12 @@ function useDebouncedCallback<T extends unknown[]>(
   delay: number,
 ) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
   return useCallback(
     (...args: T) => {
       if (timer.current) clearTimeout(timer.current);
@@ -607,11 +613,6 @@ export const RegisterCard = () => {
                         errors.dateOfBirth ? "border-red-500 ring-2 ring-red-500/20 shadow-[0_0_10px_rgba(239,68,68,0.1)]" : "border-gray-900"
                       }`}
                     >
-                      {!formData.dateOfBirth && (
-                        <span className="shrink-0 text-lg text-gray-500 whitespace-nowrap">
-                          Date of Birth
-                        </span>
-                      )}
                       <input
                         id="dob-input"
                         name="dateOfBirth"
@@ -636,10 +637,11 @@ export const RegisterCard = () => {
                       id="contact-number"
                       name="contact"
                       type="tel"
+                      maxLength={11}
                       placeholder="Contact Number"
                       value={formData.contact}
                       onChange={(e) =>
-                        handleInputChange("contact", e.target.value.replace(/\D/g, ""))
+                        handleInputChange("contact", e.target.value.replace(/\D/g, "").slice(0, 11))
                       }
                       aria-invalid={!!errors.contact}
                       className="h-14 rounded-full border-2 border-gray-900 bg-white px-6 text-lg placeholder:text-gray-500"
@@ -768,7 +770,7 @@ export const RegisterCard = () => {
                             </p>
                           </div>
                         </div>
-                        <button
+                        <button aria-label="Remove student"
                           type="button"
                           onClick={() => removeSelectedStudent(s.student_id)}
                           className="shrink-0 text-red-500 hover:text-red-700 transition-colors"
@@ -794,7 +796,7 @@ export const RegisterCard = () => {
                           onMouseDown={(e) => e.stopPropagation()}
                         >
                           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400 pointer-events-none" />
-                          <Input
+                          <Input aria-label="Enter the full 12-digit LRN"
                             type="tel"
                             inputMode="numeric"
                             pattern="[0-9]{12}"
@@ -827,7 +829,7 @@ export const RegisterCard = () => {
 
                         {(studentRows.length > 1 ||
                           selectedStudents.length > 0) && (
-                          <Button
+                          <Button aria-label="Remove"
                             type="button"
                             onClick={() => removeStudentRow(row.rowId)}
                             className="h-14 w-14 rounded-full bg-red-600 hover:bg-red-700 text-white"
@@ -962,7 +964,7 @@ export const RegisterCard = () => {
                       <span className="text-lg truncate pr-4">
                         {fileObj.file.name}
                       </span>
-                      <button
+                      <button aria-label="Remove"
                         type="button"
                         onClick={() => removeFile(index)}
                         className="shrink-0 text-red-600 hover:text-red-700"

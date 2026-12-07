@@ -41,6 +41,7 @@ router.use("/auth", globalLimiter); // /me, /logout, /trusted-devices
 
 // ─── Users ───────────────────────────────────────────────────────────────────
 router.use("/users/:id/account", writeLimiter); // account_status + roles update
+router.use("/users/:id/password", authLimiter); // current-password guessing
 router.use("/users", globalLimiter);
 
 // ─── Students ────────────────────────────────────────────────────────────────
