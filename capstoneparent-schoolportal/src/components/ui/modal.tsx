@@ -2,6 +2,9 @@ import { X } from "lucide-react";
 import { useEffect, useId } from "react";
 import { cn } from "@/lib/utils";
 
+let openModalCount = 0;
+let bodyOverflowBeforeLock = "";
+
 interface ModalProps {
 	isOpen: boolean;
 	onClose: () => void;
@@ -19,15 +22,15 @@ export const Modal = ({ isOpen, onClose, title, children, contentClassName, body
 
 	useEffect(() => {
 		if (!isOpen) return;
-		// Restore the previous value so closing one of several stacked modals keeps the page locked.
-		const previousOverflow = document.body.style.overflow;
+		// Ref-counted so overlapping modals (one closing while another opens) never leave the page locked.
+		if (openModalCount++ === 0) bodyOverflowBeforeLock = document.body.style.overflow;
 		document.body.style.overflow = "hidden";
 		const handleKeyDown = (event: KeyboardEvent) => {
 			if (event.key === "Escape" && !isLoading) onClose();
 		};
 		document.addEventListener("keydown", handleKeyDown);
 		return () => {
-			document.body.style.overflow = previousOverflow;
+			if (--openModalCount === 0) document.body.style.overflow = bodyOverflowBeforeLock;
 			document.removeEventListener("keydown", handleKeyDown);
 		};
 	}, [isOpen, onClose, isLoading]);
