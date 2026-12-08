@@ -1,7 +1,7 @@
 const prisma = require("../config/database");
 const { clampLimit } = require("../utils/pagination");
 const { toTitleCaseName, toUpperCaseName } = require("../utils/titleCase");
-const { uploadFiles, applyFileReplacement } = require("../utils/supabaseStorage");
+const { uploadFiles, applyFileReplacement, deleteFileQuietly } = require("../utils/supabaseStorage");
 const { findOrThrow } = require("../utils/findOrThrow");
 const { hashPassword, comparePassword } = require("../utils/hashUtil");
 const MIN_PASSWORD_LENGTH = 8;
@@ -25,35 +25,38 @@ const usersService = {
   async createFiles(files, uploaded_by, options = {}) {
     if (!files || files.length === 0) return [];
 
-    await findOrThrow(
-      () => prisma.user.findUnique({ where: { user_id: uploaded_by } }),
-      "Uploader not found",
-    );
+    // Uploader check and storage upload are independent: run them together and
+    // delete the uploaded objects if the uploader turns out not to exist.
+    const [uploader, uploaded] = await Promise.allSettled([
+      prisma.user.findUnique({
+        where: { user_id: uploaded_by },
+        select: { user_id: true },
+      }),
+      uploadFiles(files, options.storageTarget || "parent_docs"),
+    ]);
+    if (uploaded.status === "rejected") throw uploaded.reason;
+    const signedUrls = uploaded.value;
 
-    // Upload all files to Supabase in parallel — returns signed URLs in input order
-    const signedUrls = await uploadFiles(
-      files,
-      options.storageTarget || "parent_docs",
-    );
+    try {
+      if (uploader.status === "rejected") throw uploader.reason;
+      if (!uploader.value) throw new Error("Uploader not found");
 
-    // Persist all File rows using createMany for a single DB round-trip
-    const fileData = files.map((f, i) => ({
-      file_name: f.originalname,
-      file_path: signedUrls[i],
-      file_type: f.mimetype,
-      file_size: f.size,
-      uploaded_by,
-    }));
-
-    await prisma.file.createMany({ data: fileData });
-
-    // createMany does not return created rows — fetch them back by matching
-    // the signed URLs which are guaranteed unique per upload
-    const created = await prisma.file.findMany({
-      where: { file_path: { in: signedUrls } },
-    });
-
-    return created;
+      // One round-trip: insert and return the created rows in input order.
+      return await prisma.file.createManyAndReturn({
+        data: files.map((f, i) => ({
+          file_name: f.originalname,
+          file_path: signedUrls[i],
+          file_type: f.mimetype,
+          file_size: f.size,
+          uploaded_by,
+        })),
+      });
+    } catch (error) {
+      await Promise.all(
+        signedUrls.map((url) => deleteFileQuietly(url, "users.service.createFiles")),
+      );
+      throw error;
+    }
   },
 
   async getAllUsers({ page, limit, role, status }) {
