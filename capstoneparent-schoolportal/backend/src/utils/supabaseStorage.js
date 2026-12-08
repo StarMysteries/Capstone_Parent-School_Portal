@@ -155,7 +155,26 @@ const parseSupabaseStorageUrl = (fileUrl) => {
 
 // With an explicit ttlSeconds, failures return null instead of the stored URL
 // so a long-lived URL is never handed out in place of a short one.
+// Seconds until a Supabase signed URL's JWT expires (null if not a signed URL).
+const signedUrlSecondsLeft = (fileUrl) => {
+  try {
+    const url = new URL(fileUrl);
+    if (!url.pathname.includes("/object/sign/")) return null;
+    const payload = url.searchParams.get("token")?.split(".")[1];
+    const exp = JSON.parse(Buffer.from(payload, "base64url").toString()).exp;
+    return Number.isFinite(exp) ? exp - Date.now() / 1000 : null;
+  } catch (_) {
+    return null;
+  }
+};
+
 const refreshSignedUrl = async (fileUrl, ttlSeconds) => {
+  // Skip the Storage round-trip while the stored URL still has at least half the
+  // requested TTL left (and no more than the TTL, so long-lived URLs are still replaced).
+  if (ttlSeconds) {
+    const left = signedUrlSecondsLeft(fileUrl);
+    if (left !== null && left >= ttlSeconds / 2 && left <= ttlSeconds) return fileUrl;
+  }
   const fallback = ttlSeconds ? null : fileUrl || null;
   const supabase = getClient();
   const parsedStorageRef = parseSupabaseStorageUrl(fileUrl);

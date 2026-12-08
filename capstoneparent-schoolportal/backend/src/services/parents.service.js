@@ -2,7 +2,6 @@ const prisma = require("../config/database");
 const { clampLimit } = require("../utils/pagination");
 const { loanFields } = require("./libraryLoanStatus");
 const { toTitleCaseName } = require("../utils/titleCase");
-const { findOrThrow } = require("../utils/findOrThrow");
 const { withSchedule, fromDbTime } = require("../utils/subjectSchedule");
 const {
   deleteFileQuietly,
@@ -75,15 +74,14 @@ const parentsService = {
   },
 
   async assertChildAccess(parent_id, student_id) {
-    const lrns = await parentsService.getAccessibleLrns(parent_id);
-    const student =
-      lrns.length > 0
-        ? await prisma.student.findFirst({
-            where: { student_id, lrn_number: { in: lrns } },
-            select: { student_id: true },
-          })
-        : null;
-    if (!student) throw new Error("Access denied to this student record");
+    const [lrns, student] = await Promise.all([
+      parentsService.getAccessibleLrns(parent_id),
+      prisma.student.findUnique({
+        where: { student_id },
+        select: { lrn_number: true },
+      }),
+    ]);
+    if (!student || !lrns.includes(student.lrn_number)) throw new Error("Access denied to this student record");
   },
 
   async purgeExpiredPendingRegistrations() {
@@ -205,41 +203,38 @@ const parentsService = {
     const parsedStudentIds = (student_ids || []).map((id) => parseInt(id, 10));
     const parsedFileIds = (file_ids || []).map((id) => parseInt(id, 10));
 
-    await findOrThrow(
-      () => prisma.user.findUnique({ where: { user_id: parent_id } }),
-      "Parent not found",
-    );
+    // Independent validation reads run together; errors are checked in the original order.
+    const [parent, duplicateStudentRegistration, students, files] = await Promise.all([
+      prisma.user.findUnique({ where: { user_id: parent_id }, select: { user_id: true } }),
+      prisma.parentRegistration.findFirst({
+        where: {
+          parent_id,
+          status: { in: ["PENDING", "VERIFIED", "NEEDS_REVISION"] },
+          students: { some: { student_id: { in: parsedStudentIds } } },
+        },
+        select: { pr_id: true },
+      }),
+      prisma.student.findMany({
+        where: { student_id: { in: parsedStudentIds } },
+        select: { student_id: true },
+      }),
+      parsedFileIds.length > 0
+        ? prisma.file.findMany({
+            where: { file_id: { in: parsedFileIds } },
+            select: { file_id: true },
+          })
+        : [],
+    ]);
 
-    const duplicateStudentRegistration = await prisma.parentRegistration.findFirst({
-      where: { 
-        parent_id, 
-        status: { in: ["PENDING", "VERIFIED", "NEEDS_REVISION"] },
-        students: {
-          some: {
-            student_id: { in: parsedStudentIds }
-          }
-        }
-      },
-    });
-
+    if (!parent) throw new Error("Parent not found");
     if (duplicateStudentRegistration) {
       throw new Error("One or more students already have an active or pending registration under your account");
     }
-
-    const students = await prisma.student.findMany({
-      where: { student_id: { in: parsedStudentIds } },
-    });
     if (students.length !== parsedStudentIds.length) {
       throw new Error("One or more students not found");
     }
-
-    if (parsedFileIds.length > 0) {
-      const files = await prisma.file.findMany({
-        where: { file_id: { in: parsedFileIds } },
-      });
-      if (files.length !== parsedFileIds.length) {
-        throw new Error("One or more files not found");
-      }
+    if (files.length !== parsedFileIds.length) {
+      throw new Error("One or more files not found");
     }
 
     // ParentRegistration and ParentChildFile rows created together.
@@ -533,12 +528,11 @@ const parentsService = {
   },
 
   async getMyChildren(parentId) {
-    await findOrThrow(
-      () => prisma.user.findUnique({ where: { user_id: parentId } }),
-      "Parent not found",
-    );
-
-    const lrns = await parentsService.getAccessibleLrns(parentId);
+    const [parent, lrns] = await Promise.all([
+      prisma.user.findUnique({ where: { user_id: parentId }, select: { user_id: true } }),
+      parentsService.getAccessibleLrns(parentId),
+    ]);
+    if (!parent) throw new Error("Parent not found");
     if (lrns.length === 0) return [];
 
     const students = await prisma.student.findMany({
