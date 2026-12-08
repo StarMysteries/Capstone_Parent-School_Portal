@@ -14,6 +14,7 @@ interface BorrowerModalProps {
 	initialValue?: string;
 	confirmLabel?: string;
 	cancelLabel?: string;
+	returnDate?: string;
 }
 
 const BorrowerModal: React.FC<BorrowerModalProps> = ({
@@ -25,6 +26,7 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 	initialValue = '',
 	confirmLabel = 'Confirm',
 	cancelLabel = 'Cancel',
+	returnDate,
 }) => {
 	const [borrowerName, setBorrowerName] = React.useState(initialValue);
 	const [matches, setMatches] = React.useState<BorrowerLookupResult[]>([]);
@@ -162,6 +164,11 @@ const BorrowerModal: React.FC<BorrowerModalProps> = ({
 						);
 					})}
 				</div>
+				{returnDate && (
+					<p className="text-sm text-gray-700">
+						Return date: <strong>{returnDate}</strong>
+					</p>
+				)}
 				<div className="flex justify-end gap-3">
 					<Button
 						type="button"
