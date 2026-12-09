@@ -1,5 +1,3 @@
-const prisma = require("../config/database");
-
 const LOGGED_ROLES = ["Teacher", "Librarian", "Principal"];
 const VERBS = { POST: "Created", PUT: "Updated", PATCH: "Updated", DELETE: "Deleted" };
 
@@ -30,6 +28,8 @@ const activityLogger = (req, res, next) => {
       const actorRoles = roles.filter((r) => LOGGED_ROLES.includes(r));
       if (!actorRoles.length) return;
 
+      // Required here so importing this module (e.g. in tests) does not open a DB connection.
+      const prisma = require("../config/database");
       await prisma.activityLog.create({
         data: {
           user_id: user.user_id,
