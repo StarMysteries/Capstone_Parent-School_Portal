@@ -41,6 +41,7 @@ const ManageParentVerification = lazy(() => import("./Pages/admin-pages/ManagePa
 const ManageSection = lazy(() => import("./Pages/admin-pages/ManageSection").then((m) => ({ default: m.ManageSection })));
 const ManageStaffAccounts = lazy(() => import("./Pages/admin-pages/ManageStaffAccounts").then((m) => ({ default: m.ManageStaffAccounts })));
 const ManageStudents = lazy(() => import("./Pages/admin-pages/ManageStudents").then((m) => ({ default: m.ManageStudents })));
+const ActivityLogs = lazy(() => import("./Pages/admin-pages/ActivityLogs").then((m) => ({ default: m.ActivityLogs })));
 const ManageSubjects = lazy(() => import("./Pages/admin-pages/ManageSubjects").then((m) => ({ default: m.ManageSubjects })));
 const ManagePartnershipAndEvents = lazy(() => import("./Pages/admin-pages/ManagePartnershipAndEvents").then((m) => ({ default: m.ManagePartnershipAndEvents })));
 const EditContactUs = lazy(() => import("./Pages/admin-pages/edit-pages/EditContactUs").then((m) => ({ default: m.EditContactUs })));
@@ -251,6 +252,14 @@ export const App = () => {
           element={
             <ProtectedRoute allowedRoles={["admin"]}>
               <ManageStaffAccounts />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/activitylogs"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <ActivityLogs />
             </ProtectedRoute>
           }
         />

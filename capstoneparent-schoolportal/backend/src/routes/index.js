@@ -11,6 +11,8 @@ const curriculumsRoutes = require("./curriculums.routes");
 const libraryRoutes = require("./library.routes");
 const pagesRoutes = require("./pages.routes");
 const templatesRoutes = require("./templates.routes");
+const activityLogsRoutes = require("./activity-logs.routes");
+const { activityLogger } = require("../middlewares/activityLog");
 const {
   globalLimiter,
   authLimiter,
@@ -73,6 +75,8 @@ router.use("/library/borrow", writeLimiter); // borrow / return actions
 router.use("/library/materials", writeLimiter); // create / update / delete materials
 router.use("/library", readLimiter); // browsing materials, categories
 
+router.use(activityLogger);
+
 // ─── Mount routers ────────────────────────────────────────────────────────────
 router.use("/auth", authRoutes);
 router.use("/users", usersRoutes);
@@ -86,5 +90,6 @@ router.use("/curriculums", curriculumsRoutes);
 router.use("/library", libraryRoutes);
 router.use("/pages", pagesRoutes);
 router.use("/templates", templatesRoutes);
+router.use("/activity-logs", activityLogsRoutes);
 
 module.exports = router;
