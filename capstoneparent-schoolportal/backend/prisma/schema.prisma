@@ -34,6 +34,7 @@ model User {
   verified_registrations ParentRegistration[]     @relation("VerifiedBy")
   subject_teachers       SubjectRecord[]
   grade_audit_logs       GradeAuditLog[]
+  activity_logs          ActivityLog[]
   otp_codes              UserOTPCode[]
   password_reset_tokens  UserPasswordResetToken[]
   roles                  UserRole_Model[]
@@ -479,6 +480,24 @@ model GradeAuditLog {
   @@index([srecord_id, student_id, created_at])
   @@index([changed_by])
   @@map("grade_audit_logs")
+}
+
+model ActivityLog {
+  log_id      Int      @id @default(autoincrement())
+  user_id     Int?
+  actor_name  String
+  actor_role  String
+  action      String
+  method      String
+  path        String
+  status_code Int
+  created_at  DateTime @default(now())
+  user        User?    @relation(fields: [user_id], references: [user_id], onDelete: SetNull)
+
+  @@index([created_at])
+  @@index([actor_role, created_at])
+  @@index([user_id])
+  @@map("activity_logs")
 }
 
 model Category {

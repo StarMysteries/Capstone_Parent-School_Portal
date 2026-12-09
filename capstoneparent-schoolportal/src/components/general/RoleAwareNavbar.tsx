@@ -31,10 +31,12 @@ const NAV_CONFIGS: Record<UserRole, NavConfig> = {
     recordsItems: [
       { label: "Manage Parent Verification", to: "/manageparentverification" },
       { label: "Manage Faculty Accounts", to: "/managestaffaccounts" },
+      { label: "Activity Logs", to: "/activitylogs" },
     ],
     recordsActivePaths: [
       "/manageparentverification",
       "/managestaffaccounts",
+      "/activitylogs",
     ],
     logoAlt: LOGO_ALT,
   },
