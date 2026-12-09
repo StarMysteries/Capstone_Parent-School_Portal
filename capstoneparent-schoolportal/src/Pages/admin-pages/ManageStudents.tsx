@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useFilterPage } from "@/hooks/useFilterPage";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Pencil,
   ChevronLeft,
   ChevronRight,
   Loader2,
@@ -95,7 +94,6 @@ export const ManageStudents = () => {
   const canManageStudents =
     role === "admin" || role === "teacher" || role === "principal";
   const canCreateStudents = canManageStudents;
-  const canEditStudents = canManageStudents;
   const canBatchAddStudents = canManageStudents;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -295,12 +293,6 @@ export const ManageStudents = () => {
       schoolYearStart: String(student.syear_start),
       schoolYearEnd: String(student.syear_end),
     });
-  };
-
-  const handleEditClick = (student: StudentRecord) => {
-    setEditingStudent(student);
-    loadRecordIntoForm(student);
-    setIsEditModalOpen(true);
   };
 
   // Switch the edit form to another school-year record of the same student.
@@ -594,9 +586,6 @@ export const ManageStudents = () => {
                     <th className="px-6 py-4 text-left font-semibold text-gray-700">
                       Status
                     </th>
-                    <th className="px-6 py-4 text-left font-semibold text-gray-700">
-                      Actions
-                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -621,19 +610,6 @@ export const ManageStudents = () => {
                         >
                           {student.status}
                         </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex gap-3">
-                          {canEditStudents && (
-                            <button
-                              onClick={() => handleEditClick(student)}
-                              className="text-(--button-green) transition-colors hover:text-(--button-hover-green)"
-                              aria-label="Edit student"
-                            >
-                              <Pencil className="h-5 w-5" />
-                            </button>
-                          )}
-                        </div>
                       </td>
                     </tr>
                   ))}

@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { ArrowLeft, CalendarDays, Search, Download, Upload, Loader2 } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Search, Download, Upload, Loader2, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ImportResultModal } from '@/components/general/ImportResultModal';
 import { useClassData } from '@/Pages/teacher-pages/hooks/useClassData';
@@ -38,6 +38,19 @@ import { invalidateSchoolData } from '@/lib/queryKeys.school';
 import { useApiFeedbackStore } from '@/lib/store/apiFeedbackStore';
 import type { ImportSummaryData } from '@/lib/importSummary';
 import { resolveImportSummary } from '@/lib/importSummary';
+
+const GradeUploadNotice = () => (
+  <div className="mb-4 rounded-lg border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 sm:p-5 text-gray-800">
+    <div className="mb-3 flex items-center gap-2">
+      <Info className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+      <h2 className="text-base sm:text-lg font-bold text-amber-950">Important Notes</h2>
+    </div>
+    <ul className="space-y-2 text-sm sm:text-base list-disc pl-5 sm:pl-6 leading-relaxed text-amber-950">
+      <li><strong>Enter a grade to update:</strong> To update a student&apos;s grade, you must enter a grade from <strong>0 to 100</strong> in the uploaded file. Blank cells are not updated.</li>
+      <li><strong>Replaces old grades:</strong> Uploading new grades <strong>replaces</strong> the existing grades for the students and quarters in the file.</li>
+    </ul>
+  </div>
+);
 
 export const ClassList = () => {
   const showError = useApiFeedbackStore((state) => state.showError);
@@ -768,6 +781,8 @@ export const ClassList = () => {
                         )}
                       </div>
 
+                      {!isViewOnlyAdviserClass && <GradeUploadNotice />}
+
                       <div className="bg-white rounded-lg border border-gray-200">
                         <div className="max-h-[calc(100vh-250px)] overflow-x-auto overflow-y-auto">
                           <table className="w-full min-w-150">
@@ -971,6 +986,8 @@ export const ClassList = () => {
                         {isDownloadingClassTemplate ? 'Downloading Template...' : 'Download Grades Template (.xlsx)'}
                       </Button>
                     </div>
+
+                    <GradeUploadNotice />
 
                     <div className="bg-white rounded-lg overflow-y-auto border border-gray-200">
                       <div className="overflow-x-auto">
