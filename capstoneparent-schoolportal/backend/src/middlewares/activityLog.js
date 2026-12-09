@@ -21,16 +21,16 @@ const describe = (method, url) => {
 const activityLogger = (req, res, next) => {
   if (!VERBS[req.method]) return next();
 
-  res.on("finish", () => {
-    const user = req.user;
-    if (!user || res.statusCode >= 400) return;
-    const roles = user.roles.map((r) => r.role);
-    if (roles.includes("Admin")) return;
-    const actorRoles = roles.filter((r) => LOGGED_ROLES.includes(r));
-    if (!actorRoles.length) return;
+  res.on("finish", async () => {
+    try {
+      const user = req.user;
+      if (!user || res.statusCode >= 400) return;
+      const roles = user.roles.map((r) => r.role);
+      if (roles.includes("Admin")) return;
+      const actorRoles = roles.filter((r) => LOGGED_ROLES.includes(r));
+      if (!actorRoles.length) return;
 
-    prisma.activityLog
-      .create({
+      await prisma.activityLog.create({
         data: {
           user_id: user.user_id,
           actor_name: `${user.fname} ${user.lname}`,
@@ -40,8 +40,11 @@ const activityLogger = (req, res, next) => {
           path: req.originalUrl.split("?")[0],
           status_code: res.statusCode,
         },
-      })
-      .catch((err) => console.error("[activityLog] failed to record", err));
+      });
+    } catch (err) {
+      // A throw inside an event handler would crash the process.
+      console.error("[activityLog] failed to record", err);
+    }
   });
   next();
 };
